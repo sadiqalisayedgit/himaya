@@ -44,6 +44,11 @@ export type Profile = {
   huntDismissed: unknown[];
   approvalRequired: "access-widening" | "any-access-change" | "none";
   watch: Record<string, unknown>;
+  /** Owner-confirmed commands for the universal loop (argument text; parsed without a shell). */
+  testCommand?: string;
+  runCommand?: string;
+  /** Raw `budget:` block; read by src/universal/budget.ts. */
+  budget: unknown;
   /** Raw promise entries; validated in src/promises/schema.ts. */
   promises: unknown[];
   /** Problems with the profile itself, shown at the top of every report. */
@@ -85,6 +90,9 @@ const KNOWN_KEYS = new Set([
   "watch_retention_days",
   "watch_learning_days",
   "promises",
+  "run",
+  "test",
+  "budget",
 ]);
 
 export function emptyProfile(): Profile {
@@ -116,6 +124,7 @@ export function emptyProfile(): Profile {
     approvalRequired: "access-widening",
     watch: {},
     promises: [],
+    budget: undefined,
     errors: [],
     notes: [],
   };
@@ -281,6 +290,11 @@ export function parseProfile(markdown: string, file: string | null = PROFILE_FIL
     e.push("approval_required must be access-widening, any-access-change or none.");
   }
   profile.watch = isRecord(y.watch) ? y.watch : {};
+  const testCmd = asString(y.test);
+  const runCmd = asString(y.run);
+  if (testCmd) profile.testCommand = testCmd;
+  if (runCmd) profile.runCommand = runCmd;
+  profile.budget = y.budget;
   if (y.promises !== undefined) {
     if (Array.isArray(y.promises)) profile.promises = y.promises;
     else e.push("promises must be a list.");

@@ -31,15 +31,39 @@ const STRING_TYPES = [
 
 const nn = (list: (TsNode | null)[]): TsNode[] => list.filter((n): n is TsNode => n !== null);
 
+/** Text of a small node only (reading big nodes' text inside loops would be quadratic). */
+function shortText(node: TsNode | null | undefined, max = 200): string {
+  if (!node || node.endIndex - node.startIndex > max) return "";
+  return node.text;
+}
+
+/** Trees bigger than this are skipped (with a note) rather than walked. */
+export const MAX_TREE_NODES = 250_000;
+
+/**
+ * The first string literal at or just below `node` (at most two levels down, a few nodes). Bounded
+ * on purpose: searching whole subtrees made nested calls quadratic.
+ */
 function firstString(node: TsNode | null | undefined): string | null {
   if (!node) return null;
-  const direct = stringValue(node);
-  if (direct !== null) return direct;
-  for (const d of nn(node.descendantsOfType(STRING_TYPES))) {
-    const v = stringValue(d);
-    if (v !== null) return v;
+  let level: TsNode[] = [node];
+  for (let depth = 0; depth <= 2 && level.length; depth++) {
+    for (const n of level) {
+      const v = stringValue(n);
+      if (v !== null) return v;
+    }
+    level = level.flatMap((n) => nn(n.namedChildren)).slice(0, 12);
   }
   return null;
+}
+
+/** All string literals directly inside a list-like node (e.g. methods=["GET", "POST"]). */
+function stringsIn(node: TsNode | null | undefined): string[] {
+  if (!node) return [];
+  return nn(node.namedChildren)
+    .slice(0, 20)
+    .map((c) => stringValue(c))
+    .filter((v): v is string => v !== null);
 }
 
 function firstArg(args: TsNode | null): TsNode | null {
@@ -62,7 +86,7 @@ function manualRoutes(root: TsNode, file: string, language: string): EntryPoint[
   const out: EntryPoint[] = [];
   for (const cond of nn(root.descendantsOfType(["if_statement", "elif_clause"]))) {
     const test = cond.childForFieldName("condition");
-    if (!test) continue;
+    if (!test || test.text.length > 500) continue;
     let method: string | undefined;
     let path: string | undefined;
     for (const cmp of nn(
@@ -80,8 +104,8 @@ function manualRoutes(root: TsNode, file: string, language: string): EntryPoint[
     }
     for (const call of nn(test.descendantsOfType(["call", "call_expression"]))) {
       const fn = call.childForFieldName("function");
-      if (!fn || !/\.(startswith|startsWith)$/.test(fn.text) || !/path|url|route/i.test(fn.text))
-        continue;
+      const fnText = shortText(fn);
+      if (!/\.(startswith|startsWith)$/.test(fnText) || !/path|url|route/i.test(fnText)) continue;
       const p = firstString(call.childForFieldName("arguments"));
       if (p?.startsWith("/")) path = `${p.replace(/\/$/, "")}/*`;
     }
@@ -99,8 +123,50 @@ function manualRoutes(root: TsNode, file: string, language: string): EntryPoint[
   return out;
 }
 
+/** Router objects created in this file with a prefix: APIRouter(prefix="/x") or Blueprint(..., url_prefix="/x"). */
+function pythonPrefixes(root: TsNode): Map<string, string> {
+  const prefixes = new Map<string, string>();
+  for (const asg of nn(root.descendantsOfType("assignment"))) {
+    const target = asg.childForFieldName("left")?.text ?? "";
+    const call = asg.childForFieldName("right");
+    if (
+      call?.type !== "call" ||
+      !/^(APIRouter|Blueprint|FastAPI|Flask)$/.test(call.childForFieldName("function")?.text ?? "")
+    )
+      continue;
+    for (const kw of nn(call.childForFieldName("arguments")?.namedChildren ?? [])) {
+      if (kw.type !== "keyword_argument") continue;
+      const key = kw.childForFieldName("name")?.text;
+      if (key === "prefix" || key === "url_prefix")
+        prefixes.set(target, firstString(kw.childForFieldName("value")) ?? "");
+    }
+  }
+  return prefixes;
+}
+
 function pythonRoutes(root: TsNode, file: string): EntryPoint[] {
   const out: EntryPoint[] = [];
+  const prefixes = pythonPrefixes(root);
+  const push = (
+    node: TsNode,
+    methods: string[],
+    path: string,
+    framework: string,
+    name?: string,
+  ) => {
+    for (const m of methods) {
+      out.push({
+        file,
+        line: line(node),
+        language: "Python",
+        kind: "http-route",
+        method: m.toUpperCase(),
+        path,
+        framework,
+        ...(name ? { name } : {}),
+      });
+    }
+  };
   for (const dec of nn(root.descendantsOfType("decorator"))) {
     const call = nn(dec.namedChildren).find((c) => c.type === "call");
     const fn = call?.childForFieldName("function");
@@ -108,26 +174,47 @@ function pythonRoutes(root: TsNode, file: string): EntryPoint[] {
     const attr = fn.childForFieldName("attribute")?.text ?? "";
     if (attr !== "route" && attr !== "api_route" && !ROUTE_CALLS.has(attr)) continue;
     const args = call.childForFieldName("arguments");
-    const path = firstString(firstArg(args));
-    if (!path?.startsWith("/")) continue;
-    let method = ROUTE_CALLS.has(attr) ? attr.toUpperCase() : "GET";
-    for (const kw of nn(args?.descendantsOfType("keyword_argument") ?? [])) {
-      if (kw.childForFieldName("name")?.text === "methods")
-        method = firstString(kw.childForFieldName("value")) ?? method;
+    const raw = firstString(firstArg(args));
+    const prefix = prefixes.get(fn.childForFieldName("object")?.text ?? "") ?? "";
+    if (raw === null || (raw !== "" && !raw.startsWith("/"))) continue;
+    if (raw === "" && !prefix) continue;
+    let methods = ROUTE_CALLS.has(attr) ? [attr] : ["GET"];
+    for (const kw of nn(args?.namedChildren ?? [])) {
+      if (kw.type === "keyword_argument" && kw.childForFieldName("name")?.text === "methods") {
+        const listed = stringsIn(kw.childForFieldName("value"));
+        if (listed.length) methods = listed;
+      }
     }
     const def = dec.parent?.childForFieldName("definition");
-    out.push({
-      file,
-      line: line(dec),
-      language: "Python",
-      kind: "http-route",
-      method: method.toUpperCase(),
-      path,
-      framework: ROUTE_CALLS.has(attr) ? "FastAPI-style" : "Flask-style",
-      ...(def?.childForFieldName("name")
-        ? { name: def.childForFieldName("name")?.text ?? "" }
-        : {}),
-    });
+    push(
+      dec,
+      methods,
+      `${prefix}${raw}` || "/",
+      ROUTE_CALLS.has(attr) ? "FastAPI-style" : "Flask-style",
+      def?.childForFieldName("name")?.text,
+    );
+  }
+  // Flask: app.add_url_rule("/x", view_func=..., methods=[...])
+  for (const call of nn(root.descendantsOfType("call"))) {
+    const fn = call.childForFieldName("function");
+    if (fn?.type !== "attribute" || fn.childForFieldName("attribute")?.text !== "add_url_rule")
+      continue;
+    const args = call.childForFieldName("arguments");
+    const raw = firstString(firstArg(args));
+    if (!raw?.startsWith("/")) continue;
+    let methods = ["GET"];
+    for (const kw of nn(args?.namedChildren ?? [])) {
+      if (kw.type === "keyword_argument" && kw.childForFieldName("name")?.text === "methods") {
+        const listed = stringsIn(kw.childForFieldName("value"));
+        if (listed.length) methods = listed;
+      }
+    }
+    push(
+      call,
+      methods,
+      `${prefixes.get(fn.childForFieldName("object")?.text ?? "") ?? ""}${raw}`,
+      "Flask-style",
+    );
   }
   if (/(^|\/)urls\.py$/.test(file)) {
     for (const call of nn(root.descendantsOfType("call"))) {
@@ -305,12 +392,10 @@ function jsRoutes(root: TsNode, file: string): EntryPoint[] {
       });
   }
 
+  const importsHttp = /node:http|["']http["']/.test(root.text);
   for (const call of nn(root.descendantsOfType("call_expression"))) {
-    const callee = call.childForFieldName("function")?.text ?? "";
-    if (
-      /^(http|https|http2)\.createServer$|^createServer$/.test(callee) &&
-      /node:http|["']http["']/.test(root.text)
-    ) {
+    const callee = shortText(call.childForFieldName("function"));
+    if (/^(http|https|http2)\.createServer$|^createServer$/.test(callee) && importsHttp) {
       out.push({
         file,
         line: line(call),
@@ -324,8 +409,8 @@ function jsRoutes(root: TsNode, file: string): EntryPoint[] {
   for (const call of nn(root.descendantsOfType("call_expression"))) {
     const fn = call.childForFieldName("function");
     if (fn?.type !== "member_expression") continue;
-    const prop = fn.childForFieldName("property")?.text ?? "";
-    const obj = fn.childForFieldName("object")?.text ?? "";
+    const prop = shortText(fn.childForFieldName("property"));
+    const obj = shortText(fn.childForFieldName("object"));
     if (
       !ROUTE_CALLS.has(prop) ||
       /^(axios|fetch|supabase|params|searchParams|headers|cookies|map|cache|url)$/i.test(obj)

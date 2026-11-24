@@ -11,16 +11,50 @@ export type Command = { argv: string[]; why: string };
 /** Characters that would mean "use a shell"; commands containing them are refused. */
 export const SHELL_META = /[;&|`$<>(){}\\\n]/;
 
+/** Programs a test or start command may begin with. Shells, downloaders and interpreters of arbitrary text are not on it. */
+export const ALLOWED_PROGRAMS = new Set([
+  "python3",
+  "python",
+  "node",
+  "npm",
+  "npx",
+  "pnpm",
+  "yarn",
+  "bun",
+  "deno",
+  "go",
+  "cargo",
+  "mvn",
+  "gradle",
+  "./gradlew",
+  "dotnet",
+  "bundle",
+  "bin/rails",
+  "rails",
+  "php",
+  "vendor/bin/phpunit",
+  "flutter",
+  "dart",
+  "pytest",
+]);
+
+/** Splits a command into arguments. Returns null for shell syntax or a program not on the allow-list. */
 export function parseCommand(text: string): string[] | null {
   const t = text.trim();
-  if (!t || SHELL_META.test(t)) return null;
+  if (!t || t.length > 300 || SHELL_META.test(t)) return null;
   const argv: string[] = [];
   for (const m of t.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) argv.push(m[1] ?? m[2] ?? m[3] ?? "");
+  const program = argv[0] ?? "";
+  if (!ALLOWED_PROGRAMS.has(program)) return null;
+  // npx may only run something already installed, never download.
+  if (program === "npx" && argv[1] !== "--no-install") return null;
   return argv;
 }
 
 export function showCommand(argv: readonly string[]): string {
-  return argv.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
+  return argv
+    .map((a) => (/[\s"]/.test(a) && !a.includes("'") ? `'${a}'` : /\s|'/.test(a) ? `"${a}"` : a))
+    .join(" ");
 }
 
 export function detectCommands(
@@ -47,13 +81,25 @@ export function detectCommands(
         test.push(
           direct && direct[0] === "node"
             ? { argv: direct, why: "package.json scripts.test, run directly with node" }
-            : { argv: ["npm", "test"], why: "package.json scripts.test" },
+            : {
+                argv: ["npm", "test"],
+                why: `package.json scripts.test, which runs: ${scripts.test.slice(0, 120)}`,
+              },
         );
       }
-      if (typeof scripts.start === "string")
-        run.push({ argv: ["npm", "start"], why: "package.json scripts.start" });
+      const startDirect = typeof scripts.start === "string" ? parseCommand(scripts.start) : null;
+      if (startDirect && startDirect[0] === "node")
+        run.push({ argv: startDirect, why: "package.json scripts.start, run directly with node" });
+      else if (typeof scripts.start === "string")
+        run.push({
+          argv: ["npm", "start"],
+          why: `package.json scripts.start, which runs: ${scripts.start.slice(0, 120)}`,
+        });
       else if (typeof scripts.dev === "string")
-        run.push({ argv: ["npm", "run", "dev"], why: "package.json scripts.dev" });
+        run.push({
+          argv: ["npm", "run", "dev"],
+          why: `package.json scripts.dev, which runs: ${scripts.dev.slice(0, 120)}`,
+        });
     }
     if (m.ecosystem === "go") {
       test.push({ argv: ["go", "test", "./..."], why: "go.mod" });

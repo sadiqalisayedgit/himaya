@@ -34,6 +34,10 @@ class InvoicesApiTest(unittest.TestCase):
     def test_signed_out_is_refused(self):
         self.assertEqual(self.get("/invoices/101")[0], 401)
 
+    def test_admin_lists_users(self):
+        status, body = self.get("/admin/users", token="token-admin", cookie="role=admin")
+        self.assertEqual((status, len(body)), (200, 3))
+
     def test_search_finds_own_invoice(self):
         status, body = self.get("/search?q=Asha", token="token-asha")
         self.assertEqual((status, [i["id"] for i in body]), (200, [101]))

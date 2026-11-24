@@ -3,11 +3,20 @@
  * and how to run the tests and the app, for any repository. Deterministic, read-only: it parses
  * files and never runs anything.
  */
-import { existsSync, lstatSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants as fsConstants,
+  existsSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  statSync,
+  writeSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { createTextReader, walkProject, type ProjectFile, type ScanNote } from "../engine/files.js";
 import { discover } from "../engine/discover.js";
-import { splitProfile, PROFILE_FILE } from "../engine/profile.js";
+import { parseProfile, splitProfile, PROFILE_FILE } from "../engine/profile.js";
 import { PACKS } from "../packs/index.js";
 import { entryPointsIn, grammarFor, type EntryPoint } from "./entrypoints.js";
 import { MANIFEST_FILE, readManifest, type Manifest } from "./manifests.js";
@@ -117,11 +126,7 @@ export async function buildMap(rootArg: string): Promise<ProjectMap> {
 
   const profileFile = files.find((f) => f.path === PROFILE_FILE);
   const profileText = profileFile ? read(profileFile) : null;
-  const raw = profileText !== null ? (splitProfile(profileText).yaml ?? "") : "";
-  const yamlValue = (key: string): unknown => {
-    const m = new RegExp(`^${key}:\\s*(.+)$`, "m").exec(raw);
-    return m?.[1]?.trim().replace(/^["']|["']$/g, "");
-  };
+  const profile = profileText !== null ? parseProfile(profileText) : null;
   const detected = detectCommands(own, manifests, read);
   const d = discover(files, read);
 
@@ -144,8 +149,8 @@ export async function buildMap(rootArg: string): Promise<ProjectMap> {
     ].map((x) => `${x}/`),
     envFiles: files.filter((f) => /(^|\/)\.env(\.[^/]+)?$/.test(f.path)).map((f) => f.path),
     commands: {
-      test: { confirmed: confirmedCommand(yamlValue("test")), detected: detected.test },
-      run: { confirmed: confirmedCommand(yamlValue("run")), detected: detected.run },
+      test: { confirmed: confirmedCommand(profile?.testCommand), detected: detected.test },
+      run: { confirmed: confirmedCommand(profile?.runCommand), detected: detected.run },
     },
     deepPacks: PACKS.filter((p) => p.id !== "core" && p.appliesTo(d)).map((p) => p.id),
     notes,
@@ -153,31 +158,57 @@ export async function buildMap(rootArg: string): Promise<ProjectMap> {
 }
 
 /** Saves the owner-confirmed commands into himaya.md (only keys that aren't set yet). */
+/** Writes a file without ever following a link: creates it exclusively, or rewrites a real file in place. */
+function writeNoFollow(file: string, text: string, create: boolean): void {
+  const flags = create
+    ? fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL
+    : fsConstants.O_WRONLY | fsConstants.O_TRUNC | fsConstants.O_NOFOLLOW;
+  const fd = openSync(file, flags, 0o644);
+  try {
+    writeSync(fd, text);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Saves the owner-confirmed commands into himaya.md (only keys that aren't set yet). */
 export function saveCommands(
   root: string,
   cmds: { test?: readonly string[]; run?: readonly string[] },
 ): string[] {
-  const file = join(resolve(root), PROFILE_FILE);
+  const dir = resolve(root);
+  if (!lstatSync(dir).isDirectory()) throw new Error("Not a folder.");
+  const file = join(dir, PROFILE_FILE);
   const lines: string[] = [];
   if (cmds.test?.length) lines.push(`test: ${JSON.stringify(showCommand(cmds.test))}`);
   if (cmds.run?.length) lines.push(`run: ${JSON.stringify(showCommand(cmds.run))}`);
   if (!lines.length) return [];
-  if (existsSync(file) && lstatSync(file).isSymbolicLink())
-    throw new Error("himaya.md is a link; Himaya won't write through it.");
-  if (!existsSync(file)) {
-    writeFileSync(file, `# About this app\n\n\`\`\`yaml\n${lines.join("\n")}\n\`\`\`\n`);
+  let st: ReturnType<typeof lstatSync> | null;
+  try {
+    st = lstatSync(file);
+  } catch {
+    st = null;
+  }
+  if (st && !st.isFile())
+    throw new Error("himaya.md isn't a plain file (it may be a link); Himaya won't write to it.");
+  if (!st) {
+    writeNoFollow(file, `# About this app\n\n\`\`\`yaml\n${lines.join("\n")}\n\`\`\`\n`, true);
     return lines;
   }
   const text = readFileSync(file, "utf8");
   const { yaml } = splitProfile(text);
   if (yaml === null) {
-    writeFileSync(file, `${text.trimEnd()}\n\n\`\`\`yaml\n${lines.join("\n")}\n\`\`\`\n`);
+    writeNoFollow(file, `${text.trimEnd()}\n\n\`\`\`yaml\n${lines.join("\n")}\n\`\`\`\n`, false);
     return lines;
   }
-  const missing = lines.filter((l) => !new RegExp(`^${l.split(":")[0] ?? ""}:`, "m").test(yaml));
+  const keyOf = (l: string) => l.slice(0, l.indexOf(":"));
+  const missing = lines.filter((l) => !new RegExp(`^${keyOf(l)}:`, "m").test(yaml));
   if (!missing.length) return [];
-  const updated = text.replace(yaml, `${yaml.trimEnd()}\n${missing.join("\n")}\n`);
-  writeFileSync(file, updated);
+  // Splice by position: never pass user text through String.replace patterns ($&, $\`, $').
+  const at = text.indexOf(yaml);
+  const updated =
+    text.slice(0, at) + `${yaml.trimEnd()}\n${missing.join("\n")}\n` + text.slice(at + yaml.length);
+  writeNoFollow(file, updated, false);
   return missing;
 }
 

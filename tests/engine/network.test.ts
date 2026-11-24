@@ -32,7 +32,7 @@ const NETWORK = [
 ];
 
 /** Modules allowed to start processes: none yet (git history and the universal runner come later). */
-const PROCESS_ALLOWED = new Set<string>([]);
+const PROCESS_ALLOWED = new Set<string>(["universal/runner.ts"]);
 const PROCESS = [
   /from\s+["'](node:)?child_process["']/,
   /require\(\s*["'](node:)?child_process["']\s*\)/,
