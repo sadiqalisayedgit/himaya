@@ -15,7 +15,7 @@ This wall is what keeps Himaya trustworthy: the AI never invents a vulnerability
 himaya/
 ├── package.json            bin: { "himaya": "dist/cli/index.js" }
 ├── src/
-│   ├── cli/                init · scan · fix · verify · explain · threats · catalog · profile · promise · guard · tripwire · watch · shield · history · diff · surfaces · hunt · mcp
+│   ├── cli/                init · run · map · serve · scan · fix · verify · explain · threats · catalog · profile · promise · guard · tripwire · watch · shield · history · diff · surfaces · hunt · mcp
 │   ├── engine/
 │   │   ├── discover.ts     detect Next.js / Supabase / Razorpay / Stripe / AI SDKs / agent configs
 │   │   ├── files.ts        walk the repo, respect .gitignore, skip node_modules/.next/dist
@@ -62,6 +62,13 @@ himaya/
 ├── tests/
 └── docs/
 ```
+
+## Universal mode (the core)
+
+Full design: `docs/UNIVERSAL.md`. In short:
+- **`src/universal/`**: `map.ts` (language-agnostic project map; manifests plus WebAssembly tree-sitter parsers called from TypeScript; JS/TS, Python and Go first), `roles.ts` (separate contexts, tools and inputs for hunter, prover, fixer and adversary), `schemas.ts` (leads, reproductions, fixes and variants as schema-checked files), `runner.ts` (runs tests and reproductions, three-run consistency, exit codes and assertions only, hashing), `serve.ts` (starts the app locally with test settings), `egress.ts` (rejects reproductions that name any non-local host; proxy settings that refuse outside connections for child processes), `gate.ts` (pass or fail from results only), `budget.ts`.
+- The engine never judges code by reading it in universal mode: it maps, separates roles, runs, records and decides from exit codes.
+- Deep mode (everything below) runs alongside; duplicates merge, and the deeper label wins.
 
 ## Check packs
 

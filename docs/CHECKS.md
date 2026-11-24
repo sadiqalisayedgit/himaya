@@ -1,5 +1,7 @@
 # Himaya — check catalogue (v0.1)
 
+*These are **deep mode** checks: deterministic rules for the stacks that have a pack. On any other project, the universal loop (`UNIVERSAL.md`) finds and confirms problems by running them. The core checks (SEC-02, HARD-08, HARD-09, the AGENT and DEPS checks) run on every project in any language.*
+
 Forty-two checks, chosen because they are the mistakes vibe-coded apps make most, the ones current AI attack tools exploit first, and the ones recent research shows are missed (see `THREATS.md` for which threat track each one defends against, and `RESEARCH.md` for the papers behind them).
 
 - **Stack checks:** `nextjs` pack (SEC-01, ACCESS, INJ-01, HARD-01 to HARD-07), `vite` pack for React (Vite) apps with Supabase Edge Functions, Lovable's default output (SEC-01, ACCESS, INJ-01 and the server-side checks, read from `supabase/functions/**`), `supabase` pack (SEC-03, DATA), `razorpay` and `stripe` packs (PAY).

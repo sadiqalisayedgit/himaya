@@ -194,6 +194,19 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | Tags for weaknesses in files that can't hold comments (JSON, missing files) live in each fixture's `HIMAYA-FIXTURES.txt` | JSON has no comments; the tag test still finds every ID. |
 | Fixture lockfiles are hand-written stubs listing names and versions only | They are never installed (product rule 9); DEPS checks only read names and versions. |
 
+## Added (24 Nov 2026): universal first (Sadiq's call)
+
+| Decision | Why |
+|---|---|
+| **Universal loop becomes the core**: any repository, any language, one command (`/himaya`, `npx himaya run`) | Sadiq wants Himaya to work for every developer the way `/ship` works on any PR. Codex Security (formerly Aardvark), CodeMender and Claude Security show universal security agents work; a single-stack rule engine can't serve most developers. |
+| **Gate = running code**, with separate hunter, prover, fixer and adversary roles | Without hand-written rules for every stack, trust must come from execution: a problem counts only if it reproduces, a fix only if every variant from an agent that didn't write it passes. |
+| **Three labels never mixed**: Deep-checked, Confirmed by running, Unconfirmed lead | Honest about how sure Himaya is. |
+| **Everything built so far becomes deep mode** | Deterministic depth where vibe coders cluster; packs move stacks from "confirmed by running" to "deep-checked". |
+| **Language-agnostic map with WebAssembly tree-sitter parsers from TypeScript** | Universality without adding a second language to Himaya. |
+| **Local-only runs, test settings only, static host rejection** | Running project code is the price of universality; these limits keep it defensive and safe. |
+| Universal fixtures in Python (standard library only) and plain Node; Go only if already installed | Prove universality without installing anything new on the Mac. |
+| `--online` may also query OSV (api.osv.dev) for non-npm ecosystems, names and versions only | Dependency checks for every language. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

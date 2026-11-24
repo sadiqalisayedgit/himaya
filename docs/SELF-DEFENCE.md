@@ -128,6 +128,19 @@ Himaya gets installed into many people's projects, which makes it a better targe
 - Every new pattern goes through the threat-watch independent review and must stay silent on `secure-store`.
 - Contributions are drafted locally with code, names and secrets removed, shown to the user, and submitted by the user as a GitHub issue. Nothing is uploaded automatically.
 
+## 8. Running the project's own code (universal mode)
+
+**The risk.** Universal mode runs reproductions, variants and the project's tests. Planted code or a manipulated agent could try to reach the internet, use production keys, or turn a "reproduction" into a real attack.
+
+**Controls.**
+- **Static rejection first:** any reproduction or variant that names a host other than localhost, an IP address, a cloud metadata address or a domain is refused before it runs.
+- **Proxy settings** that refuse outside connections for child processes (best effort; the static rule is the real control).
+- **Test settings only:** the run refuses to start with production-looking database URLs or live payment or AI keys in its environment, and asks for `.env.test`.
+- **Separate roles:** read-only hunters; a prover that writes only to a temporary folder; a fixer that writes only on a branch; an adversary that writes only variants. No role can push, merge or deploy.
+- **Results, not words:** pass or fail comes only from exit codes and assertions, checked three times for reproductions.
+- **Budgets** stop runaway loops, and every limit hit is reported.
+- **Safety tests, not weapons:** reproductions assert safe behaviour with harmless markers; no destructive payloads, persistence or exfiltration.
+
 ---
 
 ## Who does what

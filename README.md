@@ -1,6 +1,6 @@
 # Himaya
 
-**A security chief for vibe-coded apps: the control layer for the AI agents that write your code.** Say in plain English what your app must always or never do. Himaya checks those promises against every version of your code, stops your coding agent writing the worst mistakes, sets tripwires for attack bots, finds the weaknesses that matter for *your* app, writes the fixes, tests each one against a suite of attacks (including ones the fixer never saw), and opens a pull request for you to approve.
+**A security chief for any codebase, in any language: the control layer for the AI agents that write your code.** Say in plain English what your app must always or never do. Himaya checks those promises against every version of your code, stops your coding agent writing the worst mistakes, sets tripwires for attack bots, finds the weaknesses that matter for *your* app, writes the fixes, tests each one against a suite of attacks (including ones the fixer never saw), and opens a pull request for you to approve.
 
 > AI attack tools now let anyone attack in plain English. Himaya lets anyone defend in plain English.
 >
@@ -54,6 +54,14 @@ Or ask for a specific defence:
 > Himaya, is my Cursor and Claude Code setup safe?
 
 No coding agent? `npx himaya scan` and `npx himaya threats` work in your terminal.
+
+## Works on any project, in any language
+
+Type `/himaya` in Claude Code (or run `npx himaya run`). Himaya maps your project, works out what matters most, sends AI hunters through it, and then **proves each problem by running it**, not by an AI's opinion. A separate agent writes a test that shows the problem happening; another fixes it; a third attacks the fix with variants it never saw. Only what fails before the fix and passes after counts. Anything Himaya can't reproduce is shown as an "unconfirmed lead", never as a finding.
+
+Python, Go, Ruby, PHP, Java, Dart, JavaScript: if your tests or your app can run on your machine, Himaya can confirm problems in it. For the most common vibe-coding stacks (Next.js or React with Supabase, plus Razorpay and Stripe), **deep mode** adds rule-based checks, promise grids and everything below.
+
+Everything runs locally against your own code and your test settings: never against a live site, never with production keys.
 
 ## Promises: your app's constitution
 

@@ -87,6 +87,31 @@ Work top to bottom. Milestones M4a–M4g build the **preview**: the promise chec
 
 **Done when:** `npx himaya scan fixtures/vulnerable-store` prints the discovered stack, packs that apply, table count and file count in under 10 seconds.
 
+## M2a · Universal map (any language)
+- [ ] `src/universal/map.ts`: manifests for JS/TS, Python, Go, Ruby, PHP, Java/Kotlin, Rust, Dart and .NET; entry points through WebAssembly tree-sitter grammars (JS/TS, Python, Go first); data stores; test and run commands detected and confirmed into `himaya.md` (`run:`, `test:`); `himaya map --json`. New dependency lines in `DECISIONS.md`.
+- [ ] **Universal fixtures** (in addition to M1):
+  - `fixtures/py-api/`: Python, **standard library only** (`http.server`, `sqlite3`); planted problems: invoice fetched by ID with no owner check, search building SQL from user text, admin route trusting a cookie the user controls; with its own `unittest` tests that pass;
+  - `fixtures/plain-node-api/`: built-in modules only, no framework; planted problems: path traversal in a download route, role taken from the request body; with `node:test` tests;
+  - `fixtures/go-service/`: only if `go` is already installed; otherwise skipped with a note in `DECISIONS.md`.
+
+  Never install anything inside fixtures.
+
+**Done when:** `himaya map` on each fixture (and on `vulnerable-store`, `clinic-app` and `lovable-app` once it exists) lists the right languages, entry points, data stores and test commands, and confirms nothing was executed.
+
+## M2b · Universal loop
+- [ ] `roles.ts`, `schemas.ts`, `runner.ts`, `serve.ts`, `gate.ts`, `budget.ts` per `UNIVERSAL.md`: separate contexts and tools per role, schema-checked files, three-run consistency, pass or fail from exit codes only, hashes recorded, budgets.
+- [ ] `himaya run` (terminal) and the skill's `/himaya` flow (`AGENT.md` rule 28), with the three labels in every output format and in the summary line.
+- [ ] Recorded agent outputs for `py-api` and `plain-node-api` (leads, reproductions, fixes, variants, including one reproduction that never fails, one weak fix the variants catch, and one variant that breaks a legitimate test) so the engine side is fully testable without AI.
+
+**Done when:** with recorded outputs, every planted problem in both fixtures ends "Confirmed by running" and fixed; the weak fix is caught; the never-failing reproduction ends as "Unconfirmed lead"; the fix that breaks a legitimate test is rejected. A **live run** with Claude Code's own sub-agents on each fixture is recorded honestly in `docs/PREVIEW.md`.
+
+## M2c · Runner safety
+- [ ] `egress.ts`: static rejection of non-local hosts, IPs, metadata addresses and domains in reproductions and variants; proxy settings for child processes.
+- [ ] Refuse to run with production-looking settings; `.env.test` guidance.
+- [ ] Role write-scopes enforced (prover: temporary folder; fixer: branch; adversary: variants folder).
+
+**Done when:** tests show a reproduction naming `example.com`, `169.254.169.254`, `10.0.0.5` or a bare domain is rejected unrun; a run with a live-looking Stripe key or a remote database URL refuses to start; each role writing outside its scope is refused.
+
 ## M3 · Secrets: SEC-01, SEC-02, SEC-03 (including AI-provider keys and agent/MCP config files)
 ## M4 · Data: DATA-01 to DATA-07 (including the extended DATA-02 rules; DATA-07 checks `realtime.messages` policies in PGlite and channel options in client code)
 ## M4a · Promise checker
@@ -152,11 +177,11 @@ Work top to bottom. Milestones M4a–M4g build the **preview**: the promise chec
 **Done when:** with the recorded candidates, `hunt check` puts `items-private` under Needs your answer with the read-back and first failing case, offers the `orders` candidate as worth keeping, drops and counts the two bad candidates, lists the free-text idea as unverified and refuses the oversized file. Fix now stays empty until a test confirms `items-private`; after that it becomes `PROMISE:items-private` and `verify` works on it. Saying no records it in `hunt_dismissed:` and it isn't suggested again. A **live run**, with Claude Code's own sub-agents acting as hunters on the same temp copy, is recorded honestly in `docs/PREVIEW.md` whatever it finds: if it doesn't find `items-private`, say so. Never edit a live run's output.
 
 ## M4g · Preview
-- [ ] `docs/PREVIEW.md` with seven short scenes, run on temp copies of the fixtures: (1) `scan` on `vulnerable-store` (secrets and data checks so far, with promises merged); (2) `promise-store`: the broken promise no check names, shown with the engine's read-back; (3) the time machine on the scripted history: "your orders were public for 30 days", with the exposure report; (4) Guard blocking an agent's migration that would make `orders` public, with the exact sentence the agent saw; (5) a tripwire hit producing one alert; (6) the consequence diff for a change that makes reviews public: three plain lines a non-coder can approve or refuse; (7) hunt mode on `promise-store` with no promises written: AI hunters suggest rules, Himaya's checks find one doesn't hold ("any customer can read every order's items"), and the owner is asked to confirm it, from the honest live run.
+- [ ] `docs/PREVIEW.md` with eight short scenes, run on temp copies of the fixtures: (1) `scan` on `vulnerable-store` (secrets and data checks so far, with promises merged); (2) `promise-store`: the broken promise no check names, shown with the engine's read-back; (3) the time machine on the scripted history: "your orders were public for 30 days", with the exposure report; (4) Guard blocking an agent's migration that would make `orders` public, with the exact sentence the agent saw; (5) a tripwire hit producing one alert; (6) the consequence diff for a change that makes reviews public: three plain lines a non-coder can approve or refuse; (8) **universal mode** on `py-api`, a Python project Himaya has no rules for: hunters' leads, the prover's failing reproduction, the fix, the adversary's variants all passing, and the plain before/after sentences; (7) hunt mode on `promise-store` with no promises written: AI hunters suggest rules, Himaya's checks find one doesn't hold ("any customer can read every order's items"), and the owner is asked to confirm it, from the honest live run.
 - [ ] A one-paragraph "What this is" at the top, in plain English, for founders who've never heard of Himaya.
 - [ ] Tell Sadiq in three plain sentences what the preview shows. 🔒 Ask him whether he'd like to show it to a few founders (the repo stays private; options: a screen recording, or adding them as read-only collaborators). Do nothing outward without a yes, and **keep building M5 while waiting** for his answer.
 
-**Done when:** `docs/PREVIEW.md` shows all seven scenes from real runs.
+**Done when:** `docs/PREVIEW.md` shows all eight scenes from real runs.
 
 **From here to M7f, checks may be built in parallel** (see `CLAUDE.md`, How we work 7): at most three sub-agents, each in its own git worktree on its own branch, each building whole checks with their three-way tests. A branch is merged only when the full suite passes on the merged result, and only after the milestone's independent review. Never in parallel before M5.
 
@@ -294,7 +319,9 @@ Where a check feeds a promise kind or a Guard red line (ACCESS-02 → `admin-onl
   18. **Hunt across the whole app:** on `clinic-app` and on `vulnerable-store`, each with its promises removed (a clinic and a shop, to show it isn't shop-specific), a full hunt (tables, routes, payments, AI tools) run by the skill: what the engine confirmed, what was worth keeping, what was dropped, and the cost of the run (number of sub-agents and rounds), recorded honestly.
   19. **Pattern alerts:** `watch add` on the shop → a learning-week summary ("these 2 alerts would have fired") → alerts on → a simulated script opens 340 different orders in 4 minutes with one account, each request allowed on its own → one alert to the owner's webhook, with the custody footer.
 
-**Done when:** `docs/DEMO.md` shows all nineteen scenarios, with every verified fix passing `verify`.
+  20. **Any project:** `/himaya` on `plain-node-api` and `py-api` end to end, with the cost of the run (agents, rounds, minutes).
+
+**Done when:** `docs/DEMO.md` shows all twenty scenarios, with every verified fix passing `verify`.
 
 ## M12 · Self-audit
 - [ ] Run Himaya on Himaya, and on a fresh `himaya init` install with Guard and tripwires added. Both must be clean, including the AGENT checks and AGENT-05.

@@ -59,7 +59,7 @@ Do the monthly threat review in docs/THREAT-WATCH.md.
 It researches new AI attacks, adds or sharpens defences, tests them against attack suites, has a separate fresh session double-check the changes, and tells you in three sentences what changed. If the check says it's clean, you click **Merge**. That's the only thing you do each month.
 
 ## What you'll have along the way
-- **The preview, early** (`docs/PREVIEW.md`): a promise catching a weakness no scanner has a rule for, Guard stopping a coding agent from making a table public, and a tripwire alerting on an attack bot, the time machine showing how long a hole was open, the consequence diff a non-coder can approve, and AI hunters finding a hole no scanner names, confirmed by Himaya. This is your first demo for founders and investors.
+- **The preview, early** (`docs/PREVIEW.md`): a promise catching a weakness no scanner has a rule for, Guard stopping a coding agent from making a table public, and a tripwire alerting on an attack bot, the time machine showing how long a hole was open, the consequence diff a non-coder can approve, and AI hunters finding a hole no scanner names, confirmed by Himaya. Plus Himaya on a Python project it has no rules for: finding problems, proving them by running them, fixing them and surviving attacks on the fix. This is your first demo for founders and investors.
 
 ## What you'll have at the end
 - A private GitHub repo with Himaya working end to end.

@@ -39,6 +39,16 @@ Skill format notes (Claude Code docs, checked 21 Nov 2026): project skills live 
 25. **Parallel fixes are optional and verified together.** Only when you support sub-agents and worktrees and there are two or three Fix now items: one sub-agent per item, each on its own branch, `himaya verify` on each, then `himaya verify --together` before opening the pull requests. If anything interacts, fix it sequentially instead.
 26. **Hunt mode: propose, never accuse.** When the user asks you to hunt (or after the first check, if they agree), run `npx himaya surfaces --json`. For each surface, most sensitive first, give one sub-agent (or yourself, one surface at a time) only that surface's files, its kinds from `npx himaya promise template`, and the question *"What must always be true here that might not be?"* Collect the answers as candidate promises in the open format, plus at most two free-text ideas per surface, into one candidates file. Run `npx himaya hunt check <file>`. Report its three groups unchanged. Ask the user about each "Needs your answer" item one at a time, using the engine's read-back. Save a promise only after a yes; record a no with `hunt_dismissed`. Never call a hunt result a vulnerability before the engine has found it broken **and** the user has confirmed the rule. Stop when two batches find nothing new or the surface cap is reached.
 27. **Pattern alerts are offered with tripwires, never added silently.** Offer `himaya watch add` once, after the first fixes, together with tripwires: *"Want alerts when someone uses your app in a suspicious pattern, like one account opening hundreds of records? It stores a little data in your own database and alerts only you; Himaya never sees it. It learns for a week before alerting."* Add it only with a yes, on a branch, and run `himaya watch test`. When an alert fires, describe what the pattern shows, never who did it or why, and suggest the owner checks their own logs before acting.
+28. **The universal loop (`/himaya`), roles kept apart.** On any project, follow `docs/UNIVERSAL.md` exactly:
+    - **Map:** `npx himaya map --json`.
+    - **Threat model:** confirmed with the user.
+    - **Hunt:** read-only sub-agents return leads only.
+    - **Reproduce:** a separate sub-agent, the prover, writes reproductions into the temporary folder Himaya gives it.
+    - **Fix:** another sub-agent, the fixer, works on a branch and never sees the variants.
+    - **Attack the fix:** a third, the adversary, writes variants.
+    - **Verify:** `npx himaya verify` decides.
+
+    Never let one agent play two of these roles for the same finding. Report every result with its label (Deep-checked / Confirmed by running / Unconfirmed lead), exactly as the engine gives it. If a reproduction needs anything other than localhost or test settings, stop and tell the user.
 
 ## Draft `agent/skill/SKILL.md`
 

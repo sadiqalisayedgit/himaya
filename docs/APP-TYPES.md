@@ -46,6 +46,8 @@
 
 ## Coverage map: stacks (which packs to build, in order)
 
+With universal mode (`UNIVERSAL.md`), **every** stack is covered at the "confirmed by running" level as long as its tests or app can run locally. The packs below add deep mode (deterministic checks, promise grids, Guard and the rest) and are ordered by how many vibe coders use them and how often they're breached.
+
 | Stack | Why it matters | Plan |
 |---|---|---|
 | **Next.js + Supabase** | The most common hand-coded and agent-coded stack | v0.1 |

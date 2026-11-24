@@ -28,6 +28,7 @@ In the language of agent engineering: as AI work moves from single prompts to lo
 
 | Layer | What it does | Status |
 |---|---|---|
+| **Universal loop** | Any repository, any language: hunt, reproduce by running, fix, attack the fix, with separate agents and a gate only running code can pass | v0.1 (core) |
 | **Promises** | The owner states intent in plain English; the engine checks it for every role and action it can model | v0.1 (preview first) |
 | **Guard** | Blocks the user's coding agent from writing the worst mistakes while it's writing them | v0.1 (preview first) |
 | **Tripwires** | Traps in the user's own app that alert the owner when an attack tool probes it | v0.1 (preview first) |

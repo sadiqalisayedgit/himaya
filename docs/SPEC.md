@@ -24,9 +24,14 @@ Himaya is a **security chief**, not a scanner: the control layer for AI agents i
 
 ### Who it's for
 
-A solo founder or small team that built a Next.js + Supabase app with Claude Code, Cursor, Lovable, Bolt or similar, with logins, user data and/or payments, and no security person. **Any kind of app:** shops, clinics and health apps, schools and course platforms, team SaaS tools, chat and community apps, HR tools, bookings marketplaces, internal tools. The stack is what v0.1 limits, not the type of app. The test apps include a shop (payments) and a clinic (sensitive records, no payments) so neither shapes Himaya alone.
+Any developer or team, technical or not, with a project in any language, and especially solo founders who built with Claude Code, Cursor, Lovable, Bolt or similar. The deepest coverage is for a Next.js or React (Vite) + Supabase app with logins, user data and/or payments, and no security person. **Any kind of app:** shops, clinics and health apps, schools and course platforms, team SaaS tools, chat and community apps, HR tools, bookings marketplaces, internal tools. The stack is what v0.1 limits, not the type of app. The test apps include a shop (payments) and a clinic (sensitive records, no payments) so neither shapes Himaya alone.
 
-### v0.1 scope: one stack, done well
+### v0.1 scope: universal first, deep where it counts
+
+- **Universal mode (any repository, any language):** one command, `/himaya` in Claude Code or `npx himaya run`, runs the loop in `UNIVERSAL.md`. A finding counts only when Himaya has run a reproduction and seen it fail. Tested in v0.1 on JavaScript/TypeScript and Python (standard library only), plus Go if it's already installed.
+- **Deep mode:** the stacks below get deterministic checks, promise grids, Guard, shields, the time machine, the consequence diff and pattern alerts on top.
+
+### Deep mode in v0.1: one stack family, done well
 
 - **Framework:** Next.js (App Router; Pages Router where cheap to support), and React (Vite) single-page apps whose server logic lives in Supabase Edge Functions, which is Lovable's default output (the `vite` pack).
 - **Data and auth:** Supabase (Postgres + Row Level Security + Storage + Auth).
@@ -187,6 +192,9 @@ Himaya is a target in its own right: compromise it and you reach every project u
 - Replace a professional security review for high-risk apps.
 
 ## Success for v0.1
+
+- On `fixtures/py-api/` (Python, standard library) and `fixtures/plain-node-api/` (no framework, no pack), the universal loop confirms the planted problems by running them, fixes them, and every fix survives the adversary's variants and the project's own tests; leads it can't reproduce stay labelled "Unconfirmed lead".
+- A reproduction naming any host other than localhost is rejected before it runs; a run with production-looking settings refuses to start.
 
 - On the bundled `fixtures/vulnerable-store`, Himaya finds every planted weakness, ranks the right three first, and produces fixes that pass `himaya verify`, including held-out variants.
 - A deliberately incomplete fix (blocks only the first attack) is caught by `verify`.
