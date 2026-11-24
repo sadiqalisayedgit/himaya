@@ -12,12 +12,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const MAX_BLOCKS = 3;
+/** The hook in .claude/settings.local.json times out at 300 s; stay well inside it. */
+export const TOTAL_BUDGET_MS = 270_000;
 export const GAVE_UP_MESSAGE = "Stop gate gave up after 3 tries: the build is failing";
 const STEPS = ["lint", "typecheck", "test"] as const;
 
 type Step = (typeof STEPS)[number];
 export type StepResult = { ok: boolean; output: string };
-export type Runner = (step: Step, projectDir: string) => StepResult;
+export type Runner = (step: Step, projectDir: string, timeoutMs: number) => StepResult;
 export type GateResult = { exitCode: 0 | 2; message: string };
 
 function readCount(stateFile: string): number {
@@ -42,17 +44,20 @@ function writeCount(stateFile: string, blocks: number): void {
   }
 }
 
-export const npmRunner: Runner = (step, projectDir) => {
+export const npmRunner: Runner = (step, projectDir, timeoutMs) => {
   const npm = process.platform === "win32" ? "npm.cmd" : "npm";
   const args = step === "test" ? ["test", "--silent"] : ["run", step, "--silent"];
   const result = spawnSync(npm, args, {
     cwd: projectDir,
     encoding: "utf8",
     shell: false,
-    timeout: 240_000,
+    timeout: timeoutMs,
     env: { ...process.env, CI: "1", FORCE_COLOR: "0" },
   });
-  const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
+  let output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
+  if (result.status === null) {
+    output += `\n(stopped after ${Math.round(timeoutMs / 1000)} s: the step took too long)`;
+  }
   return { ok: result.status === 0, output };
 };
 
@@ -67,8 +72,10 @@ export function runGate(projectDir: string, runner: Runner = npmRunner): GateRes
   }
   const stateFile = join(projectDir, ".claude", "stop-gate-state.json");
 
+  const started = Date.now();
   for (const step of STEPS) {
-    const result = runner(step, projectDir);
+    const remaining = Math.max(10_000, TOTAL_BUDGET_MS - (Date.now() - started));
+    const result = runner(step, projectDir, remaining);
     if (!result.ok) {
       const previous = readCount(stateFile);
       if (previous >= MAX_BLOCKS) {
@@ -95,6 +102,12 @@ function isMain(): boolean {
 if (isMain()) {
   const projectDir = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
   const result = runGate(projectDir);
-  if (result.message) process.stderr.write(result.message + "\n");
+  if (result.exitCode === 2) {
+    process.stderr.write(result.message + "\n");
+  } else if (result.message) {
+    // Exit 0 output on stderr isn't shown; a JSON systemMessage on stdout is shown to the user.
+    process.stdout.write(JSON.stringify({ systemMessage: result.message }) + "\n");
+    process.stderr.write(result.message + "\n");
+  }
   process.exit(result.exitCode);
 }

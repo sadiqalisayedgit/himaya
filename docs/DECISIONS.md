@@ -177,6 +177,8 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | Dev: `prettier` 3.10.0, `vitest` 5.1.0, `@types/node` 22.20.5 | Formatting, tests and Node types. |
 | JSONC configs parsed by a small in-house comment stripper rather than `jsonc-parser` | Avoids a dependency for a few lines of code. |
 | ESLint bans network modules and `fetch` everywhere except `src/net/registry.ts` | Product rule 4, enforced by the linter as well as a test. |
+| The Stop hook runs the **compiled** gate (`dist/scripts/stop-gate.js`); `npm run build` is run at every milestone so it stays current | The hook command lives in Sadiq's local settings and is only edited by him; a missing build fails open, which is the safe direction. |
+| Runtime dependencies (`ts-morph`, PGlite, `yaml`, `smol-toml`) installed at M0 rather than one by one | All four are named in ARCHITECTURE and used from M1/M2; installing once keeps the lockfile churn low. |
 | `vitest` installed with npm 11 (from the Mac's Node 26) | npm 10.9's resolver crashes on vitest 5's optional peer set; the lockfile format is the same. |
 
 ## Sadiq decides (Claude Code stops and asks)

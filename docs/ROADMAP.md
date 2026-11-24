@@ -5,17 +5,17 @@ Work top to bottom. Milestones M4a–M4g build the **preview**: the promise chec
 ---
 
 ## M0 · Project setup
-- [ ] Check Node 22 is installed (`node -v`). If not, install it with Homebrew. If Homebrew is missing, 🔒 stop: installing it needs Sadiq's Mac password.
-- [ ] `git init`, keep the existing `.gitignore`, `package.json` (name `himaya`, `bin`, `engines.node >=22`), TypeScript strict, ESLint, Prettier, Vitest, scripts: `build`, `lint`, `typecheck`, `test`.
-- [ ] Apache-2.0 `LICENSE`, `SECURITY.md` (report vulnerabilities via GitHub private vulnerability reporting), short `CONTRIBUTING.md`, `CHANGELOG.md`.
-- [ ] GitHub Actions workflow: lint, typecheck, test on push and PR.
-- [ ] `.claude/settings.local.json` holds this machine's build permissions and is gitignored. Don't commit agent permissions to this repo (Himaya's own AGENT-02 check would flag it).
-- [ ] **The build's done gate.** `scripts/stop-gate.ts`, compiled to `dist/scripts/stop-gate.js` by `npm run build`. The Stop hook already in `.claude/settings.local.json` runs it whenever you try to finish a turn:
+- [x] Check Node 22 is installed (`node -v`). If not, install it with Homebrew. If Homebrew is missing, 🔒 stop: installing it needs Sadiq's Mac password.
+- [x] `git init`, keep the existing `.gitignore`, `package.json` (name `himaya`, `bin`, `engines.node >=22`), TypeScript strict, ESLint, Prettier, Vitest, scripts: `build`, `lint`, `typecheck`, `test`.
+- [x] Apache-2.0 `LICENSE`, `SECURITY.md` (report vulnerabilities via GitHub private vulnerability reporting), short `CONTRIBUTING.md`, `CHANGELOG.md`.
+- [x] GitHub Actions workflow: lint, typecheck, test on push and PR.
+- [x] `.claude/settings.local.json` holds this machine's build permissions and is gitignored. Don't commit agent permissions to this repo (Himaya's own AGENT-02 check would flag it).
+- [x] **The build's done gate.** `scripts/stop-gate.ts`, compiled to `dist/scripts/stop-gate.js` by `npm run build`. The Stop hook already in `.claude/settings.local.json` runs it whenever you try to finish a turn:
   - It exits 0 if there's no `package.json` yet.
   - Otherwise it runs `npm run lint`, `npm run typecheck` and `npm test`. If any fail, it exits 2 with the failing command's last 20 lines, so you keep working.
   - It keeps a count in `.claude/stop-gate-state.json` (gitignored). After three blocks in a row it exits 0 and prints "Stop gate gave up after 3 tries: the build is failing", so it can never trap the session. Any pass resets the count.
   - Before stopping at a 🔒 gate to ask Sadiq something, make the build pass (or commit nothing broken) first.
-- [ ] 🔒 GitHub: check `gh auth status`. If not logged in, ask Sadiq to approve `gh auth login` (one browser click). Create the repo **private** (`gh repo create himaya --private --source . --push`); this asks for approval.
+- [x] 🔒 GitHub: check `gh auth status`. If not logged in, ask Sadiq to approve `gh auth login` (one browser click). Create the repo **private** (`gh repo create himaya --private --source . --push`); this asks for approval.
 
 **Done when:** `npm test` runs (even with zero tests), CI is green on GitHub, repo is private, and a deliberately failing test makes the stop gate block, then give up after three tries.
 
@@ -340,3 +340,4 @@ Other v0.2 candidates, in rough order: AI-04 (untrusted text in AI system instru
 
 ## Progress log
 <!-- One line per finished milestone: date · milestone · what now works · anything Sadiq should know -->
+- 2026-11-24 · M0 · Project set up with strict TypeScript, linting, tests, CI (green on Node 22 and 24) and the build's done gate; private repo github.com/sadiqalisayedgit/himaya · Developed on Node 22 via nvm; the Mac's default Node 26 is untouched.

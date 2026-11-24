@@ -45,6 +45,23 @@ describe("stop gate", () => {
     expect(gaveUp).toEqual({ exitCode: 0, message: GAVE_UP_MESSAGE });
   });
 
+  it("names the failing step when lint or typecheck fails", () => {
+    const failLint: Runner = (step) => ({ ok: step !== "lint", output: "lint broke" });
+    const failTypes: Runner = (step) => ({ ok: step !== "typecheck", output: "types broke" });
+    expect(runGate(tempProject(true), failLint).message).toContain("`npm run lint` failed");
+    expect(runGate(tempProject(true), failTypes).message).toContain("`npm run typecheck` failed");
+  });
+
+  it("gives every step a timeout inside the hook's 300 s limit", () => {
+    const seen: number[] = [];
+    runGate(tempProject(true), (_step, _dir, timeoutMs) => {
+      seen.push(timeoutMs);
+      return { ok: true, output: "" };
+    });
+    expect(seen).toHaveLength(3);
+    for (const t of seen) expect(t).toBeLessThanOrEqual(270_000);
+  });
+
   it("resets the count after a pass", () => {
     const dir = tempProject(true);
     runGate(dir, failingTest);
@@ -86,5 +103,6 @@ describe("stop gate", () => {
     const last = run();
     expect(last.status).toBe(0);
     expect(last.stderr).toContain(GAVE_UP_MESSAGE);
+    expect(last.stdout).toContain('"systemMessage"');
   });
 });

@@ -30,7 +30,6 @@ export default tseslint.config(
       "dist/**",
       "coverage/**",
       "fixtures/**",
-      "**/templates/**",
       ".himaya/**",
       "tests/**/tmp-*/**",
     ],
