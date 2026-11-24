@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+fixtures/
+docs/
+package-lock.json
+*.md
+.claude/
+.himaya/

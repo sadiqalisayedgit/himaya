@@ -1,0 +1,208 @@
+# Himaya — decisions
+
+One line of reasoning each. Add new decisions at the bottom with a date.
+
+## Made (21 Nov 2026)
+
+| Decision | Why |
+|---|---|
+| Name **himaya**, CLI `npx himaya` | Means "protection" in Arabic. `himaya`, `himaya-security` and `@himaya/cli` were all free on npm when checked on 21 Nov 2026. |
+| Open source, **Apache-2.0** | Free adoption; Apache adds an explicit patent grant, which security tools benefit from. |
+| One stack for v0.1: **Next.js + Supabase + Razorpay/Stripe** | The most common vibe-coded production stack, and the one Sadiq has shipped himself. Depth beats breadth. |
+| **TypeScript on Node 22**, npm, Vitest; **one language only** | Target users are JavaScript developers; `npx` means zero install. Reading TypeScript with the real TypeScript compiler (ts-morph) is the most accurate way to analyse it. GitHub Octoverse 2025: TypeScript has been the most-used language on GitHub since Aug 2025, and a 2025 study GitHub cites found 94% of LLM compilation errors were type-check failures, so types catch AI mistakes early. A second language would add a toolchain on an Intel Mac, an extra install for users, and a second package registry to defend. |
+| **`any`, `@ts-ignore` and non-null assertions banned by lint** | A Feb 2026 study found AI agents use `any` about 9× more than humans, which switches off the type checker's protection. |
+| **Future stacks stay in TypeScript** | Python or PHP stacks (Django, Laravel) would be read with WebAssembly parsers from TypeScript, not by adding Python. If scanning speed ever matters, a Rust parser compiled to WebAssembly can be used without changing the language. |
+| **No model, no API key** | Language understanding comes from the user's own coding agent. Free to run, private, fast on old laptops. Also: an Intel MacBook Air can't run useful local models. |
+| **Deterministic engine + agent layer**, hard wall between them | The AI may never invent a finding. That's the trust guarantee. |
+| **PGlite** for schema reading and RLS proofs | Real Postgres in WebAssembly: no Docker, no native build. Verified on 21 Nov 2026: correctly reports RLS-off tables, `using (true)` policies and public buckets from applied migrations, and enforces RLS in before/after proof queries in under 2 s. |
+| **ts-morph** for code analysis | Pure JavaScript TypeScript AST tooling; installs cleanly. |
+| **Never auto-apply**; branch + PR only | A defence tool that silently edits code is itself a risk. |
+| **Quiet by default**: three Fix now, then Next up | False alarms kill adoption faster than missed low-severity issues. |
+| **Local only, no telemetry** | Users must trust it with their whole codebase. |
+| **No attribution or "hack back"** | Attribution from app logs is unreliable and easy to fake; acting on it can be turned against the user. Out of scope permanently. |
+
+## Added (22 Nov 2026)
+
+| Decision | Why |
+|---|---|
+| **Threat tracks** (`docs/THREATS.md`) organise the defences | Users ask "am I safe from ARTEX?", not "do I pass DATA-01?". Tracks answer the first question with the second's evidence. |
+| **Nine new checks** in v0.1: HARD-07, AI-01–03, AGENT-01–03, DEPS-01, DEPS-03; SEC-01/02 extended to AI keys and MCP configs | Google GTIG (Nov 2026), CSA and OWASP show current AI attacks target AI keys and endpoints, AI features and the developer's own coding agent, not only classic web flaws. These checks are static, cheap and high value. |
+| **DEPS-02, AI-04, AGENT-04 wait for v0.2** | DEPS-02 needs a network call; AI-04 needs better detection research; AGENT-04 is niche. Shipping weak checks would break "quiet and right". |
+| **Check packs**, built-in only in v0.1 | New stacks become packs without engine changes. Loading third-party packs would be the exact supply-chain risk Himaya warns about (TT-04), so external packs wait for a signed, pinned, opt-in design. |
+| **Ask mode**, with **Unverified** labels | Users can request any defence in plain English, but only engine-backed fixes carry Himaya's verified status. |
+| **Threat data ships with releases**; monthly review via a GitHub Action that opens an issue | Keeps scans local and deterministic; keeps the tracks current with a routine anyone can run. |
+| **Inert fixtures** for agent-config checks | Planted malicious-looking configs must never run when this repo is opened in Claude Code, Cursor or any other tool. |
+| **Build permissions in `.claude/settings.local.json`** (gitignored) | Committed broad agent permissions are exactly what AGENT-02 flags. Himaya must pass its own checks. |
+| `himaya init` installs Himaya as a **pinned devDependency** | `npx` of an unpinned package is what AGENT-03 flags. |
+
+## Added (22 Nov 2026): Himaya protects itself first
+
+| Decision | Why |
+|---|---|
+| **`SELF-DEFENCE.md`** covers five attack paths: manipulation by scanned content, poisoned releases, poisoned threat research, malicious projects attacking the scanner, fake Himaya PRs | A tool installed in many projects is a better target than any one app. |
+| **AGENT-05**: hidden or planted instructions for AI agents | Instruction-file poisoning (CSA, 27 Oct 2026) targets every coding agent, including Himaya's own agent layer. Turning manipulation attempts into findings is the strongest answer. |
+| **AGENT-05 never flags normal Hindi, Urdu, Arabic or emoji text** | Those scripts legitimately use zero-width joiners. False alarms on non-English text would make Himaya useless for exactly the users it should serve. |
+| **Fixed engine summary line** quoted first in every agent report; excerpts marked `untrusted`; ignore-list changes reported | A manipulated agent can't quietly drop findings: the engine's own count is always visible. |
+| **Trusted publishing with provenance, protected release environment, zero install scripts, package allow-list, SHA-pinned actions** | npm revoked classic tokens after Sha1-Hulud (Dec 2025), but phished console logins (ChalkJS) remain a gap. No stored token plus Sadiq's approval on every release closes most of it. |
+| **Passkeys on Sadiq's GitHub and npm accounts** | The one control only Sadiq can set up, and the one that stops phishing. |
+| **Independent review** before merging threat-watch PRs | Researching attacks means reading attacker-influenced pages. A fresh session that sees only the diff catches what the researching session was steered into. |
+
+## Added (22 Nov 2026): research and patent review (see `RESEARCH.md`)
+
+| Decision | Why |
+|---|---|
+| **Positioned to work alongside** Claude Code's security plugin, Supabase Security Advisor, Supabase's pgTAP guide and SupaShield | They exist and cover parts of the problem. Himaya's distinct value: database-rule behaviour tests with no database, column escalation and definer functions, cross-layer judgement, payments, agent setup, engine-owned attack suites, prevention rules. |
+| **Proof suites owned by the engine**, with attack variants, legitimate-use checks, held-out variants drawn at random at verification, sibling re-scan, and a hash check on proof files | PVBench (>40% of patches passing their proof failed developer tests), P2Patch (41% had another working exploit after the original was blocked) and the incomplete-fix bypass paper. The agent that writes a fix must not write the test that judges it. |
+| **"Passed N attack tests", never "proved"** | A passing test shows those attacks are blocked, not all attacks. |
+| **DATA-02 extended; DATA-04, DATA-05 added** | Percona's audit of AI-built RLS and Supabase's lints list these as common and missed; DATA-04 also protects ACCESS-02's admin check. |
+| **DATA-06 and track TT-07** (timing leak), reported as low | USENIX Security 2026 research; real but research-stage and mostly relevant to multi-tenant apps. |
+| **INJ-01, HARD-08** | Injection (16.8%) and crypto failures (9.4%) were major categories in the 2026 audit of 200 vibe-coded apps. |
+| **AI-05 (Rule of Two)**, fixes as deterministic rules outside the AI | Meta's Agents Rule of Two; in-model and classifier defences were broken more than 90% of the time by adaptive attacks. |
+| **PAY-05** | The 2026 double-dip refund paper. |
+| **DEPS-04** offline (known-bad list, lookalikes, install commands in docs and agent files) plus registry data with `--online` | Slopsquatting is real and growing; package age and existence need the registry. |
+| **DEPS-02 moved into v0.1** behind `--online` | Same registry plumbing as DEPS-04; patch-to-exploit now takes hours. |
+| **`--online` replaces `--audit-deps`**: off by default, npm registry only, names and versions only, one module | Keeps "local and private" true by default while allowing the checks that genuinely need a lookup. |
+| **Prevention rules** written by `himaya init`, only with consent, short and plain | 55.5% of vibe-coded vulnerabilities came from unstated requirements; stating requirements halved findings in a twin-prompt study; detailed technical instructions made things worse. |
+| **Deployment gate** (`--fail-on`, `init --ci`) | Agents sometimes notice a risk and ship anyway; research recommends blocking, not warning. |
+| **Patent position**: no blocking patent identified in a high-level review; prior art documented; freedom-to-operate opinion required before any commercial use | Not legal advice. Publishing the repo creates dated prior art at no cost. |
+
+## Added (23 Nov 2026): promises, Guard, tripwires and the long view (see `VISION.md`)
+
+| Decision | Why |
+|---|---|
+| **Promises** become the core idea, as an **open format** (`PROMISES.md`) | Code gets rewritten by AI constantly; the owner's intent doesn't. Promises catch mistakes no check names, and one building block serves the tool, the public page, the vaccine network and lab environments. An open format can become a standard that outlives the product. |
+| **The engine never reads a promise's sentence**; the user confirms the engine's own read-back | Keeps the wall between English and the deterministic engine. A wrong translation by the agent is shown to the user before anything is checked. |
+| Promise results say **"Kept · N cases"**, never "proved" | They're exhaustive over Himaya's model (every role × action on generated rows), not a formal proof of the real app. |
+| **Himaya Guard** (Claude Code PreToolUse hook) in v0.1 | Prevention at the moment code is written beats finding bugs later. Hooks can block a tool call and tell the agent why. |
+| Guard **fails open** and covers **red lines only** | A broken safety tool must never stop all work, and false blocks would get Guard uninstalled. `scan` and the CI gate remain the wall. |
+| Guard installed only as `npx --no-install himaya guard`, with consent | Runs the pinned local copy and can never download; AGENT-01 recognises exactly that entry, so Himaya still passes its own checks. |
+| **Tripwires** in v0.1, **observe only** | Automated attack tools probe mechanically and hit traps mechanically. Brings back Sadiq's original "catch the attack" idea without attribution or hacking back. Alerts come from the user's own app to their own webhook; Himaya still sends nothing. |
+| **Preview milestones (M4a–M4g)** before the remaining checks | If the next year matters as much as many in AI now argue, something showable in weeks beats a complete v0.1 in months. Supports the Mercor-style path: a paid service for a few founders before raising. |
+| Positioning: **"the control layer for AI agents in your codebase"** and **"the checker any AI's work has to pass"** | As intelligence gets cheaper, verification and control get more valuable. This holds in a slow-AI world too. |
+| **Vaccine network, public promise page, fix library**: v0.2. **Lab training environments**: v0.3 | Designed now (ARCHITECTURE: Planned layers) so v0.1 choices don't block them; built later so v0.1 stays small and honest. |
+| **Quarterly change-course signals** (`VISION.md`, `THREAT-WATCH.md`) | Plans should change when the world does, on evidence rather than headlines. |
+
+## Added (24 Nov 2026): stopgap shields
+
+| Decision | Why |
+|---|---|
+| **Stopgap shields** in v0.1 (M7d), shield feed with the vaccine network in v0.2 | OpenAI and Cisco launched Shirudo (Nov 2026) to shield Linux servers until they're patched. Vibe coders have the same gap at the app layer: exploits arrive within hours, safe upgrades take days. Covers TT-01. |
+| Shield definitions are **data**; one small matcher with no dependencies is written into the app | Keeps shipped and shared content non-executable, which is what makes a fast shield feed safe to build later. |
+| Shields are **always paired with the upgrade**, expire when it lands, and are never shipped where an app-layer block can't hold | A stopgap that replaces the patch, or one that doesn't really block the flaw, would be worse than none. |
+| DEPS-02 gains an **offline source** (shipped shield data) | Shields carry their own affected version ranges, so a plain scan can find these advisories with no network; full coverage still needs `--online`. |
+| Shirudo listed under "use it alongside" | Different layer (Linux servers, operators); complementary, not competing. |
+
+## Added (24 Nov 2026): exposure time machine, the AI builder league, canary customers
+
+| Decision | Why |
+|---|---|
+| **Exposure time machine** in the preview (M4d) | After a hole is found, the founder's first question is how long it was open and whether they must tell anyone. Scanners only describe today; Himaya can replay its own checks and promises over git history. |
+| Read-only git through `execFile` with fixed arguments; bisection over relevant commits | Safe against crafted repositories, and fast enough on an Intel Mac. No new dependency. |
+| Reports say **"could have"**, print their limits, leave out author names by default, stay out of git, and give no legal advice | Overstating a breach, or blaming a person, would do real harm. Commit dates aren't deploy dates, and only logs show actual access. |
+| **AI builder league** (`LEAGUE.md`) after v0.1, as the launch and marketing engine | Authority and distribution without funding; plays to Sadiq's video skills; groundwork for lab environments. Fairness rules (published method, three runs, right of reply, terms checked, legal review) because it names companies. |
+| **Canary customers**: v0.2 | Needs an owner-controlled mailbox; simple and powerful once that exists. |
+
+## Added (24 Nov 2026): consequence diff, the `/ship` gate, earned autonomy
+
+| Decision | Why |
+|---|---|
+| **Consequence diff** in the preview (M4e) | Claude Code's `/ship` (24 Nov 2026) has AI open, review, fix and approve PRs, leaving the human only a yes or no. Non-coders can't judge code but can judge "visitors can now read reviews". Humans approve consequences, not code. |
+| Computed by the engine from two access maps (base and head), never by AI | The approval surface must not be something an AI can be talked into misreporting. |
+| Three CI checks: `security`, `protected-files`, `access-changes` | An AI fixer's easiest path to green is weakening the check. Protected files and access widening need a human code owner's approval of the latest commit; bots, authors and stale approvals don't count. |
+| Failures written for AI fixers, with a fixed line about protected files | Himaya should make automated loops work, by giving them clear fixes, not just block them. |
+| Consequence comment only on same-repo PRs, in a separate job with the only write permission | Keeps the scanning job read-only and stops forks from steering a comment. |
+| Phone approval through GitHub's own PR review | Solo founders have no reviewer; GitHub mobile plus a plain-English comment needs no infrastructure of ours. |
+| **Earned autonomy**: v0.2–v0.3 | Evidence-based trust for AI agents fits the control-layer story, but needs real history to be meaningful. Owners grant it; agents never can; widening access and protected files always need a human. |
+
+## Added (24 Nov 2026): harness, loop and graph upgrades
+
+| Decision | Why |
+|---|---|
+| **Build Stop gate** (`scripts/stop-gate.ts`, hook in the gitignored local settings) that gives up after three tries | "Done" should mean lint, typecheck and tests pass, not that the agent feels finished; a gate that can trap the session would be worse than none. Kept out of committed settings so Himaya passes its own AGENT checks. |
+| **Independent review of every milestone** by a fresh sub-agent | Splitting the proposer from the checker catches shortcuts the builder takes on its own work. |
+| **Optional `/loop` auto-resume** with brakes (one milestone per round, idle at gates, stop when stuck or done) | Closer to "Sadiq does nothing", without a loop that spends usage all night. |
+| **Parallel building only from M5 to M7d**, at most three worktrees | Checks there are independent; the preview path stays sequential; an Intel MacBook Air can't carry more. |
+| **Done gate for users' agents** (`guard --stop`) | The user's coding agent can't call itself finished while it has broken a promise, and must show widened access to the user. Reuses Guard and the consequence diff. |
+| **Parallel fixing with `verify --together`** (optional) | Fixes can each pass alone and interact badly together. The verify step is the engine, never an AI skeptic. |
+| **Hunt mode**: AI proposes candidate promises per surface, the engine convicts | Business-logic holes need judgement; Himaya must never trust judgement alone. The open promise format makes AI's guesses checkable. |
+| **Hunt mode moved into v0.1 (24 Nov 2026, Sadiq's call)**: database surfaces in M4f before the preview, growing with M5, M6 and M7b, full flow in M10 | It's the most distinctive feature and the strongest demo ("AI found a hole no scanner names, and Himaya confirmed it"). Starting with database surfaces keeps it fully checkable at preview time. Trade-off accepted: the preview arrives one milestone later. |
+| Broken hunt candidates go to **"Needs your answer"**, not Fix now, until the owner confirms the rule | A broken suggested rule may be intended (public reviews). Asking first keeps Himaya quiet and right. |
+
+## Added (24 Nov 2026): any kind of app, not just shops
+
+| Decision | Why |
+|---|---|
+| **Four new promise kinds**: `parties-only`, `shared-with`, `append-only`, `own-files` | Sadiq pointed out the examples were all e-commerce. These are the rules most non-shop apps depend on: clinics, chat, documents, ledgers, HR, uploads. With them, promises cover most kinds of app on the supported stack. |
+| **`clinic-app` fixture** alongside the shop | A shop alone would quietly shape Himaya's design and demos. The clinic has sensitive records, no payments, and holes only promises catch. |
+| League rotates app types by season; skill suggests promises that fit the app; docs show examples across app types | Himaya is for any app developer; its examples and tests should say so. |
+| Stack stays Next.js + Supabase for v0.1 | App *type* is general already; adding stacks is a separate, later step (check packs). |
+
+## Added (24 Nov 2026): research on every kind of vibe-coded app (`APP-TYPES.md`)
+
+| Decision | Why |
+|---|---|
+| **`vite` pack in v0.1 (M7e)** | Lovable, the most-used prompt-to-app builder, generates React (Vite) + Supabase apps with server logic in Edge Functions, not Next.js. Without this pack, Himaya would miss the largest group of vibe coders. |
+| **ACCESS-05: app with private data and no login at all** | RedAccess found about 2,000 corporate vibe-coded apps holding sensitive data with no authentication, many internal tools public by default. |
+| **DATA-07: live channels anyone signed in can join** | Supabase's docs say public Realtime channels let any authenticated client send and receive. Chat, presence, collaboration and games rely on them. |
+| **HARD-09: private files served to the public** | Repeated 2026 scans found `.env`, `.git` and backups downloadable from vibe-coded sites. |
+| Extended SEC-01 (`VITE_`, later `EXPO_PUBLIC_`), SEC-02 (bot and automation tokens), INJ-01 (link previews, import from URL), AGENT-01 (database MCP servers with write access) | Each matches a 2026 incident pattern: leaked n8n tokens, SSRF in link previews and MCP servers, an AI agent deleting a production database. |
+| **Five new promise kinds:** `audience`, `hidden-columns`, `subscribers-only`, `blocks`, `role-only-column` (with `server-only`) | Social, news, research, courses and games depend on these rules. |
+| **`social-app` and `internal-tool` fixtures**; clinic gains a hidden-columns case | Tests must cover more than shops. |
+| **Platform checklist** from the profile's `builder` | Some failures are platform settings Himaya can't fix from the repo. Reminders, never findings. |
+| **Next packs, in order:** Firebase, Expo mobile, Convex, plain Postgres + ORM, MCP servers, Python, Chrome extensions | Ranked by how many vibe coders use them and how often they're breached. Smart contracts and native game engines stay out of scope. |
+| Double-spend races on balances: v0.2 | Real, but not reliably detectable without running the app; a noisy check would break "quiet and right". |
+
+## Added (24 Nov 2026): pattern alerts in v0.1 (Sadiq's call)
+
+| Decision | Why |
+|---|---|
+| **Pattern alerts in v0.1 (M7f)**: record harvesting, AI feature abuse, login guessing, probing | Sadiq: "This is important for owners' trust." Some misuse only shows across many requests. Anthropic's Enterprise Frontier Safeguards (Nov 2026) applies the same idea with customer-held data. |
+| **Custody:** events live in the owner's own database, alerts go to the owner's own webhook, Himaya receives nothing | Trust comes from the owner keeping custody, as EFS's enterprise customers demanded. |
+| **Alert only, never block**; **learning week** before alerts; once per key per hour | A false lock-out or alert flood would cost more trust than it earns. Observe first, then alert. |
+| Minimal data: HMAC keys, route patterns, times; 7-day retention | Detection needs counts, not contents. |
+| Placed after the `vite` pack, not in the preview | It builds on ACCESS-03, AI-01 and HARD-07, which land in M5 to M7b. |
+
+## Added (24 Nov 2026): build-time choices (Claude Code, M0)
+
+| Decision | Why |
+|---|---|
+| Develop on **Node 22.23.5 via nvm** (`.nvmrc`), leaving the Mac's default Node 26 alone; CI tests Node 22 and 24 | The rules say Node 22 LTS; changing the machine-wide default could break Sadiq's other projects. |
+| Dependencies pinned to exact versions released at least ~2 weeks earlier | A brand-new release is the riskiest moment for a poisoned package (TT-04). |
+| `ts-morph` 28.0.0 | Code analysis (already decided); pure JavaScript. |
+| `@electric-sql/pglite` 0.5.16 | Schema reading and RLS proofs (already decided); WebAssembly, no native build. 0.6.0 was one day old. |
+| `yaml` 2.9.1 | YAML for `himaya.md` and agent configs; pure JS, no dependencies, safe by default (no custom tags). |
+| `smol-toml` 1.9.1 | TOML agent configs (Codex and similar); pure JS, no dependencies. |
+| Dev: `typescript` 6.0.3 | Newest version `typescript-eslint` supports; TypeScript 7 (native) isn't supported by the linter yet. |
+| Dev: `eslint` 10.15.0, `typescript-eslint` 8.73.0, `@eslint/js` 10.0.1 | Type-aware lint rules banning `any`, unsafe calls, ts-comments and `!`; 8.73.0 clears a moderate `minimatch` advisory in 8.72.x. |
+| Dev: `prettier` 3.10.0, `vitest` 5.1.0, `@types/node` 22.20.5 | Formatting, tests and Node types. |
+| JSONC configs parsed by a small in-house comment stripper rather than `jsonc-parser` | Avoids a dependency for a few lines of code. |
+| ESLint bans network modules and `fetch` everywhere except `src/net/registry.ts` | Product rule 4, enforced by the linter as well as a test. |
+| `vitest` installed with npm 11 (from the Mac's Node 26) | npm 10.9's resolver crashes on vitest 5's optional peer set; the lockfile format is the same. |
+
+## Sadiq decides (Claude Code stops and asks)
+
+- GitHub account and login (`gh auth login`).
+- Making the repository public.
+- Publishing to npm.
+- Creating the v0.1.0 release.
+- Running Himaya on any of his own real projects (read-only scan only).
+- Any commercial use of Himaya (needs a patent freedom-to-operate opinion first).
+- Whether and with whom to share the preview (the repo stays private either way).
+- Starting the AI builder league, buying builder plans for it, and publishing any edition.
+- Commercial terms for any service, team product or lab environments.
+- Anything that costs money.
+
+## Not in v0.1
+
+- Automatic blocking based on patterns. (v0.1 pattern alerts and tripwires alert only.)
+- Vaccine network, public promise page and fix library (v0.2); lab training environments (v0.3).
+- Guard for agents other than Claude Code (v0.2).
+- AI-04, AGENT-04 (see above).
+- External check packs.
+- Checking global agent configs outside the repo (`~/.cursor`, `~/.claude`): opt-in in v0.2.
+- Other stacks (Firebase, Express, Django, Laravel, Rails).
+- A hosted or paid version.
+- Automatic fixing without a pull request.
+
+## Log
+<!-- date · decision · why -->
