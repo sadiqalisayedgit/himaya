@@ -1,16 +1,60 @@
 #!/usr/bin/env node
-/** Himaya command-line entry point. Commands are added milestone by milestone (docs/ROADMAP.md). */
+/** Himaya command-line entry point. */
+import { parseArgs, flagString } from "./args.js";
+import { scan, ScanError } from "../engine/scan.js";
+import { toJson } from "../report/json.js";
+import { toTerminal } from "../report/terminal.js";
 
 export const VERSION = "0.0.0";
 
-function main(argv: readonly string[]): number {
-  const [command] = argv;
+const HELP = `Himaya: a security chief for vibe-coded apps.
+
+Usage:
+  himaya scan [folder] [--json] [--checks ID,ID] [--online] [--verbose]
+  himaya --version
+`;
+
+async function main(argv: readonly string[]): Promise<number> {
+  const [command, ...rest] = argv;
   if (command === "--version" || command === "-v") {
     process.stdout.write(`${VERSION}\n`);
     return 0;
   }
-  process.stdout.write("Himaya: a security chief for vibe-coded apps.\nUsage: himaya <command>\n");
-  return command === undefined || command === "--help" || command === "help" ? 0 : 1;
+  if (command === undefined || command === "--help" || command === "help") {
+    process.stdout.write(HELP);
+    return 0;
+  }
+  const args = parseArgs(rest);
+  if (command === "scan") {
+    const checks = flagString(args, "checks")
+      ?.split(",")
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+    const result = await scan(args.positionals[0] ?? ".", {
+      online: args.flags.has("online"),
+      ...(checks ? { checks } : {}),
+    });
+    process.stdout.write(
+      args.flags.has("json")
+        ? toJson(result) + "\n"
+        : toTerminal(result, { verbose: args.flags.has("verbose") }),
+    );
+    return 0;
+  }
+  process.stderr.write(`Unknown command: ${command}\n${HELP}`);
+  return 1;
 }
 
-process.exitCode = main(process.argv.slice(2));
+main(process.argv.slice(2)).then(
+  (code) => {
+    process.exitCode = code;
+  },
+  (e: unknown) => {
+    process.stderr.write(
+      e instanceof ScanError
+        ? `${e.message}\n`
+        : `Himaya hit an internal error: ${e instanceof Error ? e.message : String(e)}\n`,
+    );
+    process.exitCode = 2;
+  },
+);

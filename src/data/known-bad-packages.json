@@ -1,0 +1,56 @@
+{
+  "format": 1,
+  "updated": "2026-11-24",
+  "note": "Packages Himaya treats as known-bad (DEPS-04 rule 1, Guard). Updated by the monthly threat watch. Every entry has a source and date.",
+  "packages": [
+    {
+      "name": "himaya-fixture-known-bad",
+      "versions": "*",
+      "reason": "Fixture sentinel used by Himaya's own tests. Not a real package.",
+      "source": "Himaya test fixtures",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "crossenv",
+      "versions": "*",
+      "reason": "Typosquat of cross-env that stole environment variables.",
+      "source": "npm security advisory, Aug 2017",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "flatmap-stream",
+      "versions": "*",
+      "reason": "Malicious dependency injected into event-stream to steal cryptocurrency wallets.",
+      "source": "npm incident report on event-stream, Nov 2018",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "event-stream",
+      "versions": "3.3.6",
+      "reason": "Version that pulled in the malicious flatmap-stream package.",
+      "source": "npm incident report on event-stream, Nov 2018",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "ua-parser-js",
+      "versions": "0.7.29 || 0.8.0 || 1.0.0",
+      "reason": "Hijacked releases that installed cryptominers and password stealers.",
+      "source": "GitHub advisory GHSA-pjwm-rvh2-c87w, Oct 2021",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "unused-imports",
+      "versions": "*",
+      "reason": "Package name invented by AI tools and registered by attackers (slopsquatting).",
+      "source": "Cloud Security Alliance research note on slopsquatting, Apr 2026 (docs/CHECKS.md DEPS-04)",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "react-codeshift",
+      "versions": "*",
+      "reason": "AI-invented package name spread through AI-generated skills.",
+      "source": "Cloud Security Alliance research note on slopsquatting, Apr 2026 (docs/CHECKS.md DEPS-04)",
+      "date": "2026-11-24"
+    }
+  ]
+}

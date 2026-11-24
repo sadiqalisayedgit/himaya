@@ -1,0 +1,64 @@
+/** The plain-English terminal report (SPEC: Output). All project text is stripped of control characters. */
+import type { ScanResult } from "../engine/scan.js";
+import type { RankedItem } from "../engine/rank.js";
+import { stripControl } from "../engine/text.js";
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+function headline(i: RankedItem): string {
+  const first = i.findings[0];
+  if (!first) return i.checkId;
+  return i.findings.length > 1 ? `${first.title} (${i.findings.length} places)` : first.title;
+}
+
+export function toTerminal(r: ScanResult, opts: { verbose?: boolean } = {}): string {
+  const out: string[] = [];
+  out.push(r.summaryLine);
+  const counts = [plural(r.fileCount, "file")];
+  if (r.tableCount !== null) counts.push(plural(r.tableCount, "table"));
+  out.push(
+    `Checked ${counts.join(", ")}. ${r.online ? "Online checks on." : "Online checks skipped."}`,
+  );
+  out.push(`Stack: ${r.stack.length ? r.stack.join(" · ") : "nothing Himaya recognises yet"}`);
+  const ran = r.packs.filter((p) => p.ran).map((p) => p.label);
+  out.push(`Packs: ${ran.join(", ")}`);
+  for (const p of r.packs.filter((p) => !p.ran)) if (p.reason) out.push(`  ${p.reason}`);
+  if (r.migrationNote) out.push(r.migrationNote);
+  for (const e of r.profileErrors) out.push(`Profile problem: ${stripControl(e)}`);
+  out.push("");
+
+  if (r.ranked.fixNow.length) {
+    out.push("FIX NOW");
+    r.ranked.fixNow.forEach((i, n) => {
+      const f = i.findings[0];
+      out.push(`${n + 1}. ${headline(i)}`);
+      if (f) {
+        out.push(`   ${stripControl(f.explanation)}`);
+        out.push(`   ${f.location.file}:${f.location.line}`);
+        if (f.fix.humanStep) out.push(`   You must also: ${f.fix.humanStep}`);
+      }
+    });
+    out.push("");
+  }
+  if (r.ranked.nextUp.length)
+    out.push(`NEXT UP (${r.ranked.nextUp.length}) ${r.ranked.nextUp.map(headline).join(" · ")}`);
+  if (r.ranked.later.length)
+    out.push(`LATER (${r.ranked.later.length})   ${r.ranked.later.map(headline).join(" · ")}`);
+  if (r.ranked.ignored.length) out.push(`IGNORED (${r.ranked.ignored.length})`);
+  out.push(`CHECKED AND FINE (${r.checksFine.length})`);
+
+  if (opts.verbose) {
+    out.push("");
+    for (const i of [...r.ranked.fixNow, ...r.ranked.nextUp, ...r.ranked.later]) {
+      for (const f of i.findings)
+        out.push(`- ${f.checkId} ${f.location.file}:${f.location.line} ${f.evidence.text}`);
+    }
+    for (const n of r.notes)
+      out.push(`note: ${stripControl(n.message)}${n.file ? ` (${stripControl(n.file)})` : ""}`);
+  } else if (r.notes.length) {
+    out.push(`${plural(r.notes.length, "note")} (see --verbose)`);
+  }
+  return out.map(stripControl).join("\n") + "\n";
+}

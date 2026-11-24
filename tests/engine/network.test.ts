@@ -1,0 +1,113 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  defaultTransport,
+  fetchAdvisories,
+  fetchPackageFacts,
+  type OutgoingRequest,
+} from "../../src/net/registry.js";
+import { KNOWN_BAD, POPULAR } from "../../src/data/index.js";
+
+const SRC = resolve(import.meta.dirname, "..", "..", "src");
+function walk(dir: string, out: string[] = []): string[] {
+  for (const n of readdirSync(dir)) {
+    const f = join(dir, n);
+    if (statSync(f).isDirectory()) walk(f, out);
+    else if (f.endsWith(".ts")) out.push(f);
+  }
+  return out;
+}
+
+const NETWORK = [
+  /from\s+["'](node:)?(http|https|http2|net|tls|dgram|dns)["']/,
+  /import\(\s*["'](node:)?(http|https|http2|net|tls|dgram|dns)["']\s*\)/,
+  /require\(\s*["'](node:)?(http|https|http2|net|tls|dgram|dns)["']\s*\)/,
+  /from\s+["'](undici|axios|node-fetch|got|ky)["']/,
+  /\bfetch\s*\(/,
+  /\bXMLHttpRequest\b/,
+  /\bWebSocket\b/,
+  /\bglobalThis\.fetch\b/,
+  /["'](curl|wget)["']/,
+];
+
+/** Template files written into users' apps may send alerts (tripwires, pattern alerts) from the user's app. */
+const ALLOWED = new Set(["net/registry.ts"]);
+const TEMPLATE = /\/templates\//;
+
+describe("network use (product rule 4)", () => {
+  it("only src/net/registry.ts uses the network", () => {
+    const offenders: string[] = [];
+    for (const file of walk(SRC)) {
+      const rel = relative(SRC, file);
+      if (ALLOWED.has(rel) || TEMPLATE.test(`/${rel}`)) continue;
+      const text = readFileSync(file, "utf8");
+      for (const re of NETWORK) if (re.test(text)) offenders.push(`${rel}: ${re.source}`);
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("sends only package names and versions to the registry", async () => {
+    const sent: OutgoingRequest[] = [];
+    const advisories = await fetchAdvisories(
+      [
+        { name: "next", version: "14.2.3" },
+        { name: "../../etc/passwd", version: "1.0.0" },
+        { name: "@supabase/supabase-js", version: "2.45.0" },
+      ],
+      (req) => {
+        sent.push(req);
+        return Promise.resolve({
+          status: 200,
+          body: JSON.stringify({
+            next: [
+              {
+                id: 1,
+                title: "Fixture advisory",
+                severity: "high",
+                vulnerable_versions: "<14.2.25",
+              },
+            ],
+          }),
+        };
+      },
+    );
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.url).toBe("https://registry.npmjs.org/-/npm/v1/security/advisories/bulk");
+    expect(JSON.parse(sent[0]?.body ?? "")).toEqual({
+      next: ["14.2.3"],
+      "@supabase/supabase-js": ["2.45.0"],
+    });
+    expect(advisories[0]?.package).toBe("next");
+  });
+
+  it("looks up package facts by name only", async () => {
+    const sent: OutgoingRequest[] = [];
+    const facts = await fetchPackageFacts("@scope/pkg", (req) => {
+      sent.push(req);
+      return Promise.resolve({ status: 404, body: "" });
+    });
+    expect(facts.exists).toBe(false);
+    expect(sent[0]).toEqual({ method: "GET", url: "https://registry.npmjs.org/@scope%2fpkg" });
+  });
+
+  it("refuses to contact any host but the npm registry", async () => {
+    await expect(
+      defaultTransport({ method: "GET", url: "https://example.invalid/x" }),
+    ).rejects.toThrow(/only ever contacts/);
+    await expect(
+      defaultTransport({ method: "GET", url: "http://registry.npmjs.org/x" }),
+    ).rejects.toThrow(/only ever contacts/);
+  });
+});
+
+describe("shipped data", () => {
+  it("gives every known-bad and popular entry a source and a date", () => {
+    expect(KNOWN_BAD.some((p) => p.name === "himaya-fixture-known-bad")).toBe(true);
+    for (const p of [...KNOWN_BAD, ...POPULAR]) {
+      expect(p.name, JSON.stringify(p)).not.toBe("");
+      expect(p.source, p.name).not.toBe("");
+      expect(p.date, p.name).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    }
+  });
+});

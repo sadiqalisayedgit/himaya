@@ -1,0 +1,197 @@
+/** Runs a scan: discover the project, run the packs that apply, rank, and summarise. */
+import { existsSync, statSync } from "node:fs";
+import { resolve } from "node:path";
+import { createTextReader, walkProject, type ProjectFile } from "./files.js";
+import { discover, describeStack } from "./discover.js";
+import { loadProfile } from "./profile.js";
+import { buildCodeModel, type CodeModel } from "./project.js";
+import { loadSchema, type Schema } from "./schema.js";
+import type { ScanContext, ScanOptions } from "./context.js";
+import type { Finding } from "./finding.js";
+import type { PackRun } from "./packs.js";
+import { rank, type Ranked } from "./rank.js";
+import { PACKS } from "../packs/index.js";
+import { oneLine } from "./text.js";
+
+export const SCAN_TIME_LIMIT_MS = 60_000;
+
+export type ScanResult = {
+  root: string;
+  stack: string[];
+  packs: PackRun[];
+  fileCount: number;
+  tableCount: number | null;
+  migrationNote: string | null;
+  checksRun: string[];
+  checksFine: string[];
+  findings: Finding[];
+  ranked: Ranked;
+  notes: { kind: string; message: string; file?: string }[];
+  profileErrors: string[];
+  online: boolean;
+  summaryLine: string;
+  durationMs: number;
+};
+
+export class ScanError extends Error {}
+
+export function summaryLine(r: Pick<ScanResult, "ranked" | "checksFine">): string {
+  const parts = [
+    `${r.ranked.fixNow.length} fix now`,
+    `${r.ranked.nextUp.length} next up`,
+    `${r.ranked.later.length} later`,
+    `${r.ranked.ignored.length} ignored`,
+    `${r.checksFine.length} checks fine`,
+  ];
+  return `Himaya engine: ${parts.join(" · ")}`;
+}
+
+/** Builds the scan context for a project folder. Exposed for tests and other commands. */
+export function createContext(
+  rootArg: string,
+  options: ScanOptions,
+): { ctx: ScanContext; dispose: () => Promise<void> } {
+  const root = resolve(rootArg);
+  if (!existsSync(root) || !statSync(root).isDirectory())
+    throw new ScanError(`Not a folder: ${rootArg}`);
+  const { files, notes } = walkProject(root);
+  const read = createTextReader();
+  const discovered = discover(files, read);
+  const profile = loadProfile(root);
+  const byPath = new Map(files.map((f) => [f.path, f] as const));
+
+  let code: CodeModel | null = null;
+  let schemaPromise: Promise<Schema | null> | null = null;
+  const ctx: ScanContext = {
+    root,
+    files,
+    notes,
+    read,
+    discovered,
+    profile,
+    options,
+    knownSecrets: [],
+    file: (p) => byPath.get(p),
+    text: (p) => {
+      const f = byPath.get(p);
+      return f ? read(f) : null;
+    },
+    code: () => {
+      code ??= buildCodeModel(
+        files,
+        read,
+        (f: ProjectFile) =>
+          !f.gitignored &&
+          !f.path.startsWith("supabase/functions/") &&
+          !f.path.startsWith("_planted/"),
+      );
+      return code;
+    },
+    schema: () => {
+      schemaPromise ??= (async () => {
+        const migrations = discovered.supabase.migrations
+          .map((p) => ({ path: p, text: ctx.text(p) }))
+          .filter((m): m is { path: string; text: string } => m.text !== null);
+        if (migrations.length === 0) return null;
+        const schema = await loadSchema(migrations);
+        for (const s of schema.skipped) {
+          notes.push({
+            kind: "migration-skipped",
+            message: `A migration statement was skipped: ${s.reason}`,
+            file: `${s.file}:${s.line}`,
+          });
+        }
+        return schema;
+      })();
+      return schemaPromise;
+    },
+  };
+  return {
+    ctx,
+    dispose: async () => {
+      if (schemaPromise) {
+        const s = await schemaPromise.catch(() => null);
+        await s?.close();
+      }
+    },
+  };
+}
+
+export async function scan(
+  rootArg: string,
+  options: ScanOptions = { online: false },
+): Promise<ScanResult> {
+  const started = Date.now();
+  const { ctx, dispose } = createContext(rootArg, options);
+  try {
+    const d = ctx.discovered;
+    const packs: PackRun[] = [];
+    const findings: Finding[] = [];
+    const checksRun: string[] = [];
+    const checksFine: string[] = [];
+    const wanted = options.checks ? new Set(options.checks) : null;
+
+    for (const pack of PACKS) {
+      if (!pack.appliesTo(d)) {
+        packs.push({
+          id: pack.id,
+          label: pack.label,
+          ran: false,
+          reason: pack.skipReason,
+          checks: [],
+        });
+        continue;
+      }
+      const run: PackRun = { id: pack.id, label: pack.label, ran: true, checks: [] };
+      packs.push(run);
+      for (const check of pack.checks) {
+        if (wanted && !wanted.has(check.id)) continue;
+        if (Date.now() - started > SCAN_TIME_LIMIT_MS) {
+          ctx.notes.push({
+            kind: "time-limit",
+            message: `Scan time limit reached; ${check.id} was skipped.`,
+          });
+          continue;
+        }
+        try {
+          const found = await check.run(ctx);
+          findings.push(...found);
+          checksRun.push(check.id);
+          run.checks.push(check.id);
+          if (found.length === 0) checksFine.push(check.id);
+        } catch (e) {
+          ctx.notes.push({
+            kind: "check-error",
+            message: `${check.id} couldn't finish: ${oneLine(e instanceof Error ? e.message : String(e), 120)}`,
+          });
+        }
+      }
+    }
+
+    const schema = await ctx.schema();
+    const ranked = rank(findings, ctx.profile);
+    const partial = { ranked, checksFine };
+    return {
+      root: ctx.root,
+      stack: describeStack(d),
+      packs,
+      fileCount: ctx.files.length,
+      tableCount: schema ? schema.tables.filter((t) => t.schema === "public").length : null,
+      migrationNote:
+        d.supabase.present && d.supabase.migrations.length === 0
+          ? "No supabase/migrations folder: database checks were skipped. Export your schema with `supabase db pull` so Himaya can read it."
+          : null,
+      checksRun,
+      checksFine,
+      findings,
+      ranked,
+      notes: ctx.notes,
+      profileErrors: ctx.profile.errors,
+      online: options.online,
+      summaryLine: summaryLine(partial),
+      durationMs: Date.now() - started,
+    };
+  } finally {
+    await dispose();
+  }
+}

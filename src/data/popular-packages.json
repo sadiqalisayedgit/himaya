@@ -1,0 +1,712 @@
+{
+  "format": 1,
+  "updated": "2026-11-24",
+  "note": "Widely used npm packages, maintained by hand from the stacks Himaya supports. DEPS-04 flags close lookalikes of these names unless the real package is also a dependency or the lookalike is itself on this list. This is a curated list, not a measured download ranking.",
+  "packages": [
+    {
+      "name": "react",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "react-dom",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "next",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "vue",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "svelte",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "preact",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "express",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "koa",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "fastify",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "hono",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "axios",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "node-fetch",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "undici",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "got",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "ky",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "lodash",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "underscore",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "ramda",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "date-fns",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "dayjs",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "moment",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "luxon",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "zod",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "yup",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "joi",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "jose",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "jsonwebtoken",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "bcrypt",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "bcryptjs",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "argon2",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "uuid",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "nanoid",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "dotenv",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "cross-env",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "typescript",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "tslib",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "ts-node",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "tsx",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "esbuild",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "vite",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "webpack",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "rollup",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "parcel",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "babel-loader",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "@babel/core",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "eslint",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "prettier",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "jest",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "vitest",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "mocha",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "chai",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "@supabase/supabase-js",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "@supabase/ssr",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "@supabase/auth-helpers-nextjs",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "firebase",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "firebase-admin",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "prisma",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "@prisma/client",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "drizzle-orm",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "mongoose",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "pg",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "mysql2",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "sqlite3",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "better-sqlite3",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "redis",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "ioredis",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "stripe",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "razorpay",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "openai",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "@anthropic-ai/sdk",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "@google/genai",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "@google/generative-ai",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "ai",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "langchain",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "groq-sdk",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "@mistralai/mistralai",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "tailwindcss",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "postcss",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "autoprefixer",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "clsx",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "classnames",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "styled-components",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "@emotion/react",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "framer-motion",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "react-router",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "react-router-dom",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "@tanstack/react-query",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "swr",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "zustand",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "redux",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "@reduxjs/toolkit",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "react-hook-form",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "formik",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "sharp",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "multer",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "cors",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "helmet",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "morgan",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "winston",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "pino",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "chalk",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "commander",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "yargs",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "inquirer",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "ws",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "socket.io",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "socket.io-client",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "graphql",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "@apollo/client",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "nodemailer",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "resend",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "twilio",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "@sendgrid/mail",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "dompurify",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "sanitize-html",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "marked",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "react-markdown",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "cheerio",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "puppeteer",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "playwright",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "rimraf",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "glob",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "minimatch",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "semver",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "qs",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "body-parser",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "cookie-parser",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "express-session",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "passport",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "next-auth",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "@clerk/nextjs",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "@upstash/ratelimit",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "@upstash/redis",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "server-only",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "lucide-react",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "react-icons",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "recharts",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "chart.js",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "three",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    },
+    {
+      "name": "@vercel/analytics",
+      "source": "Himaya maintainers' curated list of widely used packages",
+      "date": "2026-11-24"
+    }
+  ]
+}

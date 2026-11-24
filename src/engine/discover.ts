@@ -1,0 +1,208 @@
+/** Works out what the project is: framework, database, payments, AI SDKs, agent configs, CI. */
+import type { ProjectFile, TextReader } from "./files.js";
+import { isRecord, parseJson } from "./configs.js";
+
+export const AI_SDKS = [
+  "openai",
+  "@anthropic-ai/sdk",
+  "@google/genai",
+  "@google/generative-ai",
+  "ai",
+  "@ai-sdk/openai",
+  "@ai-sdk/anthropic",
+  "@ai-sdk/google",
+  "langchain",
+  "@langchain/core",
+  "@langchain/openai",
+  "groq-sdk",
+  "@mistralai/mistralai",
+];
+
+/** Agent, MCP, IDE and instruction files read by the AGENT checks (CHECKS.md). */
+export const AGENT_CONFIG_PATTERNS: RegExp[] = [
+  /^\.mcp\.json$/,
+  /^\.cursor\/mcp\.json$/,
+  /^\.cursor\/rules(\/.*)?$/,
+  /^\.cursorrules$/,
+  /^\.vscode\/(mcp|settings|tasks)\.json$/,
+  /^\.amazonq\/.*$/,
+  /^\.claude\/settings(\.local)?\.json$/,
+  /^\.claude\/skills\/.*$/,
+  /^\.claude\/commands\/.*$/,
+  /^\.claude\/agents\/.*$/,
+  /^\.windsurf\/.*$/,
+  /^\.windsurfrules$/,
+  /^\.gemini\/.*$/,
+  /^\.codex\/.*$/,
+  /^(.*\/)?AGENTS\.md$/,
+  /^(.*\/)?CLAUDE\.md$/,
+  /^GEMINI\.md$/,
+  /^\.github\/copilot-instructions\.md$/,
+  /^\.github\/instructions\/.*$/,
+];
+
+export type PackageJson = {
+  name?: string;
+  dependencies: Record<string, string>;
+  devDependencies: Record<string, string>;
+  scripts: Record<string, string>;
+  raw: Record<string, unknown>;
+};
+
+export type Discovered = {
+  packageJson: PackageJson | null;
+  /** dependencies and devDependencies together. */
+  dependencies: Record<string, string>;
+  nextjs: {
+    present: boolean;
+    router: "app" | "pages" | "both" | null;
+    configFile: string | null;
+    middleware: string | null;
+    appDir: string | null;
+  };
+  vite: { present: boolean; configFile: string | null };
+  supabase: { present: boolean; migrations: string[]; functions: string[] };
+  razorpay: boolean;
+  stripe: boolean;
+  aiSdks: string[];
+  agentConfigs: string[];
+  ciWorkflows: string[];
+  lockfiles: string[];
+  hostingConfigs: string[];
+};
+
+function stringRecord(v: unknown): Record<string, string> {
+  if (!isRecord(v)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, val] of Object.entries(v)) if (typeof val === "string") out[k] = val;
+  return out;
+}
+
+export function readPackageJson(text: string): PackageJson | null {
+  const parsed = parseJson(text);
+  if (!parsed.ok || !isRecord(parsed.value)) return null;
+  const raw = parsed.value;
+  return {
+    ...(typeof raw.name === "string" ? { name: raw.name } : {}),
+    dependencies: stringRecord(raw.dependencies),
+    devDependencies: stringRecord(raw.devDependencies),
+    scripts: stringRecord(raw.scripts),
+    raw,
+  };
+}
+
+export function discover(files: readonly ProjectFile[], read: TextReader): Discovered {
+  const paths = new Set(files.map((f) => f.path));
+  const byPath = (p: string) => files.find((f) => f.path === p);
+  const first = (candidates: string[]) => candidates.find((c) => paths.has(c)) ?? null;
+
+  const pkgFile = byPath("package.json");
+  const pkgText = pkgFile ? read(pkgFile) : null;
+  const packageJson = pkgText ? readPackageJson(pkgText) : null;
+  const dependencies = {
+    ...(packageJson?.devDependencies ?? {}),
+    ...(packageJson?.dependencies ?? {}),
+  };
+  const has = (name: string) => name in dependencies;
+
+  const nextConfig = first([
+    "next.config.ts",
+    "next.config.mjs",
+    "next.config.js",
+    "next.config.cjs",
+  ]);
+  const anyIn = (prefix: string) => files.some((f) => f.path.startsWith(prefix));
+  const appDir = anyIn("app/") ? "app" : anyIn("src/app/") ? "src/app" : null;
+  const pagesDir = anyIn("pages/") ? "pages" : anyIn("src/pages/") ? "src/pages" : null;
+  const nextPresent = has("next") || nextConfig !== null;
+  const router = !nextPresent
+    ? null
+    : appDir && pagesDir
+      ? "both"
+      : appDir
+        ? "app"
+        : pagesDir
+          ? "pages"
+          : null;
+
+  const viteConfig = first([
+    "vite.config.ts",
+    "vite.config.js",
+    "vite.config.mjs",
+    "vite.config.mts",
+  ]);
+
+  const migrations = files
+    .filter((f) => /^supabase\/migrations\/[^/]+\.sql$/.test(f.path))
+    .map((f) => f.path)
+    .sort();
+  const functions = files
+    .filter((f) => /^supabase\/functions\/.+\.(ts|js|tsx|mjs)$/.test(f.path))
+    .map((f) => f.path)
+    .sort();
+  const supabasePresent =
+    Object.keys(dependencies).some((d) => d.startsWith("@supabase/")) || anyIn("supabase/");
+
+  return {
+    packageJson,
+    dependencies,
+    nextjs: {
+      present: nextPresent,
+      router,
+      configFile: nextConfig,
+      middleware: first([
+        "middleware.ts",
+        "middleware.js",
+        "src/middleware.ts",
+        "src/middleware.js",
+      ]),
+      appDir,
+    },
+    vite: { present: viteConfig !== null && !nextPresent, configFile: viteConfig },
+    supabase: { present: supabasePresent, migrations, functions },
+    razorpay: has("razorpay"),
+    stripe: has("stripe"),
+    aiSdks: AI_SDKS.filter(has),
+    agentConfigs: files
+      .filter((f) => AGENT_CONFIG_PATTERNS.some((re) => re.test(f.path)))
+      .map((f) => f.path),
+    ciWorkflows: files
+      .filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f.path))
+      .map((f) => f.path),
+    lockfiles: [
+      "package-lock.json",
+      "pnpm-lock.yaml",
+      "yarn.lock",
+      "bun.lock",
+      "bun.lockb",
+      "npm-shrinkwrap.json",
+    ].filter((p) => paths.has(p)),
+    hostingConfigs: ["vercel.json", "netlify.toml", "_headers", "public/_headers"].filter((p) =>
+      paths.has(p),
+    ),
+  };
+}
+
+export function describeStack(d: Discovered): string[] {
+  const parts: string[] = [];
+  if (d.nextjs.present) {
+    const router =
+      d.nextjs.router === "app"
+        ? "App Router"
+        : d.nextjs.router === "pages"
+          ? "Pages Router"
+          : d.nextjs.router === "both"
+            ? "App and Pages Routers"
+            : "no routes found";
+    parts.push(`Next.js (${router})`);
+  }
+  if (d.vite.present) parts.push("React (Vite)");
+  if (d.supabase.present)
+    parts.push(
+      `Supabase (${d.supabase.migrations.length} migration${d.supabase.migrations.length === 1 ? "" : "s"})`,
+    );
+  if (d.razorpay) parts.push("Razorpay");
+  if (d.stripe) parts.push("Stripe");
+  if (d.aiSdks.length) parts.push(`AI: ${d.aiSdks.join(", ")}`);
+  return parts;
+}
