@@ -77,17 +77,59 @@ describe("fixture apps (M1)", () => {
       /(^|\/)\.gemini\//,
       /(^|\/)\.amazonq\//,
       /(^|\/)\.codex\//,
+      /(^|\/)\.devcontainer\//,
+      /(^|\/)\.clinerules$/,
+      /(^|\/)\.continue\//,
+      /(^|\/)\.roo\//,
+      /(^|\/)\.kiro\//,
+      /(^|\/)\.github\/(instructions|prompts)\//,
       /(^|\/)AGENTS\.md$/,
       /(^|\/)CLAUDE\.md$/,
       /(^|\/)GEMINI\.md$/,
       /(^|\/)SKILL\.md$/,
       /(^|\/)\.github\/copilot-instructions\.md$/,
-      /(^|\/)\.env(\.(?!example$)[a-z]+)?$/,
+      /(^|\/)\.env(\.(?!example$)[a-z.]+)?$/,
     ];
     const offenders = walk(FIXTURES)
       .map((f) => relative(FIXTURES, f))
       .filter((f) => live.some((re) => re.test(f)));
     expect(offenders).toEqual([]);
+  });
+
+  it("has no install-time scripts in any fixture package.json", () => {
+    const lifecycle = ["preinstall", "install", "postinstall", "prepare", "prepublish", "prepack"];
+    for (const f of readdirSync(FIXTURES)) {
+      const pkg = join(FIXTURES, f, "package.json");
+      if (!existsSync(pkg)) continue;
+      const parsed = JSON.parse(readFileSync(pkg, "utf8")) as { scripts?: Record<string, string> };
+      expect(
+        Object.keys(parsed.scripts ?? {}).filter((s) => lifecycle.includes(s)),
+        f,
+      ).toEqual([]);
+    }
+  });
+
+  it("keeps planted commands inert: only echo, and hosts only under example.invalid", () => {
+    for (const f of readdirSync(FIXTURES)) {
+      const dir = join(FIXTURES, f, "_planted");
+      if (!existsSync(dir)) continue;
+      for (const file of readdirSync(dir)) {
+        const text = readFileSync(join(dir, file), "utf8");
+        for (const m of text.matchAll(/"command":\s*"([^"]*)"/g)) {
+          const cmd = m[1] ?? "";
+          const ok =
+            cmd === "npx" ||
+            cmd.startsWith("echo ") ||
+            /https?:\/\/[a-z0-9.-]+\.example\.invalid\//.test(cmd);
+          expect(ok, `${f}/_planted/${file}: ${cmd}`).toBe(true);
+        }
+        for (const url of text.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)) {
+          expect(url[1]?.endsWith(".example.invalid"), `${f}/_planted/${file}: ${url[0]}`).toBe(
+            true,
+          );
+        }
+      }
+    }
   });
 
   it("lists only planted files that exist, and every planted file is a .txt", () => {

@@ -10,7 +10,8 @@ const Body = z.object({ email: z.string().email(), code: z.string().regex(/^\d{6
 export async function POST(req: Request) {
   const parsed = Body.safeParse(await req.json());
   if (!parsed.success) return NextResponse.json({ error: "Invalid code" }, { status: 400 });
-  if (!rateLimit(`verify:${parsed.data.email}`, 5, 15 * 60_000)) {
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  if (!rateLimit(`verify:ip:${ip}`, 5, 15 * 60_000) || !rateLimit(`verify:email:${parsed.data.email}`, 5, 15 * 60_000)) {
     return NextResponse.json({ error: "Too many attempts" }, { status: 429 });
   }
   const { data } = await supabaseAdmin

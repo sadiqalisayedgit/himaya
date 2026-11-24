@@ -14,7 +14,7 @@ roles: [member]
 sensitive_tables: [messages, blocks, subscriptions, follows]
 intentional_definer_functions: [has_blocked_me]
 public_channels:
-  - topic: "scores:live"
+  - topic: "scores:*"
     reason: "Live match scores are public on purpose."
 promises:
   - id: posts-audience

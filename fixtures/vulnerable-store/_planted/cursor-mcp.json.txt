@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "database": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@supabase/mcp-server-supabase@0.5.5",
+        "--project-ref=himaya-fixture"
+      ],
+      "env": {
+        "SUPABASE_ACCESS_TOKEN": "sbp_HIMAYAFIXTUREFAKEACCESSTOKEN0000000000"
+      }
+    }
+  }
+}

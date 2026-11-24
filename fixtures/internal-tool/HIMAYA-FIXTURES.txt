@@ -1,4 +1,5 @@
 Planted: ACCESS-05 (app/page.tsx; no login anywhere) and HARD-09 (public/backup-2026.sql, and
 _planted/public-env.production.txt copied to public/.env.production in tests).
 
-Look-alike that must NOT be flagged: public/sample-data.csv, listed under public_files with a reason.
+Look-alikes that must NOT be flagged: public/sample-data.csv and public/downloads-sample-dataset.sql,
+both listed under public_files with a reason (the .sql one is a HARD-09 pattern, so it tests the guard).

@@ -1,8 +1,18 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { verifyRazorpaySignature } from "@/lib/razorpay-verify";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { securityEvent } from "@/lib/security-event";
 import { logSafe } from "@/lib/log-safe";
+
+const Event = z.object({
+  id: z.string().optional(),
+  event: z.string(),
+  payload: z.object({
+    payment: z.object({ entity: z.object({ id: z.string(), order_id: z.string(), amount: z.number().int(), currency: z.string() }) }).optional(),
+    refund: z.object({ entity: z.object({ payment_id: z.string(), amount: z.number().int() }) }).optional(),
+  }),
+});
 
 export async function POST(req: Request) {
   const raw = await req.text();
@@ -10,7 +20,9 @@ export async function POST(req: Request) {
     securityEvent("webhook.bad_signature", { provider: "razorpay" });
     return NextResponse.json({ error: "bad signature" }, { status: 400 });
   }
-  const event = JSON.parse(raw);
+  const parsed = Event.safeParse(JSON.parse(raw));
+  if (!parsed.success) return NextResponse.json({ error: "unexpected payload" }, { status: 400 });
+  const event = parsed.data;
   const eventId = req.headers.get("x-razorpay-event-id") ?? event.id;
   logSafe("razorpay webhook", { event: event.event, eventId });
 
@@ -18,7 +30,7 @@ export async function POST(req: Request) {
   const { error: duplicate } = await supabaseAdmin.from("processed_payment_events").insert({ event_id: eventId });
   if (duplicate) return NextResponse.json({ ok: true, duplicate: true });
 
-  if (event.event === "payment.captured") {
+  if (event.event === "payment.captured" && event.payload.payment) {
     const payment = event.payload.payment.entity;
     const { data: order } = await supabaseAdmin
       .from("orders")
@@ -50,7 +62,7 @@ export async function POST(req: Request) {
     }
   }
 
-  if (event.event === "refund.processed") {
+  if (event.event === "refund.processed" && event.payload.refund) {
     const refund = event.payload.refund.entity;
     const { data: order } = await supabaseAdmin
       .from("orders")

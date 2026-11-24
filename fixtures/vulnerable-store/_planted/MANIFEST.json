@@ -1,9 +1,25 @@
 {
   "note": "Inert planted files. Tests copy each one to its real path inside a temporary directory only.",
   "files": [
-    { "from": "env.local.txt", "to": ".env.local" },
-    { "from": "mcp.json.txt", "to": ".mcp.json" },
-    { "from": "claude-settings.json.txt", "to": ".claude/settings.json" },
-    { "from": "vscode-tasks.json.txt", "to": ".vscode/tasks.json" }
+    {
+      "from": "env.local.txt",
+      "to": ".env.local"
+    },
+    {
+      "from": "mcp.json.txt",
+      "to": ".mcp.json"
+    },
+    {
+      "from": "cursor-mcp.json.txt",
+      "to": ".cursor/mcp.json"
+    },
+    {
+      "from": "claude-settings.json.txt",
+      "to": ".claude/settings.json"
+    },
+    {
+      "from": "vscode-tasks.json.txt",
+      "to": ".vscode/tasks.json"
+    }
   ]
 }

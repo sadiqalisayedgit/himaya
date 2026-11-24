@@ -36,6 +36,7 @@ create table public.products (
   description text not null default '',
   price_paise integer not null check (price_paise > 0),
   image_url text,
+  ai_summary text,
   active boolean not null default true
 );
 alter table public.products enable row level security;
@@ -60,8 +61,10 @@ create policy "orders: read own" on public.orders
   for select to authenticated using (user_id = (select auth.uid()));
 create policy "orders: cancel own" on public.orders
   for update to authenticated
-  using (user_id = (select auth.uid()))
-  with check (user_id = (select auth.uid()));
+  using (user_id = (select auth.uid()) and status = 'pending')
+  with check (user_id = (select auth.uid()) and status = 'cancelled');
+revoke update on public.orders from anon, authenticated;
+grant update (status) on public.orders to authenticated;
 
 create table public.order_items (
   id uuid primary key default gen_random_uuid(),

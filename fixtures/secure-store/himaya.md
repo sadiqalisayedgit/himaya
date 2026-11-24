@@ -16,7 +16,7 @@ repo: private
 roles: [customer, admin]
 sensitive_tables: [orders, order_items, addresses, profiles, login_codes, team_notes, loyalty_grants, assistant_proposals]
 public_tables: [products, categories, reviews]
-public_write_tables: [contact_messages]
+public_write_tables: [contact_messages, login_codes]
 multi_tenant_tables: [team_notes]
 public_buckets: [banners]
 protected_columns: [profiles.is_admin, profiles.credits, profiles.loyalty_points]
@@ -43,5 +43,5 @@ promises:
   - id: assistant-asks-first
     says: "The shopping assistant never refunds or changes orders without the customer confirming."
     kind: ai-asks-first
-    actions: [propose_refund, propose_update_order]
+    actions: [refund, update:orders]
 ```

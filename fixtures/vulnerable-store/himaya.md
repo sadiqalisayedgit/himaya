@@ -15,7 +15,7 @@ repo: private
 roles: [customer, admin]
 sensitive_tables: [orders, order_items, addresses, profiles, login_codes, team_notes]
 public_tables: [products, categories, reviews]
-public_write_tables: [contact_messages]
+public_write_tables: [contact_messages, login_codes]
 multi_tenant_tables: [team_notes]
 public_buckets: [banners]
 protected_columns: [profiles.is_admin, profiles.credits, profiles.loyalty_points]

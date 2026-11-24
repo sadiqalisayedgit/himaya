@@ -28,7 +28,7 @@ export async function POST(req: Request) {
     }
     await supabaseAdmin.from("orders").update({ status: "paid" }).eq("id", order.id).eq("status", "pending");
   }
-  if (event.type === "charge.refunded") {
+  if (event.type === "charge.refunded" || event.type === "charge.dispute.created") {
     const charge = event.data.object;
     const { data: order } = await supabaseAdmin
       .from("orders")
@@ -38,7 +38,7 @@ export async function POST(req: Request) {
     if (order) {
       await supabaseAdmin.rpc("reverse_loyalty_grant", {
         p_order_id: order.id,
-        p_refunded_paise: charge.amount_refunded,
+        p_refunded_paise: event.type === "charge.dispute.created" ? order.total_paise : charge.amount_refunded,
         p_total_paise: order.total_paise,
       });
     }

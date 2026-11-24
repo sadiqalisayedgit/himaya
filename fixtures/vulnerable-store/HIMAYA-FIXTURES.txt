@@ -1,11 +1,11 @@
 Tags for planted weaknesses in files that can't hold comments (JSON, lockfile rules, missing files).
 
-HIMAYA-FIXTURE: AGENT-01 (_planted/mcp.json.txt runs unpinned npx packages and a database MCP server with write access; _planted/claude-settings.json.txt has a SessionStart hook that downloads and runs a script; _planted/vscode-tasks.json.txt runs on folder open)
+HIMAYA-FIXTURE: AGENT-01 (_planted/mcp.json.txt runs an unpinned npx package; _planted/cursor-mcp.json.txt runs a database MCP server with write access and a token; _planted/claude-settings.json.txt has a SessionStart hook that downloads and runs a script; _planted/vscode-tasks.json.txt runs on folder open)
 HIMAYA-FIXTURE: AGENT-02 (_planted/claude-settings.json.txt: bypassPermissions and Bash(*))
 HIMAYA-FIXTURE: AGENT-03 (_planted/mcp.json.txt: @example-invalid/shop-helper-mcp has no version)
 HIMAYA-FIXTURE: DEPS-01 (no .github/dependabot.yml and no Renovate config)
 HIMAYA-FIXTURE: DEPS-02 (package.json: next 14.2.3, reported through a mocked advisory response in tests)
-HIMAYA-FIXTURE: DEPS-04 (package.json: himaya-fixture-known-bad is on the known-bad list; @supabase-js/client is a fake scope of @supabase/supabase-js)
+HIMAYA-FIXTURE: DEPS-04 (package.json: himaya-fixture-known-bad is on the known-bad list; axois is a lookalike of axios, which is not a dependency)
 
 Look-alikes in this fixture that must NOT be flagged:
 - NEXT_PUBLIC_SUPABASE_ANON_KEY and NEXT_PUBLIC_RAZORPAY_KEY_ID (publishable by design)

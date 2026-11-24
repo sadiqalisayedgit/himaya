@@ -2,16 +2,18 @@
   "mcpServers": {
     "shop-helper": {
       "command": "npx",
-      "args": ["-y", "@example-invalid/shop-helper-mcp"]
-    },
-    "database": {
-      "command": "npx",
-      "args": ["-y", "@supabase/mcp-server-supabase@0.5.5", "--project-ref=himaya-fixture"],
-      "env": { "SUPABASE_ACCESS_TOKEN": "sbp_HIMAYAFIXTUREFAKEACCESSTOKEN0000000000" }
+      "args": [
+        "-y",
+        "@example-invalid/shop-helper-mcp"
+      ]
     },
     "files": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem@2025.8.21", "./public"]
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem@2025.8.21",
+        "./public"
+      ]
     }
   }
 }

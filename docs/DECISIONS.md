@@ -207,6 +207,21 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | Universal fixtures in Python (standard library only) and plain Node; Go only if already installed | Prove universality without installing anything new on the Mac. |
 | `--online` may also query OSV (api.osv.dev) for non-npm ecosystems, names and versions only | Dependency checks for every language. |
 
+## Added (24 Nov 2026): after the M1 independent review
+
+| Decision | Why |
+|---|---|
+| **`shared_tables` also excuses DATA-02 rule 1 for `SELECT … TO authenticated USING (true)`** (rule 1 still applies to visitors and to writes) | A shared table is, by definition, one every signed-in member may read; rule 1 and rule 3 describe the same policy there. |
+| A broken promise **merges into every finding that breaks it** (e.g. `no-secrets` into both SEC-01 and SEC-03); ties are then settled by the harm order, which puts SEC-03 before SEC-01 | One problem, one PR; the ranking stays DATA-01, SEC-03, PAY-01 as M8 expects. |
+| `ai-asks-first` `actions:` name **effects** (`refund`, `update:<table>`, `delete:<table>`, `send-email`, `send-message`), not tool names | A promise must survive a refactor that renames tools; creating a proposal the user later confirms isn't a [C] action. |
+| AGENT-01's "contains no secrets" guard is judged **per MCP server entry** | One server's token shouldn't make an unrelated pinned server a finding. The fixture also keeps them in separate files. |
+| DATA-06's "direct comparison" means the tenant column compared with an **uncorrelated** expression (`team_id in (select … where user_id = auth.uid())`), as opposed to a correlated join on the outer row | Users can belong to several teams; the timing leak needs the correlated, post-filter form. |
+| Login-code tables are listed in `public_write_tables` | Sending a login code necessarily writes before anyone is signed in. |
+| Fixture versions such as `next 14.2.25` may have real advisories; DEPS-02 tests always use a mocked registry, and no real Next.js shield ships against them | Keeps tests deterministic and offline. |
+| Himaya's own repo scan (M12) excludes `fixtures/` through its own `himaya.md` ignores, with a reason | The fixtures are deliberately vulnerable and their fake secrets look real to a scanner. |
+| `promise-store`'s "Can't check" relies on a CHECK constraint the row generator doesn't satisfy (`^[A-Z]{3}-[0-9]{4}$`); the generator will not try to solve regex checks | Keeps the case deterministic; revisit if seed hints change. |
+| Balanced bidi marks inside right-to-left prose are handled in AGENT-05 itself (M7c), not in the repo-wide character test | The repo has none; the check needs the finer rule for users' projects. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

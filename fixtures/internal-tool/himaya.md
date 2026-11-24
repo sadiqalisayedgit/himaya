@@ -13,4 +13,6 @@ sensitive_tables: [customers, deals]
 public_files:
   - path: public/sample-data.csv
     reason: "Anonymised sample data for the public demo page."
+  - path: public/downloads-sample-dataset.sql
+    reason: "A made-up dataset offered as a public download."
 ```
