@@ -69,7 +69,7 @@ describe("network use (product rule 4)", () => {
               },
             ],
           }),
-        };
+        });
       },
     );
     expect(sent).toHaveLength(1);
