@@ -75,15 +75,15 @@ Work top to bottom. Milestones M4a–M4g build the **preview**: the promise chec
 **Done when:** a test lists every `HIMAYA-FIXTURE` tag and confirms all **42** check IDs appear across `vulnerable-store`, `injection-store`, `shield-store`, `social-app` and `internal-tool` (DEPS-02 via a mocked advisory response) and none in `secure-store`, `promise-store` or `clinic-app`; a test confirms no `node_modules` exists under `fixtures/`; a test confirms no file under `fixtures/` is a live agent config or instruction file at its real path; and a test confirms none of the invisible characters AGENT-05 disallows are stored anywhere in the repo (normal joiners inside Hindi, Urdu or Arabic text are fine).
 
 ## M2 · Engine core
-- [ ] `discover.ts`: detect Next.js (router type), Supabase, Razorpay, Stripe, AI SDKs, agent/MCP/IDE configs, CI workflows; locate migrations, middleware, next.config.
-- [ ] `files.ts`, `project.ts` (ts-morph helpers: directives, client-reachability import graph, env reads, Supabase call chains, AI SDK calls and tool definitions, route handler exports, simple in-function data flow).
-- [ ] `schema.ts`: PGlite + Supabase shim (see ARCHITECTURE), apply migrations in order, skip unsupported statements with a note, query `pg_class`, `pg_policies`, column privileges, `pg_proc`, view options, `pg_index`, `storage.buckets`.
-- [ ] `configs.ts`: parse JSON, JSONC, YAML, TOML configs. Never execute anything found in them.
-- [ ] `finding.ts`, `mask.ts` (with tests proving no secret value survives masking in any output path), `profile.ts`, `packs.ts` (pack manifest, registry, `appliesTo`).
-- [ ] Scanner hardening from ARCHITECTURE: no project code execution, control-character stripping, file size and time limits, no symlinks outside the root, safe parsers. Tests: a file containing ANSI escapes prints harmlessly; a symlink to `/etc` is not followed; a 5 MB file is skipped with a note.
-- [ ] Untrusted excerpts (`{ untrusted: true, text }`) and the fixed `summaryLine` in every output format.
-- [ ] `src/net/registry.ts` for `--online` (npm registry only, names and versions only), fully mocked in tests; a test fails if any other module imports a network API. Shipped data files `src/data/known-bad-packages.json` (including the fixture sentinel) and `src/data/popular-packages.json`, each with a source and date for every entry.
-- [ ] Packs `core`, `nextjs`, `supabase`, `razorpay`, `stripe` exist with zero checks; `himaya scan` runs end to end and reports which packs ran.
+- [x] `discover.ts`: detect Next.js (router type), Supabase, Razorpay, Stripe, AI SDKs, agent/MCP/IDE configs, CI workflows; locate migrations, middleware, next.config.
+- [x] `files.ts`, `project.ts` (ts-morph helpers: directives, client-reachability import graph, env reads, Supabase call chains, AI SDK calls and tool definitions, route handler exports, simple in-function data flow).
+- [x] `schema.ts`: PGlite + Supabase shim (see ARCHITECTURE), apply migrations in order, skip unsupported statements with a note, query `pg_class`, `pg_policies`, column privileges, `pg_proc`, view options, `pg_index`, `storage.buckets`.
+- [x] `configs.ts`: parse JSON, JSONC, YAML, TOML configs. Never execute anything found in them.
+- [x] `finding.ts`, `mask.ts` (with tests proving no secret value survives masking in any output path), `profile.ts`, `packs.ts` (pack manifest, registry, `appliesTo`).
+- [x] Scanner hardening from ARCHITECTURE: no project code execution, control-character stripping, file size and time limits, no symlinks outside the root, safe parsers. Tests: a file containing ANSI escapes prints harmlessly; a symlink to `/etc` is not followed; a 5 MB file is skipped with a note.
+- [x] Untrusted excerpts (`{ untrusted: true, text }`) and the fixed `summaryLine` in every output format.
+- [x] `src/net/registry.ts` for `--online` (npm registry only, names and versions only), fully mocked in tests; a test fails if any other module imports a network API. Shipped data files `src/data/known-bad-packages.json` (including the fixture sentinel) and `src/data/popular-packages.json`, each with a source and date for every entry.
+- [x] Packs `core`, `nextjs`, `supabase`, `razorpay`, `stripe` exist with zero checks; `himaya scan` runs end to end and reports which packs ran.
 
 **Done when:** `npx himaya scan fixtures/vulnerable-store` prints the discovered stack, packs that apply, table count and file count in under 10 seconds.
 
@@ -369,3 +369,4 @@ Other v0.2 candidates, in rough order: AI-04 (untrusted text in AI system instru
 <!-- One line per finished milestone: date · milestone · what now works · anything Sadiq should know -->
 - 2026-11-24 · M0 · Project set up with strict TypeScript, linting, tests, CI (green on Node 22 and 24) and the build's done gate; private repo github.com/sadiqalisayedgit/himaya · Developed on Node 22 via nvm; the Mac's default Node 26 is untouched.
 - 2026-11-24 · M1 · Eight fixture apps (shop, fixed shop, clinic, social, internal tool, promise-only, shield, injection) with all 42 weaknesses planted and tagged, inert planted configs, and tests · The roadmap's promise-store example policy turned out to be safe in real Postgres, so a genuinely broken variant is used (DECISIONS).
+- 2026-11-24 · M2 · `himaya scan` reads any project safely (no links outside it, size and time limits, a database that can be stopped if a migration hangs, a catalog that migrations can't fake) and reports stack, packs, tables and files in about 7 s · No checks yet: those start in M3.

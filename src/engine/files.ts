@@ -2,9 +2,19 @@
  * Walks the project without ever leaving it (SELF-DEFENCE §4): never follows symlinks outside the
  * root, skips files over 1 MB (with a note), stops after a fixed number of files.
  */
-import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import {
+  closeSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { join, relative, sep } from "node:path";
-import { isIgnored, parseGitignore } from "./gitignore.js";
+import { decide, parseGitignore, MAX_GITIGNORE_BYTES } from "./gitignore.js";
 import { toPosix } from "./text.js";
 
 export const MAX_FILE_BYTES = 1_000_000;
@@ -43,7 +53,7 @@ export function walkProject(root: string): WalkResult {
   const notes: ScanNote[] = [];
   let stopped = false;
 
-  const visit = (dirAbs: string, scopes: IgnoreScope[]): void => {
+  const visit = (dirAbs: string, scopes: IgnoreScope[], parentIgnored: boolean): void => {
     if (stopped) return;
     let entries;
     try {
@@ -55,10 +65,14 @@ export function walkProject(root: string): WalkResult {
     const nextScopes = [...scopes];
     if (localIgnore) {
       try {
-        nextScopes.push({
-          base: dirAbs,
-          rules: parseGitignore(readFileSync(join(dirAbs, ".gitignore"), "utf8")),
-        });
+        // Only a real, reasonably sized file: never a link, FIFO or huge file.
+        const st = lstatSync(join(dirAbs, ".gitignore"));
+        if (st.isFile() && st.size <= MAX_GITIGNORE_BYTES * 4) {
+          nextScopes.push({
+            base: dirAbs,
+            rules: parseGitignore(readFileSync(join(dirAbs, ".gitignore"), "utf8")),
+          });
+        }
       } catch {
         // Unreadable .gitignore: ignore it.
       }
@@ -105,11 +119,17 @@ export function walkProject(root: string): WalkResult {
         isFile = st.isFile();
       }
 
-      const gitignored = nextScopes.some((s) =>
-        isIgnored(s.rules, toPosix(relative(s.base, abs)), isDir),
-      );
+      // Git's rules: deeper .gitignore files override shallower ones, and nothing inside an
+      // ignored folder can be re-included.
+      let gitignored = parentIgnored;
+      if (!parentIgnored) {
+        for (const scope of nextScopes) {
+          const verdict = decide(scope.rules, toPosix(relative(scope.base, abs)), isDir);
+          if (verdict !== null) gitignored = verdict;
+        }
+      }
       if (isDir) {
-        visit(abs, nextScopes);
+        visit(abs, nextScopes, gitignored);
       } else if (isFile) {
         const size = lstatSync(abs).isSymbolicLink() ? statSync(abs).size : lstatSync(abs).size;
         const tooLarge = size > MAX_FILE_BYTES;
@@ -121,7 +141,7 @@ export function walkProject(root: string): WalkResult {
     }
   };
 
-  visit(realRoot, []);
+  visit(realRoot, [], false);
   return { files, notes };
 }
 
@@ -134,12 +154,21 @@ export function createTextReader(): TextReader {
     if (file.tooLarge) return null;
     const cached = cache.get(file.abs);
     if (cached !== undefined) return cached;
-    let text: string | null;
+    let text: string | null = null;
+    let fd: number | null = null;
     try {
-      const buf = readFileSync(file.abs);
-      text = buf.includes(0) ? null : buf.toString("utf8");
+      // Read at most the size limit (a file may have grown since the walk), never block on non-files.
+      fd = openSync(file.abs, "r");
+      if (fstatSync(fd).isFile()) {
+        const buf = Buffer.alloc(MAX_FILE_BYTES + 1);
+        const n = readSync(fd, buf, 0, buf.length, 0);
+        const data = buf.subarray(0, n);
+        text = n > MAX_FILE_BYTES || data.includes(0) ? null : data.toString("utf8");
+      }
     } catch {
       text = null;
+    } finally {
+      if (fd !== null) closeSync(fd);
     }
     cache.set(file.abs, text);
     return text;

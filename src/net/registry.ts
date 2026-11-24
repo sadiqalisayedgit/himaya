@@ -37,6 +37,17 @@ export type Transport = (req: OutgoingRequest) => Promise<{ status: number; body
 const NAME = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 const VERSION = /^[0-9A-Za-z.+-]{1,64}$/;
 
+const MAX_RESPONSE_BYTES = 5_000_000;
+
+function safeJson(body: string): unknown {
+  if (body.length > MAX_RESPONSE_BYTES) return null;
+  try {
+    return JSON.parse(body) as unknown;
+  } catch {
+    return null;
+  }
+}
+
 export function validRef(ref: PackageRef): boolean {
   return ref.name.length <= 214 && NAME.test(ref.name) && VERSION.test(ref.version);
 }
@@ -74,7 +85,7 @@ export async function fetchAdvisories(
     body: JSON.stringify(payload),
   });
   if (res.status !== 200) return [];
-  const parsed: unknown = JSON.parse(res.body);
+  const parsed = safeJson(res.body);
   const out: Advisory[] = [];
   if (typeof parsed !== "object" || parsed === null) return out;
   for (const [pkg, list] of Object.entries(parsed as Record<string, unknown>)) {
@@ -108,7 +119,7 @@ export async function fetchPackageFacts(
   const res = await transport({ method: "GET", url: `${REGISTRY}/${name.replace("/", "%2f")}` });
   if (res.status === 404) return { name, exists: false };
   if (res.status !== 200) return { name, exists: true };
-  const doc: unknown = JSON.parse(res.body);
+  const doc = safeJson(res.body);
   if (typeof doc !== "object" || doc === null) return { name, exists: true };
   const d = doc as Record<string, unknown>;
   const time =

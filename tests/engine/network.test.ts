@@ -31,6 +31,14 @@ const NETWORK = [
   /["'](curl|wget)["']/,
 ];
 
+/** Modules allowed to start processes: none yet (git history and the universal runner come later). */
+const PROCESS_ALLOWED = new Set<string>([]);
+const PROCESS = [
+  /from\s+["'](node:)?child_process["']/,
+  /require\(\s*["'](node:)?child_process["']\s*\)/,
+  /\bimport\(\s*[^"'`\s)]/,
+];
+
 /** Template files written into users' apps may send alerts (tripwires, pattern alerts) from the user's app. */
 const ALLOWED = new Set(["net/registry.ts"]);
 const TEMPLATE = /\/templates\//;
@@ -43,6 +51,17 @@ describe("network use (product rule 4)", () => {
       if (ALLOWED.has(rel) || TEMPLATE.test(`/${rel}`)) continue;
       const text = readFileSync(file, "utf8");
       for (const re of NETWORK) if (re.test(text)) offenders.push(`${rel}: ${re.source}`);
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("starts no processes and imports no computed module names outside approved modules", () => {
+    const offenders: string[] = [];
+    for (const file of walk(SRC)) {
+      const rel = relative(SRC, file);
+      if (PROCESS_ALLOWED.has(rel)) continue;
+      const text = readFileSync(file, "utf8");
+      for (const re of PROCESS) if (re.test(text)) offenders.push(`${rel}: ${re.source}`);
     }
     expect(offenders).toEqual([]);
   });

@@ -2,8 +2,7 @@
  * Reads and validates the app profile, `himaya.md`: a plain-English description followed by a
  * fenced YAML block. Promises are kept raw here and validated strictly in src/promises/schema.ts.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import type { ProjectFile, TextReader } from "./files.js";
 import { asString, asStringArray, isRecord, parseYaml } from "./configs.js";
 
 export type RoleMembership =
@@ -289,14 +288,21 @@ export function parseProfile(markdown: string, file: string | null = PROFILE_FIL
   return profile;
 }
 
-export function loadProfile(root: string): Profile {
-  const file = join(root, PROFILE_FILE);
-  if (!existsSync(file)) {
+/** Loads himaya.md through the project walker's safe reader (no links outside, size-limited). */
+export function loadProfile(files: readonly ProjectFile[], read: TextReader): Profile {
+  const file = files.find((f) => f.path === PROFILE_FILE);
+  if (!file) {
     const p = emptyProfile();
     p.notes.push(
       "No himaya.md profile yet: results use defaults. Run `himaya init` to describe your app.",
     );
     return p;
   }
-  return parseProfile(readFileSync(file, "utf8"), PROFILE_FILE);
+  const text = read(file);
+  if (text === null) {
+    const p = emptyProfile();
+    p.errors.push("himaya.md is too large or not a text file.");
+    return p;
+  }
+  return parseProfile(text, PROFILE_FILE);
 }

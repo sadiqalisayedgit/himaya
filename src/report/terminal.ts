@@ -2,6 +2,10 @@
 import type { ScanResult } from "../engine/scan.js";
 import type { RankedItem } from "../engine/rank.js";
 import { stripControl } from "../engine/text.js";
+import { maskSecrets } from "../engine/mask.js";
+
+/** Every piece of project text is cleaned and masked before it reaches the terminal. */
+const safe = (t: string): string => maskSecrets(stripControl(t));
 
 function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -18,9 +22,12 @@ export function toTerminal(r: ScanResult, opts: { verbose?: boolean } = {}): str
   out.push(r.summaryLine);
   const counts = [plural(r.fileCount, "file")];
   if (r.tableCount !== null) counts.push(plural(r.tableCount, "table"));
-  out.push(
-    `Checked ${counts.join(", ")}. ${r.online ? "Online checks on." : "Online checks skipped."}`,
-  );
+  const online = !r.online
+    ? "Online checks skipped."
+    : r.onlineChecksRun.length
+      ? `Online checks ran (${r.onlineChecksRun.join(", ")}): package names and versions were sent to the npm registry.`
+      : "Online mode was on, but no online check applied.";
+  out.push(`Checked ${counts.join(", ")}. ${online}`);
   out.push(`Stack: ${r.stack.length ? r.stack.join(" · ") : "nothing Himaya recognises yet"}`);
   const ran = r.packs.filter((p) => p.ran).map((p) => p.label);
   out.push(`Packs: ${ran.join(", ")}`);
@@ -60,5 +67,7 @@ export function toTerminal(r: ScanResult, opts: { verbose?: boolean } = {}): str
   } else if (r.notes.length) {
     out.push(`${plural(r.notes.length, "note")} (see --verbose)`);
   }
-  return out.map(stripControl).join("\n") + "\n";
+  out.push("");
+  out.push(r.summaryLine);
+  return out.map(safe).join("\n") + "\n";
 }

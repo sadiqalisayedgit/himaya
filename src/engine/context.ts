@@ -1,6 +1,4 @@
 /** Everything a check may look at during one scan. Built once; heavy parts load lazily. */
-import { join } from "node:path";
-import { readFileSync } from "node:fs";
 import type { Discovered } from "./discover.js";
 import type { ProjectFile, ScanNote, TextReader } from "./files.js";
 import type { Profile } from "./profile.js";
@@ -30,11 +28,3 @@ export type ScanContext = {
   /** Secret values known to this scan, masked wherever they appear in output. */
   knownSecrets: string[];
 };
-
-export function readRootFile(root: string, path: string): string | null {
-  try {
-    return readFileSync(join(root, path), "utf8");
-  } catch {
-    return null;
-  }
-}

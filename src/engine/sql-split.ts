@@ -39,9 +39,16 @@ export function splitSql(sql: string): SqlStatement[] {
       continue;
     }
     if (ch === "'" || ch === '"') {
+      // E'...' strings allow backslash escapes such as \'.
+      const escapes =
+        ch === "'" && /[eE]/.test(sql[i - 1] ?? "") && !/[A-Za-z0-9_]/.test(sql[i - 2] ?? "");
       i++;
       while (i < sql.length) {
         if (sql[i] === "\n") line++;
+        if (escapes && sql[i] === "\\") {
+          i += 2;
+          continue;
+        }
         if (sql[i] === ch) {
           if (sql[i + 1] === ch) i += 2;
           else break;
@@ -51,7 +58,7 @@ export function splitSql(sql: string): SqlStatement[] {
       continue;
     }
     if (ch === "$") {
-      const tag = /^\$[A-Za-z_]*\$/.exec(sql.slice(i))?.[0];
+      const tag = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i, i + 80))?.[0];
       if (tag) {
         const end = sql.indexOf(tag, i + tag.length);
         const stop = end === -1 ? sql.length : end + tag.length;

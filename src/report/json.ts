@@ -1,6 +1,7 @@
 /** JSON output. Every excerpt from the project stays wrapped as { untrusted: true, text }. */
 import type { ScanResult } from "../engine/scan.js";
 import type { RankedItem } from "../engine/rank.js";
+import { untrusted } from "../engine/finding.js";
 
 function item(i: RankedItem) {
   return {
@@ -29,8 +30,13 @@ export function toJson(r: ScanResult): string {
       })),
       checksRun: r.checksRun,
       checksFine: r.checksFine,
-      profileErrors: r.profileErrors,
-      notes: r.notes,
+      profileErrors: r.profileErrors.map((e) => untrusted(e)),
+      notes: r.notes.map((n) => ({
+        kind: n.kind,
+        message: untrusted(n.message),
+        ...(n.file ? { file: untrusted(n.file) } : {}),
+      })),
+      onlineChecksRun: r.onlineChecksRun,
       migrationNote: r.migrationNote,
       durationMs: r.durationMs,
     },

@@ -222,6 +222,19 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | `promise-store`'s "Can't check" relies on a CHECK constraint the row generator doesn't satisfy (`^[A-Z]{3}-[0-9]{4}$`); the generator will not try to solve regex checks | Keeps the case deterministic; revisit if seed hints change. |
 | Balanced bidi marks inside right-to-left prose are handled in AGENT-05 itself (M7c), not in the repo-wide character test | The repo has none; the check needs the finer rule for users' projects. |
 
+## Added (24 Nov 2026): after the M2 independent review
+
+| Decision | Why |
+|---|---|
+| **PGlite runs in a worker thread** (`src/engine/safe-db.ts`, `pg-worker.ts`); a statement over its time limit terminates the thread and the database is rebuilt from the statements that succeeded | PGlite ignores `statement_timeout` (tested: a 5 s sleep under a 1.5 s limit never stopped), and it runs on the calling thread, so a looping migration would hang the scanner for ever. |
+| The catalog is read after `reset all; reset role; set search_path = pg_catalog, pg_temp`, with every catalog name written as `pg_catalog.…` | A migration could otherwise create its own `pg_policies` view and change the search path, so Himaya would read a fake, safe-looking policy list (reproduced by the reviewer). |
+| `.gitignore` matching uses a memoised matcher (time bounded by pattern × path length), with size and rule-count limits, and git's real precedence | A crafted `.gitignore` pattern made the regex version run for over 20 s. |
+| `himaya.md` and every project file are read only through the walker's capped reader | `readFileSync` on the profile followed links out of the project and had no size limit. |
+| The terminal report prints the engine summary line **first and last** | SPEC and AGENT.md quote it at the top; ARCHITECTURE and SELF-DEFENCE say every scan ends with it. Both are now true. |
+| `_planted/` is no longer special to the engine | A user's own code could have hidden there; planted fixture files are `.txt` and never parsed as code anyway. |
+| Pages Router pages count as browser code; Vite `src/**` will too when the `vite` pack lands (M7e) | Both are rendered in the browser. |
+| Child processes are banned in `src/` except in an explicit allow-list (empty in M2; git history and the universal runner will be added when built) | Product rules 1 and 4: running `curl` would be network use by another name. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

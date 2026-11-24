@@ -7,8 +7,11 @@ const ANSI =
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 
 /** Removes ANSI escapes and control characters so a file can't rewrite what the user sees. */
+// Tag characters, bidi controls, zero-width space, word joiner and BOM: never useful in output.
+const INVISIBLE = /[\u{E0000}-\u{E007F}\u202A-\u202E\u2066-\u2069\u200B\u2060\uFEFF]/gu;
+
 export function stripControl(text: string): string {
-  return text.replace(ANSI, "").replace(CONTROL, "");
+  return text.replace(ANSI, "").replace(CONTROL, "").replace(INVISIBLE, "");
 }
 
 /** Shortens text to at most `max` characters, on one line. */

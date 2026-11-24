@@ -33,12 +33,12 @@ export type CodeModel = {
   resolve(fromFile: string, specifier: string): string | null;
 };
 
-type PathAlias = { prefix: string; suffix: string; targets: string[] };
+type PathAlias = { prefix: string; suffix: string; wildcard: boolean; targets: string[] };
 
 function readAliases(
   files: readonly ProjectFile[],
   read: TextReader,
-): { baseUrl: string; aliases: PathAlias[] } {
+): { baseUrl: string; hasBaseUrl: boolean; aliases: PathAlias[] } {
   const tsconfig =
     files.find((f) => f.path === "tsconfig.json") ?? files.find((f) => f.path === "jsconfig.json");
   const parsed = tsconfig ? parseJsonc(read(tsconfig) ?? "") : null;
@@ -55,11 +55,12 @@ function readAliases(
       aliases.push({
         prefix: star === -1 ? pattern : pattern.slice(0, star),
         suffix: star === -1 ? "" : pattern.slice(star + 1),
+        wildcard: star !== -1,
         targets: targets.filter((t): t is string => typeof t === "string"),
       });
     }
   }
-  return { baseUrl, aliases };
+  return { baseUrl, hasBaseUrl: typeof opts.baseUrl === "string", aliases };
 }
 
 const EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"];
@@ -84,7 +85,7 @@ export function buildCodeModel(
     known.add(f.path);
   }
 
-  const { baseUrl, aliases } = readAliases(allFiles, read);
+  const { baseUrl, hasBaseUrl, aliases } = readAliases(allFiles, read);
   const tryFile = (candidate: string): string | null => {
     const c = posix.normalize(candidate).replace(/^\.\//, "");
     if (known.has(c)) return c;
@@ -93,10 +94,16 @@ export function buildCodeModel(
     for (const ext of EXTENSIONS) if (known.has(`${c}/index${ext}`)) return `${c}/index${ext}`;
     return null;
   };
+  const byLength = [...aliases].sort((a, b) => b.prefix.length - a.prefix.length);
   const resolve = (fromFile: string, specifier: string): string | null => {
     if (specifier.startsWith(".")) return tryFile(posix.join(posix.dirname(fromFile), specifier));
-    for (const a of aliases) {
-      if (specifier.startsWith(a.prefix) && specifier.endsWith(a.suffix)) {
+    for (const a of byLength) {
+      const exact = !a.wildcard;
+      if (
+        exact
+          ? specifier === a.prefix
+          : specifier.startsWith(a.prefix) && specifier.endsWith(a.suffix)
+      ) {
         const middle = specifier.slice(a.prefix.length, specifier.length - a.suffix.length);
         for (const t of a.targets) {
           const hit = tryFile(posix.join(baseUrl, t.replace("*", middle)));
@@ -104,7 +111,8 @@ export function buildCodeModel(
         }
       }
     }
-    return null;
+    // Imports relative to an explicit baseUrl ("lib/db" with baseUrl ".").
+    return hasBaseUrl ? tryFile(posix.join(baseUrl, specifier)) : null;
   };
 
   const directives = new Map<string, Set<"use client" | "use server">>();
@@ -132,8 +140,16 @@ export function buildCodeModel(
         packageImports.set(path, set);
       }
     };
-    for (const decl of sf.getImportDeclarations())
-      addSpecifier(decl.getModuleSpecifierValue(), decl.isTypeOnly());
+    for (const decl of sf.getImportDeclarations()) {
+      const named = decl.getNamedImports();
+      const allTypes =
+        decl.isTypeOnly() ||
+        (named.length > 0 &&
+          !decl.getDefaultImport() &&
+          !decl.getNamespaceImport() &&
+          named.every((n) => n.isTypeOnly()));
+      addSpecifier(decl.getModuleSpecifierValue(), allTypes);
+    }
     for (const decl of sf.getExportDeclarations()) {
       const spec = decl.getModuleSpecifierValue();
       if (spec) addSpecifier(spec, decl.isTypeOnly());
@@ -177,6 +193,23 @@ export function buildCodeModel(
         });
       }
     }
+    for (const decl of sf.getDescendantsOfKind(SyntaxKind.VariableDeclaration)) {
+      const init = decl.getInitializer()?.getText();
+      const name = decl.getNameNode();
+      if (
+        (init === "process.env" || init === "import.meta.env") &&
+        Node.isObjectBindingPattern(name)
+      ) {
+        for (const el of name.getElements()) {
+          envReads.push({
+            name: el.getPropertyNameNode()?.getText() ?? el.getName(),
+            file: path,
+            line: el.getStartLineNumber(),
+            via: init,
+          });
+        }
+      }
+    }
     for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
       if (call.getExpression().getText() === "Deno.env.get") {
         const arg = call.getArguments()[0];
@@ -193,7 +226,12 @@ export function buildCodeModel(
 
   // Browser reachability: "use client" entries and everything they import (except type-only imports).
   const clientReachable = new Set<string>();
-  const queue = [...directives].filter(([, d]) => d.has("use client")).map(([p]) => p);
+  // Pages Router pages (not API routes) are rendered in the browser as well as on the server.
+  const pagesEntry = (p: string) =>
+    /^(src\/)?pages\/(?!api\/).+\.(tsx|jsx|ts|js)$/.test(p) && !/\/_document\.[jt]sx?$/.test(p);
+  const queue = [...directives]
+    .filter(([p, d]) => d.has("use client") || pagesEntry(p))
+    .map(([p]) => p);
   while (queue.length) {
     const next = queue.pop();
     if (next === undefined || clientReachable.has(next)) continue;

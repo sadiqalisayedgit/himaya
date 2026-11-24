@@ -29,6 +29,8 @@ export type ScanResult = {
   notes: { kind: string; message: string; file?: string }[];
   profileErrors: string[];
   online: boolean;
+  /** Checks that actually used the network (only with --online). */
+  onlineChecksRun: string[];
   summaryLine: string;
   durationMs: number;
 };
@@ -57,7 +59,7 @@ export function createContext(
   const { files, notes } = walkProject(root);
   const read = createTextReader();
   const discovered = discover(files, read);
-  const profile = loadProfile(root);
+  const profile = loadProfile(files, read);
   const byPath = new Map(files.map((f) => [f.path, f] as const));
 
   let code: CodeModel | null = null;
@@ -80,10 +82,7 @@ export function createContext(
       code ??= buildCodeModel(
         files,
         read,
-        (f: ProjectFile) =>
-          !f.gitignored &&
-          !f.path.startsWith("supabase/functions/") &&
-          !f.path.startsWith("_planted/"),
+        (f: ProjectFile) => !f.gitignored && !f.path.startsWith("supabase/functions/"),
       );
       return code;
     },
@@ -93,15 +92,24 @@ export function createContext(
           .map((p) => ({ path: p, text: ctx.text(p) }))
           .filter((m): m is { path: string; text: string } => m.text !== null);
         if (migrations.length === 0) return null;
-        const schema = await loadSchema(migrations);
-        for (const s of schema.skipped) {
+        try {
+          const schema = await loadSchema(migrations);
+          for (const s of schema.skipped) {
+            notes.push({
+              kind: "migration-skipped",
+              message: `A migration statement was skipped: ${s.reason}`,
+              file: `${s.file}:${s.line}`,
+            });
+          }
+          for (const p of schema.problems) notes.push({ kind: "schema-problem", message: p });
+          return schema;
+        } catch (e) {
           notes.push({
-            kind: "migration-skipped",
-            message: `A migration statement was skipped: ${s.reason}`,
-            file: `${s.file}:${s.line}`,
+            kind: "schema-failed",
+            message: `Database checks were skipped: the migrations couldn't be loaded (${oneLine(e instanceof Error ? e.message : String(e), 120)}).`,
           });
+          return null;
         }
-        return schema;
       })();
       return schemaPromise;
     },
@@ -188,6 +196,7 @@ export async function scan(
       notes: ctx.notes,
       profileErrors: ctx.profile.errors,
       online: options.online,
+      onlineChecksRun: [],
       summaryLine: summaryLine(partial),
       durationMs: Date.now() - started,
     };

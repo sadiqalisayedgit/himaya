@@ -3,7 +3,7 @@
  * WebAssembly) and asking Postgres itself (ARCHITECTURE: Reading the database schema). Nothing
  * here touches the network or the host filesystem beyond reading the migration files.
  */
-import { PGlite } from "@electric-sql/pglite";
+import { SafeDb, StatementTimeout } from "./safe-db.js";
 import { SUPABASE_SHIM_SQL } from "./supabase-shim.js";
 import { splitSql, type SqlStatement } from "./sql-split.js";
 import { oneLine } from "./text.js";
@@ -79,7 +79,7 @@ export type LocatedStatement = SqlStatement & { file: string };
 export type SkippedStatement = { file: string; line: number; reason: string };
 
 export type Schema = {
-  db: PGlite;
+  db: SafeDb;
   tables: TableInfo[];
   policies: PolicyInfo[];
   functions: FunctionInfo[];
@@ -89,6 +89,8 @@ export type Schema = {
   triggers: TriggerInfo[];
   statements: LocatedStatement[];
   skipped: SkippedStatement[];
+  /** Catalog reads that failed (for example a migration dropped storage.buckets). */
+  problems: string[];
   /** Whether `role` may perform `privilege` on table (or a column of it). */
   tablePrivilege(role: string, table: string, privilege: string, schema?: string): Promise<boolean>;
   columnPrivilege(
@@ -123,26 +125,32 @@ const strArr = (v: unknown): string[] =>
           .filter(Boolean)
       : [];
 
-async function rows(db: PGlite, sql: string, params: unknown[] = []): Promise<Row[]> {
-  const r = await db.query<Row>(sql, params);
-  return r.rows;
+const TRANSACTION_CONTROL =
+  /^(begin|commit|end|rollback|abort|start\s+transaction|savepoint|release)\b/i;
+
+function reason(e: unknown): string {
+  if (e instanceof StatementTimeout) return `took too long and was stopped (${e.message})`;
+  return oneLine(e instanceof Error ? e.message : "could not run", 140);
 }
 
 /** Applies one migration file; on failure, retries statement by statement and skips the failures. */
 async function applyMigration(
-  db: PGlite,
+  db: SafeDb,
   file: MigrationFile,
   skipped: SkippedStatement[],
   deadline: number,
+  statementMs: number,
 ): Promise<LocatedStatement[]> {
   const statements = splitSql(file.text).map((s) => ({ ...s, file: file.path }));
   try {
-    await db.exec(file.text);
+    await db.exec(file.text, { remember: true, timeoutMs: statementMs * 2 });
     return statements;
   } catch {
-    // The whole file ran in one implicit transaction and was rolled back; apply it piece by piece.
+    // The file ran as one implicit transaction and was rolled back (or was stopped).
+    await db.exec("rollback").catch(() => undefined);
   }
   for (const st of statements) {
+    if (TRANSACTION_CONTROL.test(st.text)) continue;
     if (Date.now() > deadline) {
       skipped.push({
         file: file.path,
@@ -152,55 +160,74 @@ async function applyMigration(
       break;
     }
     try {
-      await db.exec(st.text);
+      await db.exec(st.text, { remember: true, timeoutMs: statementMs });
     } catch (e) {
-      skipped.push({
-        file: file.path,
-        line: st.line,
-        reason: oneLine(e instanceof Error ? e.message : "could not run", 140),
-      });
+      skipped.push({ file: file.path, line: st.line, reason: reason(e) });
+      await db.exec("rollback").catch(() => undefined);
     }
   }
   return statements;
 }
 
+export type LoadOptions = { timeLimitMs?: number; statementMs?: number };
+
 export async function loadSchema(
   migrations: readonly MigrationFile[],
-  timeLimitMs = 20_000,
+  opts: LoadOptions = {},
 ): Promise<Schema> {
-  const db = new PGlite();
-  await db.exec(SUPABASE_SHIM_SQL);
+  const timeLimitMs = opts.timeLimitMs ?? 25_000;
+  const statementMs = opts.statementMs ?? 10_000;
+  const db = new SafeDb();
+  await db.exec(SUPABASE_SHIM_SQL, { remember: true, timeoutMs: 30_000 });
   const deadline = Date.now() + timeLimitMs;
   const skipped: SkippedStatement[] = [];
   const statements: LocatedStatement[] = [];
-  for (const m of migrations) statements.push(...(await applyMigration(db, m, skipped, deadline)));
+  for (const m of migrations)
+    statements.push(...(await applyMigration(db, m, skipped, deadline, statementMs)));
+
+  // Read the catalog with nothing from the app in the way: plain settings, the owner's role, and
+  // pg_catalog first (temporary objects last), with every catalog name written in full.
+  await db
+    .exec("reset all; reset role; set search_path = pg_catalog, pg_temp;")
+    .catch(() => undefined);
+  const problems: string[] = [];
+  const rows = async (label: string, sql: string, params: unknown[] = []): Promise<Row[]> => {
+    try {
+      return await db.query<Row>(sql, params);
+    } catch (e) {
+      problems.push(`Couldn't read ${label}: ${reason(e)}`);
+      return [];
+    }
+  };
 
   const schemas = EXPOSED_SCHEMAS;
   const tableRows = await rows(
-    db,
+    "tables",
     `select n.nspname as schema, c.relname as name, c.relrowsecurity as rls, c.relforcerowsecurity as force
-       from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
       where c.relkind in ('r','p') and n.nspname = any($1) order by 1, 2`,
     [schemas],
   );
   const colRows = await rows(
-    db,
-    `select n.nspname as schema, c.relname as table, a.attname as name, format_type(a.atttypid, a.atttypmod) as type,
+    "columns",
+    `select n.nspname as schema, c.relname as table, a.attname as name, pg_catalog.format_type(a.atttypid, a.atttypmod) as type,
             a.attnotnull as notnull, a.atthasdef as hasdef, a.attidentity <> '' as isidentity
-       from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
+       from pg_catalog.pg_attribute a join pg_catalog.pg_class c on c.oid = a.attrelid
+       join pg_catalog.pg_namespace n on n.oid = c.relnamespace
       where c.relkind in ('r','p','v','m') and n.nspname = any($1) and a.attnum > 0 and not a.attisdropped
       order by n.nspname, c.relname, a.attnum`,
     [schemas],
   );
   const conRows = await rows(
-    db,
+    "constraints",
     `select n.nspname as schema, c.relname as table, con.contype as type,
-            array(select a.attname from unnest(con.conkey) k join pg_attribute a on a.attrelid = con.conrelid and a.attnum = k order by k) as cols,
+            array(select a.attname from pg_catalog.unnest(con.conkey) k join pg_catalog.pg_attribute a on a.attrelid = con.conrelid and a.attnum = k order by k) as cols,
             rn.nspname as refschema, rc.relname as reftable,
-            array(select a.attname from unnest(con.confkey) k join pg_attribute a on a.attrelid = con.confrelid and a.attnum = k order by k) as refcols,
-            pg_get_constraintdef(con.oid) as def
-       from pg_constraint con join pg_class c on c.oid = con.conrelid join pg_namespace n on n.oid = c.relnamespace
-       left join pg_class rc on rc.oid = con.confrelid left join pg_namespace rn on rn.oid = rc.relnamespace
+            array(select a.attname from pg_catalog.unnest(con.confkey) k join pg_catalog.pg_attribute a on a.attrelid = con.confrelid and a.attnum = k order by k) as refcols,
+            pg_catalog.pg_get_constraintdef(con.oid) as def
+       from pg_catalog.pg_constraint con join pg_catalog.pg_class c on c.oid = con.conrelid
+       join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+       left join pg_catalog.pg_class rc on rc.oid = con.confrelid left join pg_catalog.pg_namespace rn on rn.oid = rc.relnamespace
       where n.nspname = any($1)`,
     [schemas],
   );
@@ -237,8 +264,9 @@ export async function loadSchema(
 
   const policies: PolicyInfo[] = (
     await rows(
-      db,
-      `select schemaname, tablename, policyname, permissive, roles, cmd, qual, with_check from pg_policies where schemaname = any($1)`,
+      "policies",
+      `select schemaname, tablename, policyname, permissive, roles, cmd, qual, with_check
+         from pg_catalog.pg_policies where schemaname = any($1)`,
       [schemas],
     )
   ).map((p) => ({
@@ -254,13 +282,14 @@ export async function loadSchema(
 
   const functions: FunctionInfo[] = (
     await rows(
-      db,
-      `select n.nspname as schema, p.proname as name, pg_get_function_identity_arguments(p.oid) as args,
-              pg_get_function_result(p.oid) as returns, p.prosecdef as definer, coalesce(p.proconfig, '{}') as config,
-              l.lanname as language, p.prosrc as source,
-              has_function_privilege('anon', p.oid, 'EXECUTE') as anon,
-              has_function_privilege('authenticated', p.oid, 'EXECUTE') as authenticated
-         from pg_proc p join pg_namespace n on n.oid = p.pronamespace join pg_language l on l.oid = p.prolang
+      "functions",
+      `select n.nspname as schema, p.proname as name, pg_catalog.pg_get_function_identity_arguments(p.oid) as args,
+              pg_catalog.pg_get_function_result(p.oid) as returns, p.prosecdef as definer,
+              coalesce(p.proconfig, '{}'::text[]) as config, l.lanname as language, p.prosrc as source,
+              pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE') as anon,
+              pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE') as authenticated
+         from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+         join pg_catalog.pg_language l on l.oid = p.prolang
         where n.nspname = 'public' and p.prokind = 'f'`,
     )
   ).map((f) => ({
@@ -277,11 +306,11 @@ export async function loadSchema(
 
   const views: ViewInfo[] = (
     await rows(
-      db,
+      "views",
       `select n.nspname as schema, c.relname as name, c.relkind = 'm' as materialized,
-              coalesce(array_to_string(c.reloptions, ','), '') ~* 'security_invoker=(true|on|1)' as invoker,
-              pg_get_viewdef(c.oid, true) as def
-         from pg_class c join pg_namespace n on n.oid = c.relnamespace
+              coalesce(pg_catalog.array_to_string(c.reloptions, ','), '') ~* 'security_invoker=(true|on|1)' as invoker,
+              pg_catalog.pg_get_viewdef(c.oid, true) as def
+         from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
         where c.relkind in ('v','m') and n.nspname = 'public'`,
     )
   ).map((v) => ({
@@ -294,13 +323,13 @@ export async function loadSchema(
 
   const indexes: IndexInfo[] = (
     await rows(
-      db,
+      "indexes",
       `select n.nspname as schema, t.relname as table, i.relname as name,
-              array(select a.attname from unnest(ix.indkey) with ordinality k(attnum, ord)
-                     join pg_attribute a on a.attrelid = t.oid and a.attnum = k.attnum order by k.ord) as cols,
-              pg_get_indexdef(i.oid) as def
-         from pg_index ix join pg_class i on i.oid = ix.indexrelid join pg_class t on t.oid = ix.indrelid
-         join pg_namespace n on n.oid = t.relnamespace
+              array(select a.attname from pg_catalog.unnest(ix.indkey) with ordinality k(attnum, ord)
+                     join pg_catalog.pg_attribute a on a.attrelid = t.oid and a.attnum = k.attnum order by k.ord) as cols,
+              pg_catalog.pg_get_indexdef(i.oid) as def
+         from pg_catalog.pg_index ix join pg_catalog.pg_class i on i.oid = ix.indexrelid
+         join pg_catalog.pg_class t on t.oid = ix.indrelid join pg_catalog.pg_namespace n on n.oid = t.relnamespace
         where n.nspname = 'public'`,
     )
   ).map((ix) => ({
@@ -312,7 +341,7 @@ export async function loadSchema(
   }));
 
   const buckets: BucketInfo[] = (
-    await rows(db, `select id, name, public from storage.buckets order by id`)
+    await rows("storage buckets", `select id, name, public from storage.buckets order by id`)
   ).map((b) => ({
     id: str(b.id),
     name: str(b.name),
@@ -321,10 +350,10 @@ export async function loadSchema(
 
   const triggers: TriggerInfo[] = (
     await rows(
-      db,
-      `select n.nspname as schema, c.relname as table, t.tgname as name, p.proname as fn, pg_get_triggerdef(t.oid) as def
-         from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
-         join pg_proc p on p.oid = t.tgfoid
+      "triggers",
+      `select n.nspname as schema, c.relname as table, t.tgname as name, p.proname as fn, pg_catalog.pg_get_triggerdef(t.oid) as def
+         from pg_catalog.pg_trigger t join pg_catalog.pg_class c on c.oid = t.tgrelid
+         join pg_catalog.pg_namespace n on n.oid = c.relnamespace join pg_catalog.pg_proc p on p.oid = t.tgfoid
         where not t.tgisinternal and n.nspname = any($1)`,
       [schemas],
     )
@@ -335,6 +364,15 @@ export async function loadSchema(
     functionName: str(t.fn),
     definition: str(t.def),
   }));
+
+  const privilege = async (sql: string, params: unknown[]): Promise<boolean> => {
+    try {
+      const r = await db.query<Row>(sql, params);
+      return bool(r[0]?.ok);
+    } catch {
+      return false;
+    }
+  };
 
   return {
     db,
@@ -347,26 +385,21 @@ export async function loadSchema(
     triggers,
     statements,
     skipped,
-    async tablePrivilege(role, table, privilege, schema = "public") {
-      const r = await rows(db, `select has_table_privilege($1, $2, $3) as ok`, [
+    problems,
+    tablePrivilege: (role, table, priv, schema = "public") =>
+      privilege(`select pg_catalog.has_table_privilege($1, $2, $3) as ok`, [
         role,
         `${schema}.${table}`,
-        privilege,
-      ]);
-      return bool(r[0]?.ok);
-    },
-    async columnPrivilege(role, table, column, privilege, schema = "public") {
-      const r = await rows(db, `select has_column_privilege($1, $2, $3, $4) as ok`, [
+        priv,
+      ]),
+    columnPrivilege: (role, table, column, priv, schema = "public") =>
+      privilege(`select pg_catalog.has_column_privilege($1, $2, $3, $4) as ok`, [
         role,
         `${schema}.${table}`,
         column,
-        privilege,
-      ]);
-      return bool(r[0]?.ok);
-    },
-    async close() {
-      await db.close();
-    },
+        priv,
+      ]),
+    close: () => db.close(),
   };
 }
 
