@@ -1,0 +1,5 @@
+Universal-mode fixture (docs/UNIVERSAL.md). Planted problems, marked HIMAYA-PLANTED in src/app.mjs:
+- path-traversal: GET /download?file=... can read files outside files/ (for example secrets.txt)
+- role-from-body: POST /me copies every body field, so a member can make themselves an admin
+The project's own tests (test/app.test.mjs, node:test) pass and describe legitimate use.
+secrets.txt is a harmless canary, not a secret.

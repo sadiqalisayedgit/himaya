@@ -1,0 +1,120 @@
+/**
+ * Detects how to run a project's tests and start its app. Commands are argument lists, never
+ * shell strings: Himaya runs them (in M2b, after the owner confirms) without a shell.
+ */
+import type { ProjectFile, TextReader } from "../engine/files.js";
+import type { Manifest } from "./manifests.js";
+import { isRecord, parseJson } from "../engine/configs.js";
+
+export type Command = { argv: string[]; why: string };
+
+/** Characters that would mean "use a shell"; commands containing them are refused. */
+export const SHELL_META = /[;&|`$<>(){}\\\n]/;
+
+export function parseCommand(text: string): string[] | null {
+  const t = text.trim();
+  if (!t || SHELL_META.test(t)) return null;
+  const argv: string[] = [];
+  for (const m of t.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) argv.push(m[1] ?? m[2] ?? m[3] ?? "");
+  return argv;
+}
+
+export function showCommand(argv: readonly string[]): string {
+  return argv.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
+}
+
+export function detectCommands(
+  root: readonly ProjectFile[],
+  manifests: readonly Manifest[],
+  read: TextReader,
+): { test: Command[]; run: Command[] } {
+  const test: Command[] = [];
+  const run: Command[] = [];
+  const has = (p: string) => root.some((f) => f.path === p);
+  const top = manifests.filter((m) => !m.path.includes("/"));
+
+  for (const m of top) {
+    if (m.ecosystem === "npm") {
+      const pkg = root.find((f) => f.path === m.path);
+      const parsed = pkg ? parseJson(read(pkg) ?? "") : null;
+      const scripts =
+        parsed?.ok && isRecord(parsed.value) && isRecord(parsed.value.scripts)
+          ? parsed.value.scripts
+          : {};
+      if (typeof scripts.test === "string" && !/no test specified/.test(scripts.test)) {
+        // A plain `node ...` script runs directly: no package manager, no pre/post scripts.
+        const direct = parseCommand(scripts.test);
+        test.push(
+          direct && direct[0] === "node"
+            ? { argv: direct, why: "package.json scripts.test, run directly with node" }
+            : { argv: ["npm", "test"], why: "package.json scripts.test" },
+        );
+      }
+      if (typeof scripts.start === "string")
+        run.push({ argv: ["npm", "start"], why: "package.json scripts.start" });
+      else if (typeof scripts.dev === "string")
+        run.push({ argv: ["npm", "run", "dev"], why: "package.json scripts.dev" });
+    }
+    if (m.ecosystem === "go") {
+      test.push({ argv: ["go", "test", "./..."], why: "go.mod" });
+      run.push({ argv: ["go", "run", "."], why: "go.mod" });
+    }
+    if (m.ecosystem === "cargo") {
+      test.push({ argv: ["cargo", "test"], why: "Cargo.toml" });
+      run.push({ argv: ["cargo", "run"], why: "Cargo.toml" });
+    }
+    if (m.ecosystem === "rubygems") {
+      test.push(
+        has("spec/spec_helper.rb") || m.dependencies.includes("rspec-rails")
+          ? { argv: ["bundle", "exec", "rspec"], why: "spec/ folder" }
+          : { argv: ["bin/rails", "test"], why: "Gemfile" },
+      );
+      if (m.dependencies.includes("rails"))
+        run.push({ argv: ["bin/rails", "server"], why: "Rails in Gemfile" });
+    }
+    if (m.ecosystem === "composer") {
+      if (m.dependencies.some((d) => d.includes("phpunit")))
+        test.push({ argv: ["vendor/bin/phpunit"], why: "phpunit in composer.json" });
+      if (has("artisan")) run.push({ argv: ["php", "artisan", "serve"], why: "Laravel artisan" });
+    }
+    if (m.ecosystem === "maven") test.push({ argv: ["mvn", "test"], why: "pom.xml" });
+    if (m.ecosystem === "gradle")
+      test.push({ argv: [has("gradlew") ? "./gradlew" : "gradle", "test"], why: m.path });
+    if (m.ecosystem === "pub")
+      test.push({
+        argv: [m.dependencies.includes("flutter") ? "flutter" : "dart", "test"],
+        why: "pubspec.yaml",
+      });
+    if (m.ecosystem === "nuget") {
+      test.push({ argv: ["dotnet", "test"], why: m.path });
+      run.push({ argv: ["dotnet", "run"], why: m.path });
+    }
+  }
+
+  // Python: pytest when configured, otherwise unittest when test files use it.
+  const pyTests = root.filter((f) => /(^|\/)(test_[^/]*|[^/]*_test)\.py$/.test(f.path));
+  const usesPytest =
+    has("pytest.ini") ||
+    has("conftest.py") ||
+    manifests.some((m) => m.ecosystem === "pypi" && m.dependencies.includes("pytest"));
+  if (usesPytest) test.push({ argv: ["python3", "-m", "pytest"], why: "pytest configured" });
+  else if (pyTests.some((f) => /\bimport unittest\b|\bfrom unittest\b/.test(read(f) ?? ""))) {
+    test.push({ argv: ["python3", "-m", "unittest", "discover"], why: "unittest test files" });
+  }
+  if (has("manage.py"))
+    run.push({ argv: ["python3", "manage.py", "runserver"], why: "Django manage.py" });
+  for (const candidate of ["server.py", "app.py", "main.py"]) {
+    const f = root.find((x) => x.path === candidate);
+    if (f && /if __name__ == ["']__main__["']/.test(read(f) ?? ""))
+      run.push({ argv: ["python3", candidate], why: `${candidate} starts the app` });
+  }
+
+  // Plain Node test files without a test script.
+  if (
+    !test.some((c) => c.argv[0] === "npm") &&
+    root.some((f) => /(^|\/)test\/.*\.test\.(mjs|js|cjs)$/.test(f.path))
+  ) {
+    test.push({ argv: ["node", "--test"], why: "node:test files" });
+  }
+  return { test, run };
+}

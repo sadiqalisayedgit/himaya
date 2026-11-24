@@ -235,6 +235,18 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | Pages Router pages count as browser code; Vite `src/**` will too when the `vite` pack lands (M7e) | Both are rendered in the browser. |
 | Child processes are banned in `src/` except in an explicit allow-list (empty in M2; git history and the universal runner will be added when built) | Product rules 1 and 4: running `curl` would be network use by another name. |
 
+## Added (24 Nov 2026): universal map choices (Claude Code, M2a)
+
+| Decision | Why |
+|---|---|
+| Dependency: **`@vscode/tree-sitter-wasm` 0.3.1** (Microsoft; zero dependencies; no install scripts; bundles the tree-sitter WebAssembly runtime and matching grammars for Python, Go, JavaScript, TypeScript/TSX, Ruby, PHP, Java, Rust, C#, Bash) | One package, one publisher, grammars built against the runtime they ship with. The per-language `tree-sitter-*` npm packages compile native code with node-gyp at install. Loaded with `createRequire` because it's a UMD module. |
+| **JS/TS entry points use tree-sitter in the map** too; ts-morph stays for deep-mode checks | One uniform, read-only path for the map in every language, as UNIVERSAL.md describes. |
+| **`fixtures/go-service/` skipped: Go isn't installed on this Mac** | The roadmap says never to install it just for this. Go manifests and routes are still covered by a unit test with an inline project. |
+| Dart, Kotlin, Rust and .NET get manifest and command detection now; their route extraction waits until a fixture needs it | Their grammars or route conventions aren't in the bundled set (Dart, Kotlin) or not yet used; manifests are enough to say what the project is and how to test it. |
+| Manifests that aren't JSON/TOML/YAML (`go.mod`, `Gemfile`, `pom.xml`, `*.csproj`, `build.gradle`) are read with small text patterns; data-store presence uses file names and import names | They name dependencies, not behaviour; the map produces hints for agents, never findings (product rule 5). |
+| Test and start commands are **argument lists, never shell strings**; anything with `; & \| $ ( ) < >` or a newline is refused; a plain `node …` test script is suggested directly instead of through npm | Commands from `himaya.md` will be executed in M2b, and `himaya.md` can be edited by anyone who can push; no shell means no command chaining, and running node directly skips npm's pre/post scripts. |
+| Commands are saved to `himaya.md` only by `himaya map --save --test … --run …`, which the skill runs after the owner confirms them | UNIVERSAL.md: "confirmed by the owner once and saved in himaya.md". |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

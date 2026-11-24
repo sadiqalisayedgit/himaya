@@ -1,0 +1,5 @@
+Universal-mode fixture (docs/UNIVERSAL.md). Planted problems, marked HIMAYA-PLANTED in app/api.py:
+- invoice-by-id: any signed-in user can fetch any invoice by ID (no owner check)
+- search-sql: the search endpoint builds SQL from the user's text
+- admin-cookie: the admin route trusts a "role" cookie the user controls
+The project's own tests (tests/test_api.py, unittest) pass and describe legitimate use.

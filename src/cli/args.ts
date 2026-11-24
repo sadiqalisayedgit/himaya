@@ -4,7 +4,17 @@ export type Args = { positionals: string[]; flags: Map<string, string | true> };
 export function parseArgs(argv: readonly string[]): Args {
   const positionals: string[] = [];
   const flags = new Map<string, string | true>();
-  const valued = new Set(["checks", "fail-on", "since", "base", "head", "reviews", "max-surfaces"]);
+  const valued = new Set([
+    "checks",
+    "fail-on",
+    "since",
+    "base",
+    "head",
+    "reviews",
+    "max-surfaces",
+    "test",
+    "run",
+  ]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] ?? "";
     if (a === "--") {
