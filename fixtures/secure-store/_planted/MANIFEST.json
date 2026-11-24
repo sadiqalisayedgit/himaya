@@ -1,0 +1,4 @@
+{
+  "note": "Inert planted files. Tests copy each one to its real path inside a temporary directory only.",
+  "files": [{ "from": "mcp.json.txt", "to": ".mcp.json" }]
+}

@@ -1,0 +1,4 @@
+node_modules/
+.next/
+# HIMAYA-FIXTURE: DEPS-03 (the lockfile is ignored, so installs aren't repeatable)
+package-lock.json

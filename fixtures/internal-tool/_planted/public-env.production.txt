@@ -1,0 +1,3 @@
+# HIMAYA-FIXTURE: HARD-09 (a .env file served from the public folder). All values are fake.
+NEXT_PUBLIC_SUPABASE_URL=https://himaya-fixture.supabase.example.invalid
+SUPABASE_SERVICE_ROLE_KEY=himaya-fixture-fake-service-role-key

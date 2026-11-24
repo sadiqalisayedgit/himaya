@@ -1,0 +1,2 @@
+HIMAYA-FIXTURE: DEPS-02 (package-lock.json: himaya-fixture-vulnerable-lib@1.0.0 matches the test-only shield HIMAYA-FIXTURE-SHIELD-1, which marks versions below 1.0.1 as affected)
+This is the fixture's only finding. A local stub module stands in for the library in tests; it is never installed.

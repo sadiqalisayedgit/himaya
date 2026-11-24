@@ -181,6 +181,19 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | Runtime dependencies (`ts-morph`, PGlite, `yaml`, `smol-toml`) installed at M0 rather than one by one | All four are named in ARCHITECTURE and used from M1/M2; installing once keeps the lockfile churn low. |
 | `vitest` installed with npm 11 (from the Mac's Node 26) | npm 10.9's resolver crashes on vitest 5's optional peer set; the lockfile format is the same. |
 
+## Added (24 Nov 2026): fixture choices (Claude Code, M1)
+
+| Decision | Why |
+|---|---|
+| **`promise-store`'s hole is `order_items` checking the product exists (`exists (select 1 from products …)`) instead of the roadmap's `order_id in (select id from orders)`** | Tested in PGlite: a subquery on `orders` inside a policy applies `orders`' own row security, so the roadmap's example actually holds (user B saw 0 rows). The replacement is a real, plausible AI mistake (joining the wrong table) that still matches no DATA-02 rule. |
+| Clinic policies use small `security definer` helpers (`my_patient_id`, `my_doctor_id`, `my_note_ids`) that filter on `auth.uid()`, fix `search_path = ''` and are listed in `intentional_definer_functions` | Policies on `patients`/`appointments` and `medical_notes`/`record_shares` refer to each other; Postgres refuses such queries with "infinite recursion". This is the standard Supabase pattern, and it exercises DATA-05's "not a finding" path. |
+| New optional profile keys: `public_write_tables` (contact forms, newsletters), `public_buckets`, `intentional_definer_functions`, `allowed_extensions`, `role_membership` (how the engine makes a test user a `doctor`, `analyst`, `admin`…: a table and user column, or an `app_metadata` claim) | CHECKS.md and PROMISES.md refer to "listed in the profile" and "roles" without naming these keys. |
+| Promise parameters: `server-price` and `admin-only-action` take `routes:` (URL paths); party, owner and share columns may be paths (`patient_id -> patients.user_id`); `shared-with` takes `revoked:` (the column set when un-sharing); `audience` takes `visibility`, `values`, `followers`, `publish_at`; `subscribers-only` takes `premium`, `entitlement: table(user, creator)`, `status` and `ends_at`; `blocks` takes `blocks:` and `contact:` | PROMISES.md describes these in prose only; the fixtures need exact shapes. |
+| Planted `.env` files live as `_planted/*.txt` and are copied into place in temp dirs | This repo's `.gitignore` ignores `.env.*`, so a real `.env.local` in a fixture would never reach CI; it also keeps fake secrets inert. |
+| Hidden tag characters for `injection-store` are produced from `hiddenSuffix` in `_planted/MANIFEST.json` at copy time | The repo itself must pass AGENT-05 (no invisible characters stored anywhere). |
+| Tags for weaknesses in files that can't hold comments (JSON, missing files) live in each fixture's `HIMAYA-FIXTURES.txt` | JSON has no comments; the tag test still finds every ID. |
+| Fixture lockfiles are hand-written stubs listing names and versions only | They are never installed (product rule 9); DEPS checks only read names and versions. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

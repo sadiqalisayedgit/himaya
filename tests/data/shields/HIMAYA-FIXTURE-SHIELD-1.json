@@ -1,0 +1,12 @@
+{
+  "advisory": "HIMAYA-FIXTURE-SHIELD-1",
+  "summary": "Test-only shield for the fixture sentinel library. Not a real advisory.",
+  "package": "himaya-fixture-vulnerable-lib",
+  "affected": "<1.0.1",
+  "fixed": "1.0.1",
+  "layer": { "type": "middleware" },
+  "match": { "header": { "name": "x-himaya-fixture-trigger" } },
+  "response": { "status": 400 },
+  "remove_when": "installed version >= 1.0.1",
+  "sources": ["tests/data/shields/HIMAYA-FIXTURE-SHIELD-1.json (fixture only)"]
+}

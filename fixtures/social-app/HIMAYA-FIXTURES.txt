@@ -1,0 +1,7 @@
+Planted weaknesses: DATA-07 in app/rooms/[id]/ChatRoom.tsx and INJ-01 in app/api/unfurl/route.ts (tagged in place).
+The broken promises (posts-audience, blocks-respected, premium-paid) are weaknesses no check names, so they carry no tag.
+
+Look-alikes that must NOT be flagged:
+- the public live-score channel in app/scores/LiveScore.tsx (listed under public_channels)
+- the link preview in app/api/link-preview/route.ts, which fetches only allow-listed hosts through a proxy
+- direct messages (parties-only, kept) and like_count (server-only, kept)

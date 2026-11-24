@@ -8,3 +8,4 @@ coverage/
 .DS_Store
 .claude/settings.local.json
 .claude/stop-gate-state.json
+.scratch/

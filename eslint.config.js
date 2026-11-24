@@ -32,6 +32,7 @@ export default tseslint.config(
       "fixtures/**",
       ".himaya/**",
       "tests/**/tmp-*/**",
+      ".scratch/**",
     ],
   },
   js.configs.recommended,
