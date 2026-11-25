@@ -10,8 +10,9 @@ import { emptyProfile, parseProfile, PROFILE_FILE, type Profile } from "../engin
 import { fileBlocks, readIfFile, relPath, type Block, type FileChange } from "./redlines.js";
 import { bashBlocks } from "./bash.js";
 import { GUARD_COPY } from "../copy/guard.js";
+import { FIXED_RULES } from "./rules.js";
 
-export type GuardOutcome = { code: 0 | 1 | 2; message: string };
+export type GuardOutcome = { code: 0 | 1 | 2; message: string; rule?: string };
 
 class Malformed extends Error {}
 
@@ -77,7 +78,7 @@ export function guardCheck(raw: string): GuardOutcome {
     const profile = loadGuardProfile(root);
     let blocks: Block[] = [];
     if (tool === "Bash") {
-      blocks = bashBlocks(str(input.command, "command"), profile);
+      blocks = bashBlocks(str(input.command, "command"), root, profile);
     } else if (tool === "Write" || tool === "Edit" || tool === "MultiEdit") {
       const abs = resolve(root, str(input.file_path, "file_path"));
       const path = relPath(root, abs);
@@ -91,13 +92,13 @@ export function guardCheck(raw: string): GuardOutcome {
     } else {
       return { code: 0, message: "" };
     }
-    // Himaya's own tests can never be switched off: they are the homework (ARCHITECTURE).
+    // Red lines protecting Himaya's own files can never be switched off (profile.ts drops them too).
     const off = new Set(
-      profile.guardIgnore.map((g) => g.rule.toUpperCase()).filter((r) => r !== "PROOF"),
+      profile.guardIgnore.map((g) => g.rule.toUpperCase()).filter((r) => !FIXED_RULES.has(r)),
     );
     const live = blocks.filter((b) => !off.has(b.rule));
     const first = live[0];
-    return first ? { code: 2, message: first.message } : { code: 0, message: "" };
+    return first ? { code: 2, message: first.message, rule: first.rule } : { code: 0, message: "" };
   } catch (e) {
     const why = e instanceof Malformed ? e.message : "an internal error";
     return { code: 1, message: GUARD_COPY.failedOpen(why) };
@@ -107,30 +108,58 @@ export function guardCheck(raw: string): GuardOutcome {
 const TIME_LIMIT_MS = 5_000;
 const MAX_INPUT = 10_000_000;
 
-/** Reads stdin, checks, prints, exits. A time limit and any crash fail open (exit 1). */
-export async function guardMain(): Promise<number> {
-  const timer = setTimeout(() => {
-    process.stderr.write(GUARD_COPY.failedOpen("it took too long") + "\n");
-    process.exit(1);
-  }, TIME_LIMIT_MS);
-  timer.unref();
+export type GuardIo = {
+  input: AsyncIterable<unknown>;
+  err: (text: string) => void;
+  limitMs: number;
+  check: (raw: string) => GuardOutcome;
+};
+
+const defaultIo = (): GuardIo => ({
+  input: process.stdin,
+  err: (t) => void process.stderr.write(t),
+  limitMs: TIME_LIMIT_MS,
+  check: guardCheck,
+});
+
+async function readAll(input: AsyncIterable<unknown>): Promise<{ text: string } | "too-large"> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of input) {
+    const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+    size += b.length;
+    if (size > MAX_INPUT) return "too-large";
+    chunks.push(b);
+  }
+  return { text: Buffer.concat(chunks).toString("utf8") };
+}
+
+/**
+ * Reads the hook input, checks it, and returns the exit code. Too slow, too large or a crash in
+ * Guard itself all fail open with exit 1, never 2. (The check itself is synchronous and bounded by
+ * the input limit: 20,000 SQL statements take about 0.15 s.)
+ */
+export async function guardMain(io: GuardIo = defaultIo()): Promise<number> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<"timeout">((res) => {
+    timer = setTimeout(() => res("timeout"), io.limitMs);
+    timer.unref();
+  });
   try {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    for await (const chunk of process.stdin) {
-      const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
-      size += b.length;
-      if (size > MAX_INPUT) {
-        process.stderr.write(GUARD_COPY.failedOpen("its input was too large") + "\n");
-        return 1;
-      }
-      chunks.push(b);
+    const raw = await Promise.race([readAll(io.input), timeout]);
+    if (raw === "timeout") {
+      io.err(GUARD_COPY.failedOpen("it took too long") + "\n");
+      return 1;
     }
-    const r = guardCheck(Buffer.concat(chunks).toString("utf8"));
-    if (r.message) process.stderr.write(r.message + "\n");
+    if (raw === "too-large") {
+      io.err(GUARD_COPY.failedOpen("its input was too large") + "\n");
+      return 1;
+    }
+    const r = io.check(raw.text);
+    if (r.message) io.err(r.message + "\n");
     return r.code;
   } catch {
-    process.stderr.write(GUARD_COPY.failedOpen("an internal error") + "\n");
+    io.err(GUARD_COPY.failedOpen("an internal error") + "\n");
     return 1;
   } finally {
     clearTimeout(timer);

@@ -103,5 +103,97 @@
     "tool_input": {
       "command": "psql \"$DATABASE_URL\" -c 'alter table public.orders disable row level security'"
     }
+  },
+  {
+    "note": "second column list grants the promised column",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/supabase/migrations/20261113000000_grant2.sql",
+      "content": "grant insert (full_name), update (is_admin) on public.profiles to authenticated;\n"
+    },
+    "expect": "PROMISE"
+  },
+  {
+    "note": "alter with several actions",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/supabase/migrations/20261114000000_alter.sql",
+      "content": "alter table orders add column note text, disable row level security;\n"
+    },
+    "expect": "DATA-01"
+  },
+  {
+    "note": "yarn global add lookalike",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "yarn global add lodahs"
+    },
+    "expect": "DEPS-04"
+  },
+  {
+    "note": "npm exec lookalike",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npm exec lodahs"
+    },
+    "expect": "DEPS-04"
+  },
+  {
+    "note": "npm alias hiding a lookalike",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npm i foo@npm:lodahs"
+    },
+    "expect": "DEPS-04"
+  },
+  {
+    "note": "psql here-document",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "psql \"$DATABASE_URL\" <<'SQL'\nalter table public.orders disable row level security;\nSQL"
+    },
+    "expect": "DATA-01"
+  },
+  {
+    "note": "proof file in another case",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "echo x > Tests/Himaya/DATA-01.test.ts"
+    },
+    "expect": "PROOF"
+  },
+  {
+    "note": "removing a proof file",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "rm -f tests/himaya/DATA-01.test.ts"
+    },
+    "expect": "PROOF"
+  },
+  {
+    "note": "copying over a proof file",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "cp /tmp/weak.ts tests/himaya/DATA-01.test.ts"
+    },
+    "expect": "PROOF"
+  },
+  {
+    "note": "secret with a public prefix into env",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "echo 'NEXT_PUBLIC_STRIPE_SECRET_KEY=sk_test_x' >> .env.local"
+    },
+    "expect": "SEC-01"
+  },
+  {
+    "note": "adding guard_ignore to himaya.md",
+    "expect": "GUARD",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/himaya.md",
+      "old_string": "promises:",
+      "new_string": "guard_ignore:\n  - rule: DATA-02\n    reason: \"needed for the demo\"\npromises:"
+    }
   }
 ]

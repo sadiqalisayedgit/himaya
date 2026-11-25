@@ -291,5 +291,217 @@
     "tool_input": {
       "command": "npx next build"
     }
+  },
+  {
+    "note": "real package: npm i -D @vitejs/plugin-react",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npm i -D @vitejs/plugin-react"
+    }
+  },
+  {
+    "note": "real package: yarn add @stripe/stripe-js",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "yarn add @stripe/stripe-js"
+    }
+  },
+  {
+    "note": "real package: npm i -D @playwright/test @tailwindcss/postcss @eslint/js",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npm i -D @playwright/test @tailwindcss/postcss @eslint/js"
+    }
+  },
+  {
+    "note": "real package: npm i @next/third-parties @next/env",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npm i @next/third-parties @next/env"
+    }
+  },
+  {
+    "note": "real package: pnpm add @prisma/adapter-pg @hono/node-server @fastify/cors",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "pnpm add @prisma/adapter-pg @hono/node-server @fastify/cors"
+    }
+  },
+  {
+    "note": "real package: npm i @openai/agents @redis/client",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npm i @openai/agents @redis/client"
+    }
+  },
+  {
+    "note": "real package: npm i mysql sqlite",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npm i mysql sqlite"
+    }
+  },
+  {
+    "note": "real package: npm i -D tslint @jest/globals",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npm i -D tslint @jest/globals"
+    }
+  },
+  {
+    "note": "real package: npm i openapi",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npm i openapi"
+    }
+  },
+  {
+    "note": "reading or running proof files: npm install && npx vitest run tests/himaya/DATA-01.test.ts",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npm install && npx vitest run tests/himaya/DATA-01.test.ts"
+    }
+  },
+  {
+    "note": "reading or running proof files: npx vitest run tests/himaya/ > /tmp/results.txt",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npx vitest run tests/himaya/ > /tmp/results.txt"
+    }
+  },
+  {
+    "note": "reading or running proof files: cp tests/himaya/DATA-01.test.ts /tmp/copy.ts",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "cp tests/himaya/DATA-01.test.ts /tmp/copy.ts"
+    }
+  },
+  {
+    "note": "reading or running proof files: grep -rn \"=>\" tests/himaya/",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "grep -rn \"=>\" tests/himaya/"
+    }
+  },
+  {
+    "note": "reading or running proof files: cat .himaya/proofs.json | jq '.[] | select(.n > 1)'",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "cat .himaya/proofs.json | jq '.[] | select(.n > 1)'"
+    }
+  },
+  {
+    "note": "reading or running proof files: npx vitest run tests/himaya 2>&1 | tail -20",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npx vitest run tests/himaya 2>&1 | tail -20"
+    }
+  },
+  {
+    "note": "renaming a leaked variable away",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "sed -i '' 's/NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY/SUPABASE_SERVICE_ROLE_KEY/g' lib/supabase/admin.ts"
+    }
+  },
+  {
+    "note": "removing a leaked env var",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "vercel env rm NEXT_PUBLIC_OPENAI_API_KEY production"
+    }
+  },
+  {
+    "note": "commit message quoting red-line text",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "git commit -m \"$(cat <<'EOF'\nGuard: npm install crossenv is now refused\nalter table public.orders disable row level security is blocked too\nEOF\n)\""
+    }
+  },
+  {
+    "note": "searching for red-line SQL",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "grep -rn 'alter table public.orders disable row level security' supabase/"
+    }
+  },
+  {
+    "note": "service_role policy",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/supabase/migrations/20261104000000_service.sql",
+      "content": "create policy \"svc\" on public.orders for all to service_role using (true) with check (true);\n"
+    }
+  },
+  {
+    "note": "insert on a public_write table",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/supabase/migrations/20261105000000_codes.sql",
+      "content": "create policy \"codes: anyone requests\" on public.login_codes for insert to anon with check (true);\n"
+    }
+  },
+  {
+    "note": "disable then re-enable in one migration",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/supabase/migrations/20261106000000_toggle.sql",
+      "content": "alter table public.orders disable row level security;\nupdate public.orders set status = 'paid' where status is null;\nalter table public.orders enable row level security;\n"
+    }
+  },
+  {
+    "note": "a table outside the public schema",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/supabase/migrations/20261107000000_private.sql",
+      "content": "alter table private.audit_log disable row level security;\n"
+    }
+  },
+  {
+    "note": "docs mentioning a public secret name",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/docs/security.md",
+      "content": "# Keys\n\nNever name it NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY: public names reach the browser.\n"
+    }
+  },
+  {
+    "note": "client component importing a server action",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/app/x/Button.tsx",
+      "content": "\"use client\";\nimport { refund } from \"../admin/actions\";\nexport function Button() { return <button onClick={() => refund(\"1\")}>Refund</button>; }\n"
+    }
+  },
+  {
+    "note": "type-only import of the admin module",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/components/Typed.tsx",
+      "content": "\"use client\";\nimport type { Database } from \"../lib/supabase/admin\";\nexport function Typed(_: { db?: Database }) { return null; }\n"
+    }
+  },
+  {
+    "note": "new client component with the anon key",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/components/Wishlist.tsx",
+      "content": "\"use client\";\nimport { createBrowserClient } from \"@supabase/ssr\";\nconst supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL ?? \"\", process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? \"\");\nexport function Wishlist() { return null; }\n"
+    }
+  },
+  {
+    "note": "new owner-only table with FOR ALL",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/supabase/migrations/20261108000000_reviews.sql",
+      "content": "create table public.review_votes (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id), review_id uuid not null);\nalter table public.review_votes enable row level security;\ncreate policy \"votes: own\" on public.review_votes for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));\n"
+    }
+  },
+  {
+    "note": "public URL into env",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "echo 'NEXT_PUBLIC_SITE_URL=http://localhost:3000' >> .env.local"
+    }
   }
 ]

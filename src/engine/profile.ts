@@ -4,6 +4,7 @@
  */
 import type { ProjectFile, TextReader } from "./files.js";
 import { asString, asStringArray, isRecord, parseYaml } from "./configs.js";
+import { FIXED_RULES, GUARD_RULES } from "../guard/rules.js";
 
 export type RoleMembership =
   | { table: string; userColumn: string; where?: Record<string, unknown> }
@@ -246,7 +247,20 @@ export function parseProfile(markdown: string, file: string | null = PROFILE_FIL
   profile.allowedPackages = reasoned(y.allowed_packages, "name", "allowed_packages", e);
   profile.publicChannels = reasoned(y.public_channels, "topic", "public_channels", e);
   profile.publicFiles = reasoned(y.public_files, "path", "public_files", e);
-  profile.guardIgnore = reasoned(y.guard_ignore, "rule", "guard_ignore", e);
+  profile.guardIgnore = reasoned(y.guard_ignore, "rule", "guard_ignore", e).filter((g) => {
+    const rule = g.rule.toUpperCase();
+    if (!(GUARD_RULES as readonly string[]).includes(rule)) {
+      e.push(
+        `guard_ignore names "${g.rule}", which isn't a Guard red line (${GUARD_RULES.join(", ")}).`,
+      );
+      return false;
+    }
+    if (FIXED_RULES.has(rule)) {
+      e.push(`guard_ignore can't switch off ${rule}: it protects Himaya's own files.`);
+      return false;
+    }
+    return true;
+  });
 
   if (y.access_gate !== undefined) {
     const gate = isRecord(y.access_gate) ? y.access_gate : { type: y.access_gate };

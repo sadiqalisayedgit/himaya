@@ -6,7 +6,7 @@ import { createInterface } from "node:readline/promises";
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Args } from "./args.js";
-import { isRecord, parseJsonc } from "../engine/configs.js";
+import { isRecord, parseJson, parseJsonc } from "../engine/configs.js";
 
 export const GUARD_MATCHER = "Edit|Write|MultiEdit|Bash";
 export const GUARD_COMMAND = "npx --no-install himaya guard";
@@ -38,6 +38,16 @@ export function addGuardEntry(settings: Record<string, unknown>): boolean {
   return true;
 }
 
+/** Whether package.json pins himaya to an exact version in devDependencies (AGENT-01). */
+export function pinned(folder: string): boolean {
+  const path = join(folder, "package.json");
+  if (!existsSync(path)) return false;
+  const parsed = parseJson(readFileSync(path, "utf8"));
+  const dev = parsed.ok && isRecord(parsed.value) ? parsed.value.devDependencies : undefined;
+  const v = isRecord(dev) ? dev.himaya : undefined;
+  return typeof v === "string" && /^\d+\.\d+\.\d+$/.test(v);
+}
+
 export async function initGuard(args: Args): Promise<number> {
   if (!args.flags.has("guard")) {
     process.stderr.write("For now, init only adds Himaya Guard: himaya init --guard [folder]\n");
@@ -52,9 +62,16 @@ export async function initGuard(args: Args): Promise<number> {
       process.stderr.write(".claude/settings.json is a link; Himaya won't write through it.\n");
       return 1;
     }
-    const parsed = parseJsonc(readFileSync(path, "utf8"));
+    const text = readFileSync(path, "utf8");
+    const parsed = parseJsonc(text);
     if (!parsed.ok || !isRecord(parsed.value)) {
       process.stderr.write(".claude/settings.json can't be read, so Himaya left it alone.\n");
+      return 1;
+    }
+    if (!parseJson(text).ok) {
+      process.stderr.write(
+        `.claude/settings.json has comments, which rewriting would lose. Add this to its "hooks" by hand instead:\n"PreToolUse": [{ "matcher": "${GUARD_MATCHER}", "hooks": [{ "type": "command", "command": "${GUARD_COMMAND}" }] }]\n`,
+      );
       return 1;
     }
     settings = parsed.value;
@@ -83,7 +100,11 @@ export async function initGuard(args: Args): Promise<number> {
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   writeFileSync(path, JSON.stringify(settings, null, 2) + "\n");
   process.stdout.write(
-    `Added Himaya Guard to .claude/settings.json (PreToolUse, ${GUARD_MATCHER}: ${GUARD_COMMAND}). Keep himaya pinned to an exact version in devDependencies.\n`,
+    `Added Himaya Guard to .claude/settings.json (PreToolUse, ${GUARD_MATCHER}: ${GUARD_COMMAND}).\n`,
   );
+  if (!pinned(folder))
+    process.stdout.write(
+      'Pin himaya to an exact version in devDependencies (for example "himaya": "0.1.0", no ^ or ~), so the hook always runs the copy you reviewed.\n',
+    );
   return 0;
 }

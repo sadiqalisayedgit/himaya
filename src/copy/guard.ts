@@ -1,12 +1,9 @@
 /** Himaya Guard's sentences (docs/ARCHITECTURE.md: Himaya Guard). One plain sentence per block. */
-const who = (roles: string) =>
-  /anon|public/.test(roles) ? "anyone" : roles ? "any signed-in user" : "anyone";
-
 export const GUARD_COPY = {
   rlsOff: (table: string) =>
     `Himaya Guard blocked this: it would switch off row security on \`${table}\`, so anyone could read and change every row. Keep row security on and add a rule that limits rows to their owner instead.`,
-  openPolicy: (table: string, action: "read" | "change", roles: string) =>
-    `Himaya Guard blocked this: it would let ${who(roles)} ${action} every row of the \`${table}\` table. Add a row-security rule that limits rows to their owner instead.`,
+  openPolicy: (table: string, action: "read" | "change", anyone: boolean) =>
+    `Himaya Guard blocked this: it would let ${anyone ? "anyone" : "any signed-in user"} ${action} every row of the \`${table}\` table. Add a row-security rule that limits rows to their owner instead.`,
   publicSecret: (name: string) =>
     `Himaya Guard blocked this: it would put \`${name}\` in the browser, where anyone can read it. Keep the name without the public prefix and read it only in server code instead.`,
   adminClientInBrowser: (file: string) =>
@@ -19,6 +16,8 @@ export const GUARD_COPY = {
     `Himaya Guard blocked this: \`${name}\` is on Himaya's list of known harmful packages. Remove it and use the package you meant instead.`,
   lookalikePackage: (name: string, real: string) =>
     `Himaya Guard blocked this: \`${name}\` looks like a fake copy of \`${real}\`. Use \`${real}\` if that's what you meant.`,
+  guardIgnoreAdded: (rule: string) =>
+    `Himaya Guard blocked this: it would switch off the Guard red line ${rule}, which only the app's owner may do. Ask the owner to edit himaya.md themselves if they want that.`,
   failedOpen: (why: string) =>
     `Himaya Guard had a problem and let this through without checking it (${why}). Run "npx himaya scan" to check the project.`,
 } as const;

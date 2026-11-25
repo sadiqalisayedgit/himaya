@@ -2,10 +2,18 @@
  * M4b: Himaya Guard replays recorded PreToolUse inputs against a temp copy of secure-store.
  * Nothing in these inputs is ever run: Guard only reads them (CLAUDE.md product rule 9).
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { guardCheck } from "../../src/guard/index.js";
+import { guardCheck, guardMain } from "../../src/guard/index.js";
 import { installedPackages } from "../../src/guard/bash.js";
 import { lookalikeOf } from "../../src/engine/package-names.js";
 import { addGuardEntry, GUARD_COMMAND, GUARD_MATCHER } from "../../src/cli/init.js";
@@ -44,6 +52,7 @@ describe("M4b done-when: recorded PreToolUse inputs", () => {
     for (const r of blocked) {
       const out = guardCheck(payload(r));
       expect(out.code, r.note).toBe(2);
+      expect(out.rule, r.note).toBe(r.expect);
       expect(out.message, r.note).toMatch(/^Himaya Guard blocked this: [^\n]+\.$/);
     }
   });
@@ -255,5 +264,121 @@ describe("guard_ignore in reports", () => {
     } finally {
       writeFileSync(md, original);
     }
+  });
+});
+
+describe("guardMain fails open at the process boundary", () => {
+  const io = (input: AsyncIterable<unknown>, check = guardCheck) => {
+    const err: string[] = [];
+    return { io: { input, err: (t: string) => void err.push(t), limitMs: 200, check }, err };
+  };
+  const chunks = (...parts: string[]): AsyncIterable<unknown> => ({
+    [Symbol.asyncIterator]: () => {
+      let i = 0;
+      return {
+        next: () =>
+          Promise.resolve(
+            i < parts.length
+              ? { done: false, value: Buffer.from(parts[i++] ?? "") }
+              : { done: true, value: undefined },
+          ),
+      };
+    },
+  });
+
+  it("a stdin that never ends exits 1 after the time limit", async () => {
+    const never: AsyncIterable<unknown> = {
+      [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => undefined) }),
+    };
+    const { io: o, err } = io(never);
+    expect(await guardMain(o)).toBe(1);
+    expect(err.join("")).toMatch(/took too long/);
+  });
+
+  it("a crash inside the check exits 1, never 2", async () => {
+    const { io: o, err } = io(chunks("{}"), () => {
+      throw new Error("boom");
+    });
+    expect(await guardMain(o)).toBe(1);
+    expect(err.join("")).toMatch(/let this through/);
+  });
+
+  it("a block reaches stderr with exit 2; a pass is silent", async () => {
+    const red = load("red-lines.json")[0];
+    if (!red) throw new Error("missing");
+    const blocked = io(chunks(payload(red)));
+    expect(await guardMain(blocked.io)).toBe(2);
+    expect(blocked.err.join("")).toMatch(/^Himaya Guard blocked this/);
+    const ok = io(
+      chunks(JSON.stringify({ cwd: fx.dir, tool_name: "Bash", tool_input: { command: "ls" } })),
+    );
+    expect(await guardMain(ok.io)).toBe(0);
+    expect(ok.err).toEqual([]);
+  });
+});
+
+describe("init --guard on disk", () => {
+  async function run(dir: string, ...flags: string[]) {
+    const { initGuard } = await import("../../src/cli/init.js");
+    const { parseArgs } = await import("../../src/cli/args.js");
+    const out: string[] = [];
+    const w1 = process.stdout.write.bind(process.stdout);
+    const w2 = process.stderr.write.bind(process.stderr);
+    process.stdout.write = (s: string) => out.push(s) > 0;
+    process.stderr.write = (s: string) => out.push(s) > 0;
+    try {
+      return { code: await initGuard(parseArgs(["--guard", dir, ...flags])), out: out.join("") };
+    } finally {
+      process.stdout.write = w1;
+      process.stderr.write = w2;
+    }
+  }
+  const dir = () => mkdtempSync(join(tmpdir(), "himaya-init-"));
+
+  it("without a terminal and without --yes, it changes nothing", async () => {
+    const d = dir();
+    const r = await run(d);
+    expect(r.code).toBe(1);
+    expect(existsSync(join(d, ".claude/settings.json"))).toBe(false);
+  });
+
+  it("with --yes, writes the entry once and asks for an exact pin", async () => {
+    const d = dir();
+    writeFileSync(
+      join(d, "package.json"),
+      JSON.stringify({ devDependencies: { himaya: "^0.1.0" } }),
+    );
+    const r = await run(d, "--yes");
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/Pin himaya to an exact version/);
+    const again = await run(d, "--yes");
+    expect(again.out).toMatch(/already on/);
+    const settings = JSON.parse(readFileSync(join(d, ".claude/settings.json"), "utf8")) as {
+      hooks: { PreToolUse: unknown[] };
+    };
+    expect(settings.hooks.PreToolUse).toHaveLength(1);
+  });
+
+  it("refuses links, unreadable files and files with comments", async () => {
+    const linked = dir();
+    mkdirSync(join(linked, ".claude"));
+    writeFileSync(join(linked, "elsewhere.json"), "{}");
+    symlinkSync(join(linked, "elsewhere.json"), join(linked, ".claude/settings.json"));
+    expect((await run(linked, "--yes")).code).toBe(1);
+    expect(readFileSync(join(linked, "elsewhere.json"), "utf8")).toBe("{}");
+
+    const broken = dir();
+    mkdirSync(join(broken, ".claude"));
+    writeFileSync(join(broken, ".claude/settings.json"), "{ not json");
+    expect((await run(broken, "--yes")).code).toBe(1);
+
+    const commented = dir();
+    mkdirSync(join(commented, ".claude"));
+    const text = '{\n  // my note\n  "permissions": {}\n}\n';
+    writeFileSync(join(commented, ".claude/settings.json"), text);
+    const r = await run(commented, "--yes");
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/by hand/);
+    expect(readFileSync(join(commented, ".claude/settings.json"), "utf8")).toBe(text);
   });
 });

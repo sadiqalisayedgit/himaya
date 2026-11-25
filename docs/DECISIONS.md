@@ -345,6 +345,18 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | `init --guard` asks on a terminal, or needs `--yes` when not run in one, and writes only the PreToolUse entry for now (the Stop entry comes with `guard --stop` in M4e) | "Only after a yes"; the full `init` is M10. |
 | The recorded Guard inputs (`tests/guard/*.json`) name the fixture sentinel and lookalike packages in install commands; they are data that Guard reads and are never run | The done-when needs exactly those cases. |
 
+## Added (25 Nov 2026): after the M4b independent review
+
+| Decision | Why |
+|---|---|
+| Lookalikes are only typing slips (two neighbouring letters swapped, a letter doubled or dropped from a double), squashed hyphens, a `-js` suffix, or a near-copy of a popular scope; packages under verified organisation scopes (`@vitejs`, `@stripe`, `@next`…) are never lookalikes; `allowed_packages` is honoured | The first rules blocked `@vitejs/plugin-react`, `mysql`, `tslint` and `openapi`; a wrong block costs more than a miss. |
+| Shell commands are read the way a shell splits them (quotes across lines, here-documents, redirections). Proof files are blocked only when they are written, moved or removed (a redirect target, `rm`/`mv`/`tee`/`sed -i` operands, the destination of `cp`); SQL only when given to `psql`; secret names only when `echo`/`printf`/`cat` writes them into a code or env file | Reading or running Himaya's tests, renaming a leaked variable and commit messages that quote red-line text were blocked. |
+| DATA-01 and DATA-02 red lines cover only `public` tables, user roles (`anon`, `authenticated`, `public`), and a table whose row security is still off at the end of the file; `public_write_tables` and `shared_tables` are honoured; every column list in a grant is read | Matches what the DATA checks report; `service_role` policies and disable-then-enable migrations are normal. Table-wide grants are left to DATA-04 (Supabase grants them by default). |
+| SEC-01 red line only in code and env files; SEC-03 skips `import type` and modules marked `"use server"` | Docs that warn about a name, and client components calling server actions, were blocked. |
+| `guard_ignore` names must be a Guard red line; `PROOF` and the new `GUARD` red line (an edit that adds a `guard_ignore` to himaya.md) can't be switched off, and are profile problems if listed | Only the owner switches a red line off; an agent can't do it for itself. |
+| `init --guard` refuses to rewrite a settings file with comments (gives the entry to paste instead) and reminds the owner to pin himaya exactly; `--yes` stays for non-terminal runs, where the owner's agent asks first | Rewriting would lose comments; AGENT-01 only accepts a pinned Himaya. |
+| Timing, honestly: Guard takes 0.15–0.24 s per call on this Mac. The documented hook command `npx --no-install himaya guard` adds about 0.6 s of npx start-up (0.75–0.88 s in all). Running `node_modules/.bin/himaya guard` directly would avoid it, but changing the documented command is left as an open question | The done-when's 300 ms holds for Guard itself, not for npx; the exact command is fixed in CLAUDE.md rule 13 and AGENT-01. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

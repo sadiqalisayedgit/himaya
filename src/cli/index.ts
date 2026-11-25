@@ -9,7 +9,8 @@ async function run(): Promise<number> {
   if (argv[0] === "guard") {
     try {
       const { guardMain } = await import("../guard/index.js");
-      return await guardMain();
+      // Exit at once: a stdin that never closes must not keep the hook waiting.
+      process.exit(await guardMain());
     } catch {
       // Fails open: a broken Guard never blocks work (ARCHITECTURE: Himaya Guard).
       process.stderr.write(
