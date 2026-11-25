@@ -18,11 +18,27 @@ export function stripPublicPrefix(name: string): { bare: string; prefix: string 
 
 export type SecretKind = "ai" | "payment" | "database" | "other";
 
+/** Services whose browser keys are public by design (maps, analytics, Firebase web config, site keys). */
+const PUBLIC_SERVICE =
+  /(MAPS|MAPBOX|FIREBASE|POSTHOG|ALGOLIA_SEARCH|SEARCH_ONLY|SENTRY|ANALYTICS|(^|_)GA_|GTM|RECAPTCHA_SITE|TURNSTILE_SITE|PLAUSIBLE|AMPLITUDE|MIXPANEL|LOGROCKET|SEGMENT|INTERCOM_APP|CRISP|HOTJAR|CLARITY|UMAMI)/;
+/** Settings about secrets, not secrets themselves. */
+const NOT_A_SECRET =
+  /(_MIN_LENGTH|_MAX_LENGTH|_LENGTH|_POLICY|_ENABLED|_REQUIRED|_RULES?|_REGEX|_HINT|_LABEL|_PATH|_EXPIRY|_EXPIRES_IN|_TTL|_ALGORITHM|_HEADER_NAME|_COOKIE_NAME)$/;
+/** Connection strings carry passwords. */
+const DATABASE_URL =
+  /^((DATABASE|POSTGRES|POSTGRESQL|PG|MYSQL|MONGO|MONGODB|REDIS|SUPABASE_DB|DIRECT)_(URL|URI)|DB_URL|DATABASE_PRIVATE_URL)$/;
+const GENERIC_KEY = /(_API_KEY|_API_TOKEN|_SECRET_KEY|_ACCESS_KEY|_AUTH_TOKEN|_PRIVATE_KEY)$/;
+
 /** Null when the name isn't a secret (or is publishable by design). */
 export function secretKind(name: string): SecretKind | null {
   const { bare } = stripPublicPrefix(name.toUpperCase());
+  if (NOT_A_SECRET.test(bare)) return null;
+  if (DATABASE_URL.test(bare)) return "database";
   if (PUBLISHABLE.test(bare) && !/SECRET|SERVICE_ROLE|PRIVATE/.test(bare)) return null;
   if (AI_KEY.test(bare)) return "ai";
+  if (PUBLIC_SERVICE.test(bare) && !/SECRET|SERVICE_ROLE|PRIVATE|ADMIN/.test(bare)) return null;
+  if (GENERIC_KEY.test(bare))
+    return /RAZORPAY|STRIPE|PAYPAL|PAYU|CASHFREE|LEMON|PADDLE/.test(bare) ? "payment" : "other";
   if (!SECRET.test(bare)) return null;
   if (/RAZORPAY|STRIPE|PAYPAL|PAYU|CASHFREE|LEMON|PADDLE/.test(bare)) return "payment";
   if (/SUPABASE|SERVICE_ROLE|DATABASE|DB_|POSTGRES|MONGO/.test(bare)) return "database";

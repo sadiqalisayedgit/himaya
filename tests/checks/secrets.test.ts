@@ -106,10 +106,14 @@ describe("M3 secrets checks", () => {
     }
   });
 
-  it("clinic-app, promise-store, social-app and shield-store have no secrets findings", async () => {
-    for (const name of ["clinic-app", "promise-store", "social-app", "shield-store"]) {
-      const r = await scan(resolve(FIXTURES, name), { online: false, checks: SECRETS });
-      expect(r.findings, name).toEqual([]);
-    }
-  });
+  it(
+    "clinic-app, promise-store, social-app and shield-store have no secrets findings",
+    { timeout: 120_000 },
+    async () => {
+      for (const name of ["clinic-app", "promise-store", "social-app", "shield-store"]) {
+        const r = await scan(resolve(FIXTURES, name), { online: false, checks: SECRETS });
+        expect(r.findings, name).toEqual([]);
+      }
+    },
+  );
 });

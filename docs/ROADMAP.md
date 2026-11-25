@@ -112,7 +112,7 @@ Work top to bottom. Milestones M4a–M4g build the **preview**: the promise chec
 
 **Done when:** tests show a reproduction naming `example.com`, `169.254.169.254`, `10.0.0.5` or a bare domain is rejected unrun; a run with a live-looking Stripe key or a remote database URL refuses to start; each role writing outside its scope is refused.
 
-## M3 · Secrets: SEC-01, SEC-02, SEC-03 (including AI-provider keys and agent/MCP config files)
+## M3 · Secrets: SEC-01, SEC-02, SEC-03 (including AI-provider keys and agent/MCP config files) ✅
 ## M4 · Data: DATA-01 to DATA-07 (including the extended DATA-02 rules; DATA-07 checks `realtime.messages` policies in PGlite and channel options in client code)
 ## M4a · Promise checker
 - [ ] `src/promises/schema.ts`: the v1 format from `PROMISES.md`, validated strictly (unknown kinds become `unchecked`; unknown tables, columns or routes are errors). A test confirms the engine never reads `says`: changing it changes no result.
@@ -373,3 +373,4 @@ Other v0.2 candidates, in rough order: AI-04 (untrusted text in AI system instru
 - 2026-11-25 · M2a · `himaya map` describes any project (languages, frameworks, routes, data stores, test and start commands) from its files alone, for Python, JS/TS, Go, Ruby, PHP, Java and more · New universal fixtures py-api (Python) and plain-node-api (plain Node); go-service skipped because Go isn't installed.
 - 2026-11-25 · M2b · `himaya run` confirms problems only by running a reproduction written by a separate agent (three failures out of three), accepts a fix only if attack variants from yet another agent and the project's own tests pass, and labels every result Deep-checked, Confirmed by running or Unconfirmed lead · A live run with four Claude sub-agents found and fixed all five planted problems plus one real extra one, and exposed a Himaya bug that is now fixed (docs/PREVIEW.md).
 - 2026-11-25 · M2c · Agent-written tests that name any outside host are refused before they run, runs refuse live payment, AI, cloud and email keys or remote databases (with .env.test guidance), and each role can only write where it's allowed · Static host checks can't see hosts built at run time; that limit is documented.
+- 2026-11-25 · M3 · Himaya finds server secrets reaching the browser, secrets committed to the repo (including tokens in agent and MCP configs), and admin database clients that browser code can load, with no false alarms on the fixed shop, clinic, social app or internal tool · The roadmap's per-check "fixed" case arrives with fixes in M9; the fixed fixture stands in until then.

@@ -81,6 +81,12 @@ export function isPlaceholder(value: string): boolean {
   );
 }
 
+/** Firebase web config keys (AIza…) are public by design when they sit in a Firebase config. */
+function firebaseConfigKey(text: string, index: number): boolean {
+  const around = text.slice(Math.max(0, index - 400), index + 400);
+  return /authDomain|firebaseapp\.com|firebaseConfig|messagingSenderId/.test(around);
+}
+
 export function findSecrets(text: string): SecretHit[] {
   const hits: SecretHit[] = [];
   for (const f of SECRET_FORMATS) {
@@ -99,5 +105,9 @@ export function findSecrets(text: string): SecretHit[] {
     else if (payload?.iss === "n8n")
       hits.push({ label: "an n8n API key", value: m[0], index: m.index, touches: ["auth"] });
   }
-  return hits.filter((h) => !isPlaceholder(h.value));
+  return hits.filter(
+    (h) =>
+      !isPlaceholder(h.value) &&
+      !(h.label === "a Google API key" && firebaseConfigKey(text, h.index)),
+  );
 }

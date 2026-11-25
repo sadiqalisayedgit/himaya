@@ -30,8 +30,10 @@ export function git(
   maxBuffer = 50_000_000,
 ): string | null {
   if (!ALLOWED.has(command)) throw new Error(`git ${command} is not allowed`);
+  // Never let a repository's own diff drivers or text converters run (they are commands).
+  const safety = command === "show" || command === "log" ? ["--no-textconv", "--no-ext-diff"] : [];
   try {
-    return execFileSync("git", [...SAFE_CONFIG, "-C", root, command, ...args], {
+    return execFileSync("git", [...SAFE_CONFIG, "-C", root, command, ...safety, ...args], {
       encoding: "utf8",
       maxBuffer,
       timeout: 30_000,

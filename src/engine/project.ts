@@ -15,6 +15,8 @@ export type EnvRead = {
   file: string;
   line: number;
   via: "process.env" | "import.meta.env" | "Deno.env";
+  /** Inside getServerSideProps / getStaticProps in a Pages Router page: server only. */
+  serverOnly: boolean;
 };
 export type ImportEdge = { from: string; to: string; typeOnly: boolean; specifier: string };
 
@@ -61,6 +63,31 @@ function readAliases(
     }
   }
   return { baseUrl, hasBaseUrl: typeof opts.baseUrl === "string", aliases };
+}
+
+const PAGES_ENTRY = /^(src\/)?pages\/(?!api\/).+\.(tsx|jsx|ts|js)$/;
+/** Pages Router data functions run only on the server; Next.js strips them from the browser bundle. */
+const SERVER_DATA_FUNCTIONS = new Set(["getServerSideProps", "getStaticProps", "getStaticPaths"]);
+
+/** True when a node sits inside getServerSideProps / getStaticProps / getStaticPaths. */
+export function inServerDataFunction(node: Node): boolean {
+  for (let a = node.getParent(); a; a = a.getParent()) {
+    if (Node.isFunctionDeclaration(a) && SERVER_DATA_FUNCTIONS.has(a.getName() ?? "")) return true;
+    if (
+      (Node.isArrowFunction(a) || Node.isFunctionExpression(a)) &&
+      Node.isVariableDeclaration(a.getParent())
+    ) {
+      const decl = a.getParent();
+      if (decl && Node.isVariableDeclaration(decl) && SERVER_DATA_FUNCTIONS.has(decl.getName()))
+        return true;
+    }
+  }
+  return false;
+}
+
+/** True when this node in this file runs only on the server even though the file is browser code. */
+export function serverOnlyNode(path: string, node: Node): boolean {
+  return PAGES_ENTRY.test(path) && inServerDataFunction(node);
 }
 
 const EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"];
@@ -140,9 +167,32 @@ export function buildCodeModel(
         packageImports.set(path, set);
       }
     };
+    const isPagesEntry = PAGES_ENTRY.test(path) && !/\/_document\.[jt]sx?$/.test(path);
     for (const decl of sf.getImportDeclarations()) {
       const named = decl.getNamedImports();
+      // In a Pages Router page, an import used only inside getServerSideProps / getStaticProps is
+      // removed from the browser bundle by Next.js, so it doesn't make that module browser code.
+      const bindings = [
+        decl.getDefaultImport(),
+        decl.getNamespaceImport(),
+        ...named.map((n) => n.getAliasNode() ?? n.getNameNode()),
+      ]
+        .filter((b): b is NonNullable<typeof b> => b !== undefined)
+        .map((b) => b.getText());
+      const serverDataOnly =
+        isPagesEntry &&
+        bindings.length > 0 &&
+        bindings.every((name) => {
+          const refs = sf
+            .getDescendantsOfKind(SyntaxKind.Identifier)
+            .filter(
+              (id) =>
+                id.getText() === name && !id.getFirstAncestorByKind(SyntaxKind.ImportDeclaration),
+            );
+          return refs.length > 0 && refs.every((id) => inServerDataFunction(id));
+        });
       const allTypes =
+        serverDataOnly ||
         decl.isTypeOnly() ||
         (named.length > 0 &&
           !decl.getDefaultImport() &&
@@ -175,7 +225,13 @@ export function buildCodeModel(
             ? "import.meta.env"
             : null;
       if (via)
-        envReads.push({ name: pa.getName(), file: path, line: pa.getStartLineNumber(), via });
+        envReads.push({
+          name: pa.getName(),
+          file: path,
+          line: pa.getStartLineNumber(),
+          via,
+          serverOnly: serverOnlyNode(path, pa),
+        });
     }
     for (const ea of sf.getDescendantsOfKind(SyntaxKind.ElementAccessExpression)) {
       const target = ea.getExpression().getText();
@@ -190,6 +246,7 @@ export function buildCodeModel(
           file: path,
           line: ea.getStartLineNumber(),
           via: target,
+          serverOnly: serverOnlyNode(path, ea),
         });
       }
     }
@@ -206,6 +263,7 @@ export function buildCodeModel(
             file: path,
             line: el.getStartLineNumber(),
             via: init,
+            serverOnly: serverOnlyNode(path, el),
           });
         }
       }
@@ -219,6 +277,7 @@ export function buildCodeModel(
             file: path,
             line: call.getStartLineNumber(),
             via: "Deno.env",
+            serverOnly: false,
           });
       }
     }
@@ -227,8 +286,7 @@ export function buildCodeModel(
   // Browser reachability: "use client" entries and everything they import (except type-only imports).
   const clientReachable = new Set<string>();
   // Pages Router pages (not API routes) are rendered in the browser as well as on the server.
-  const pagesEntry = (p: string) =>
-    /^(src\/)?pages\/(?!api\/).+\.(tsx|jsx|ts|js)$/.test(p) && !/\/_document\.[jt]sx?$/.test(p);
+  const pagesEntry = (p: string) => PAGES_ENTRY.test(p) && !/\/_document\.[jt]sx?$/.test(p);
   const queue = [...directives]
     .filter(([p, d]) => d.has("use client") || pagesEntry(p))
     .map(([p]) => p);

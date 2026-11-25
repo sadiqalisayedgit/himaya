@@ -272,6 +272,25 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | Timing tests allow headroom when the whole suite runs at once (the 10 s scan budget is measured on its own: about 7 s on this Mac) | Up to a dozen test files start databases and processes in parallel on four cores; a timing test must not fail because of that. |
 | The live run's agents got copies of the fixtures with Himaya's labels removed | Otherwise the hunter would be reading the answers. |
 
+## Added (25 Nov 2026): secrets checks after the M3 independent review
+
+| Decision | Why |
+|---|---|
+| Pages Router: code inside `getServerSideProps` / `getStaticProps` / `getStaticPaths`, and imports used only there, count as server code | Next.js strips them from the browser bundle; treating them as browser code produced critical false alarms (product rule 6). |
+| Secret names: generic `*_API_KEY`, `*_API_TOKEN`, `*_SECRET_KEY`, `*_ACCESS_KEY` count as secrets, and database connection URLs (`DATABASE_URL`…) count when they carry a password; keys of services that are public by design (Maps, Mapbox, Firebase web config, analytics, site keys) and settings about secrets (`PASSWORD_MIN_LENGTH`…) don't | The reviewer found missed `RESEND_API_KEY`-style keys and false alarms on Mapbox tokens. `NEXT_PUBLIC_GOOGLE_API_KEY` stays a finding because CHECKS.md lists it as an AI key; Google Maps keys are usually named `…MAPS…`. |
+| Firebase `AIza…` keys next to a Firebase web config (`authDomain`, `firebaseConfig`) aren't SEC-02 findings | Firebase web API keys are public identifiers by design. |
+| CHECKS.md names "`rzp_live_` secrets", but `rzp_live_…` is Razorpay's *key id*; Razorpay key secrets have no prefix, so they're caught by variable name (`…KEY_SECRET`) | A prefix rule would flag publishable key ids. |
+| SEC-02 reads every committed text file except lockfiles and known binary types, checks `.env.example` for real key formats (not names), and builds evidence from the kind of secret plus a masked value, never the raw line | The reviewer found missed `.pem`/`.key` files and `.env.example` keys, and an unrecognised token printed in clear from an evidence line. |
+| MCP config tokens: only values that look like credentials (16+ characters, letters and digits, no spaces) under token/secret/password/key/authorization names, plus tokens in `args` (`--token …`) and URL query strings, in agent configs at any depth of the repo | `AUTH_MODE=oauth2` was reported as a token. |
+| Read-only git adds `--no-textconv --no-ext-diff` to `show` and `log` | The reviewer showed a repo-configured text converter running during `git show`; M4d's time machine will use `show`. |
+| A scan limited to some checks builds the database only if one of them needs it; the test runner uses at most three processes | Keeps the suite under two minutes on four cores as checks are added. |
+
+## Added (25 Nov 2026): database checks (M4)
+
+| Decision | Why |
+|---|---|
+| **DATA-02 rule 4 flags UPDATE/ALL policies whose new-row check doesn't keep the owner** (`WITH CHECK (true)`, or no `WITH CHECK` and a `USING` that doesn't pin the owner), not every policy that merely omits `WITH CHECK` | Tested in PGlite: with no `WITH CHECK`, Postgres applies `USING` to the new row as well, so a user could not hand their review to someone else; with `WITH CHECK (true)` they could. Flagging the safe form would be a false alarm and its proof could never show an attack. The vulnerable-store example now uses `WITH CHECK (true)`. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

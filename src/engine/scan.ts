@@ -52,7 +52,7 @@ export function summaryLine(r: Pick<ScanResult, "ranked" | "checksFine">): strin
 export function createContext(
   rootArg: string,
   options: ScanOptions,
-): { ctx: ScanContext; dispose: () => Promise<void> } {
+): { ctx: ScanContext; dispose: () => Promise<void>; schemaStarted: () => boolean } {
   const root = resolve(rootArg);
   if (!existsSync(root) || !statSync(root).isDirectory())
     throw new ScanError(`Not a folder: ${rootArg}`);
@@ -116,6 +116,7 @@ export function createContext(
   };
   return {
     ctx,
+    schemaStarted: () => schemaPromise !== null,
     dispose: async () => {
       if (schemaPromise) {
         const s = await schemaPromise.catch(() => null);
@@ -130,7 +131,7 @@ export async function scan(
   options: ScanOptions = { online: false },
 ): Promise<ScanResult> {
   const started = Date.now();
-  const { ctx, dispose } = createContext(rootArg, options);
+  const { ctx, dispose, schemaStarted } = createContext(rootArg, options);
   try {
     const d = ctx.discovered;
     const packs: PackRun[] = [];
@@ -176,7 +177,9 @@ export async function scan(
       }
     }
 
-    const schema = await ctx.schema();
+    // A full scan reports the table count; a scan limited to some checks only builds the
+    // database if one of those checks needed it.
+    const schema = options.checks && !schemaStarted() ? null : await ctx.schema();
     const ranked = rank(findings, ctx.profile);
     const partial = { ranked, checksFine };
     return {
