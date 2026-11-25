@@ -1,0 +1,92 @@
+/** Plain-English text for the promise commands (docs/PROMISES.md). */
+
+/** `himaya promise template`: every kind and its parameters, for the user's coding agent. */
+export const PROMISE_TEMPLATE = `# Himaya promise kinds (format himaya-promises/1). Put promises in the YAML block of himaya.md.
+# "says" is the owner's own sentence; Himaya never reads it. Only kind and parameters are checked.
+# Before saving, show the owner the output of "himaya promise explain <id>" beside their sentence.
+promises:
+  - id: orders-private
+    says: "Customers can only see and change their own orders."
+    kind: own-rows
+    table: orders
+    owner: user_id                      # or "order_id -> orders.user_id" for a child table
+  - id: notes-parties
+    says: "Only the patient and their doctor can read a note."
+    kind: parties-only
+    table: notes
+    parties: [patient_id, doctor_id]
+  - id: records-shared
+    kind: shared-with
+    table: records
+    owner: owner_id
+    shares: record_shares(record_id, user_id)   # table(row column, user column)
+    revoked: revoked_at                  # optional
+  - id: notes-final
+    kind: append-only
+    table: notes
+  - id: scans-private
+    kind: own-files
+    bucket: scans
+    folder: user-id
+  - id: posts-audience
+    kind: audience
+    table: posts
+    owner: author_id
+    visibility: visibility
+    values: { public: public, followers: followers, private: only_me, draft: draft }
+    followers: follows(follower_id, followee_id)   # optional
+    publish_at: publish_at              # optional
+  - id: analyst-blind
+    kind: hidden-columns
+    columns: [patients.full_name]
+    visible_to: [doctor]
+  - id: premium-paid
+    kind: subscribers-only
+    table: posts
+    owner: author_id
+    premium: is_premium                 # optional
+    entitlement: subscriptions(user_id, creator_id)
+    status: { column: status, active: active, expired: expired, cancelled: cancelled }
+    ends_at: ends_at                    # optional
+  - id: blocks-respected
+    kind: blocks
+    table: posts
+    owner: author_id
+    blocks: blocks(blocker_id, blocked_id)
+    contact: messages(sender_id, recipient_id)   # optional
+  - id: catalog-admin
+    kind: public-read-admin-write
+    table: products
+  - id: admin-flag
+    kind: admin-only-column
+    column: profiles.is_admin
+  - id: grades-teachers
+    kind: role-only-column
+    column: grades.score
+    roles: [teacher]                    # or server-only: true for no user at all
+  - id: teams-apart
+    kind: tenant-isolation
+    table: projects
+    tenant: team_id
+    members: team_members(user_id, team_id)
+  - id: admin-routes
+    kind: admin-only-action
+    routes: [/api/admin/refund]
+  - id: fair-price
+    kind: server-price
+    routes: [/api/checkout]
+  - id: no-secrets
+    kind: no-secrets-in-browser
+  - id: assistant-asks-first
+    kind: ai-asks-first
+    actions: [refund, update:orders]
+  - id: anything-else
+    kind: unchecked                     # kept as a note; never reported as kept
+`;
+
+export const PROMISE_STATUS = {
+  kept: "Kept",
+  broken: "Broken",
+  "cant-check": "Can't check",
+  "not-yet": "Not checkable yet",
+} as const;

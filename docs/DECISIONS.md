@@ -306,6 +306,18 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | Avatar and profile-picture buckets are public by design; `name` alone no longer marks a table as personal | Both produced false alarms. |
 | DATA wording lives in `src/copy/data.ts` | CLAUDE.md: plain-English strings live in `src/copy/`. |
 
+## Added (25 Nov 2026): promise checker (M4a)
+
+| Decision | Why |
+|---|---|
+| Table references in promises (`shares`, `followers`, `entitlement`, `blocks`, `contact`, `members`) are positional `table(a, b)`, with each kind's order fixed in PROMISES.md | Matches the examples already in PROMISES.md and the fixtures; named keys can come in a later format version. |
+| `seed:` in himaya.md maps `table.column` to a test value; `{n}` becomes a 4-digit counter so unique columns still work | ARCHITECTURE names `seed:` hints but not their shape; this is the smallest form that fixes "Can't check" for formatted columns. |
+| Unknown route names in `admin-only-action` and `server-price` are checked when M5 and M6 add route discovery; until then those kinds are "Not checkable yet" | There is no route map to check names against before M5. |
+| Promise changes compare `kind` and parameters with himaya.md on the default branch (`origin/HEAD`, `origin/main`, `main`, `origin/master`, `master`); a changed `says` alone isn't reported | The engine never reads `says`; working-tree edits count as "on this branch". |
+| Broken promises with no matching finding are ranked items (`PROMISE:<id>`), kept out of `findings` | They come from the promise grid, not a check, and must not be counted as check findings. |
+| Each test process keeps a copy of a fresh, empty PGlite in memory and starts later databases from it (never from disk) | A fresh PGlite takes about 2 s to start and a restored copy about 0.4 s; the suite went from 169 s to 112 s, back under the two-minute limit. |
+| Each promise result records how long its check took (`ms`) | The done-when needs each grid under 3 seconds, and it helps spot slow grids. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

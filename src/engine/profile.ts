@@ -51,6 +51,8 @@ export type Profile = {
   budget: unknown;
   /** Raw promise entries; validated in src/promises/schema.ts. */
   promises: unknown[];
+  /** Test values for promise grids, by "table.column"; "{n}" becomes a 4-digit counter. */
+  seed: Record<string, string | number | boolean>;
   /** Problems with the profile itself, shown at the top of every report. */
   errors: string[];
   notes: string[];
@@ -60,6 +62,7 @@ export const PROFILE_FILE = "himaya.md";
 
 const KNOWN_KEYS = new Set([
   "format",
+  "seed",
   "handles",
   "payments",
   "builder",
@@ -124,6 +127,7 @@ export function emptyProfile(): Profile {
     approvalRequired: "access-widening",
     watch: {},
     promises: [],
+    seed: {},
     budget: undefined,
     errors: [],
     notes: [],
@@ -295,6 +299,17 @@ export function parseProfile(markdown: string, file: string | null = PROFILE_FIL
   if (testCmd) profile.testCommand = testCmd;
   if (runCmd) profile.runCommand = runCmd;
   profile.budget = y.budget;
+  if (y.seed !== undefined) {
+    if (!isRecord(y.seed)) e.push('seed must map "table.column" to a value.');
+    else
+      for (const [k, v] of Object.entries(y.seed)) {
+        if (!/^[A-Za-z_]\w*\.[A-Za-z_]\w*$/.test(k))
+          e.push(`seed key "${k}" must look like table.column.`);
+        else if (typeof v === "string" || typeof v === "number" || typeof v === "boolean")
+          profile.seed[k] = typeof v === "string" ? v.slice(0, 200) : v;
+        else e.push(`seed value for "${k}" must be text, a number or true/false.`);
+      }
+  }
   if (y.promises !== undefined) {
     if (Array.isArray(y.promises)) profile.promises = y.promises;
     else e.push("promises must be a list.");

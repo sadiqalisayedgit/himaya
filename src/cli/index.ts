@@ -8,6 +8,7 @@ import { buildMap, mapToText, saveCommands } from "../universal/map.js";
 import { parseCommand } from "../universal/commands.js";
 import { RunRefused, runToText, universalRun } from "../universal/run.js";
 import { brief, ROLE_RULES, type Role } from "../universal/roles.js";
+import { promiseCommand } from "./promise.js";
 
 export const VERSION = "0.0.0";
 
@@ -16,6 +17,9 @@ const HELP = `Himaya: a security chief for vibe-coded apps.
 Usage:
   himaya scan [folder] [--json] [--checks ID,ID] [--online] [--verbose]
   himaya map [folder] [--json]
+  himaya promise list|check [folder] [--json]
+  himaya promise explain <id> [folder]
+  himaya promise template
   himaya run [folder] --replay <run-folder> [--json] [--accept-detected] [--serve]
   himaya run --brief <hunter|prover|fixer|adversary>
   himaya map [folder] --save --test "<command>" [--run "<command>"]   (after the owner confirms them)
@@ -49,6 +53,7 @@ async function main(argv: readonly string[]): Promise<number> {
     );
     return 0;
   }
+  if (command === "promise") return promiseCommand(args);
   if (command === "run") {
     const role = flagString(args, "brief");
     if (role !== undefined) {

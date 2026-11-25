@@ -20,6 +20,7 @@ function headline(i: RankedItem): string {
 export function toTerminal(r: ScanResult, opts: { verbose?: boolean } = {}): string {
   const out: string[] = [];
   out.push(r.summaryLine);
+  for (const c of r.promiseChanges) out.push(`⚠ ${c}`);
   const counts = [plural(r.fileCount, "file")];
   if (r.tableCount !== null) counts.push(plural(r.tableCount, "table"));
   const online = !r.online
@@ -43,10 +44,32 @@ export function toTerminal(r: ScanResult, opts: { verbose?: boolean } = {}): str
       out.push(`${n + 1}. ${headline(i)}`);
       if (f) {
         out.push(`   ${stripControl(f.explanation)}`);
+        const broken = f.checkId.startsWith("PROMISE:")
+          ? []
+          : [...new Set(i.findings.flatMap((x) => x.breaksPromises ?? []))];
+        if (broken.length)
+          out.push(
+            `   This also breaks your promise${broken.length > 1 ? "s" : ""}: ${broken.join(", ")}.`,
+          );
         out.push(`   ${f.location.file}:${f.location.line}`);
         if (f.fix.humanStep) out.push(`   You must also: ${f.fix.humanStep}`);
       }
     });
+    out.push("");
+  }
+  if (r.promises.length) {
+    out.push("PROMISES");
+    for (const p of r.promises) {
+      const line =
+        p.status === "kept"
+          ? `Kept · ${p.cases} cases`
+          : p.status === "broken"
+            ? `Broken · ${p.firstFailure ?? "a case failed"}${p.mergedInto.length ? " (part of a problem above)" : ""}`
+            : p.status === "cant-check"
+              ? `Can't check · ${p.reason ?? ""}`
+              : `Not checkable yet · ${p.reason ?? "review this yourself"}`;
+      out.push(`- ${p.id}: ${line}`);
+    }
     out.push("");
   }
   if (r.ranked.nextUp.length)

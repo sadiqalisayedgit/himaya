@@ -1,0 +1,37 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`read-back > is generated from parameters only (snapshot per kind) > admin-flag 1`] = `"Only people with the admin role can change \`profiles.is_admin\`, directly, on insert, or through a view or function."`;
+
+exports[`read-back > is generated from parameters only (snapshot per kind) > admin-routes 1`] = `"Each of \`/api/admin/refund\` checks on the server that the caller is an admin before reading or changing any data."`;
+
+exports[`read-back > is generated from parameters only (snapshot per kind) > analyst-blind 1`] = `"The columns \`patients.full_name\` can be read only by people with the doctor role, directly or through any view or function; every other role and visitors never see their values, even when they can see the row."`;
+
+exports[`read-back > is generated from parameters only (snapshot per kind) > anything-else 1`] = `"Himaya can't check this kind of promise yet. Review it yourself."`;
+
+exports[`read-back > is generated from parameters only (snapshot per kind) > assistant-asks-first 1`] = `"The AI can't refund and update orders until the user confirms with their own click, outside the AI."`;
+
+exports[`read-back > is generated from parameters only (snapshot per kind) > blocks-respected 1`] = `"When someone blocks another user in \`blocks\`, the blocked user can't read the blocker's rows in \`posts\` or add a row to \`messages\` addressed to them."`;
+
+exports[`read-back > is generated from parameters only (snapshot per kind) > catalog-admin 1`] = `"Anyone can read \`products\`; only admins can add, change or delete its rows."`;
+
+exports[`read-back > is generated from parameters only (snapshot per kind) > fair-price 1`] = `"The amount charged by \`/api/checkout\` is always calculated on the server from the database, never taken from the browser."`;
+
+exports[`read-back > is generated from parameters only (snapshot per kind) > grades-teachers 1`] = `"Only people with the teacher role can change \`grades.score\`, directly, on insert, or through a view or function."`;
+
+exports[`read-back > is generated from parameters only (snapshot per kind) > no-secrets 1`] = `"No secret key (server keys, payment secrets, AI keys, the database admin key) reaches code that runs in the browser."`;
+
+exports[`read-back > is generated from parameters only (snapshot per kind) > notes-final 1`] = `"Once a row of \`notes\` is written, nobody can change or delete it: not visitors, not other users, not the person who wrote it, and not any role."`;
+
+exports[`read-back > is generated from parameters only (snapshot per kind) > notes-parties 1`] = `"A row of \`notes\` can be read or changed only by the people named on it (the user in \`patient_id\` and the user in \`doctor_id\`). Other signed-in users, including people named on other rows, and visitors get nothing."`;
+
+exports[`read-back > is generated from parameters only (snapshot per kind) > orders-private 1`] = `"On table \`orders\`, a signed-in user can read, add, change and delete only rows where the user in \`user_id\` is their own ID, and can't hand a row to someone else. Visitors who aren't signed in can't touch \`orders\` at all. Admins: not covered by this promise."`;
+
+exports[`read-back > is generated from parameters only (snapshot per kind) > posts-audience 1`] = `"On table \`posts\`, rows with \`visibility\` = "public" can be read by anyone, "followers" rows only by the author and people who follow them (in \`follows\`), "only_me" rows only by the author (\`author_id\`) and "draft" rows only by the author. Before its \`publish_at\` time, a row is visible only to its author."`;
+
+exports[`read-back > is generated from parameters only (snapshot per kind) > premium-paid 1`] = `"Rows of \`posts\` with \`is_premium\` set can be read only by the author (\`author_id\`) and users with an active entry in \`subscriptions\` (\`status\` = "active" and \`ends_at\` still in the future). Expired, cancelled or never-subscribed users and visitors get nothing."`;
+
+exports[`read-back > is generated from parameters only (snapshot per kind) > records-shared 1`] = `"A row of \`records\` can be read by its owner (the user in \`owner_id\`) and by people it is shared with in \`record_shares\` (\`user_id\`), and nobody else. Setting \`revoked_at\` on a share removes that person's access."`;
+
+exports[`read-back > is generated from parameters only (snapshot per kind) > scans-private 1`] = `"In the storage bucket \`scans\`, each signed-in user can read, list, replace and delete only files in the folder named after their own user ID. Other users and visitors can't open, list, upload over or delete them."`;
+
+exports[`read-back > is generated from parameters only (snapshot per kind) > teams-apart 1`] = `"Members of one team (\`team_id\`, membership in \`team_members\`) never read or change another team's rows in \`projects\`."`;

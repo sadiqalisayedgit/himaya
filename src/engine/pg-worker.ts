@@ -3,18 +3,42 @@
  * thread (PGlite ignores statement_timeout). Self-contained on purpose: it imports nothing from
  * Himaya, so it can run from source in tests and from dist in the CLI.
  */
-import { parentPort } from "node:worker_threads";
+import { parentPort, workerData } from "node:worker_threads";
 import { PGlite } from "@electric-sql/pglite";
 
 type Request = { id: number; kind: "exec" | "query" | "close"; sql: string; params?: unknown[] };
 
+/**
+ * Starting an empty PGlite takes about two seconds; restoring a copy of one made earlier in the
+ * same process takes a fraction of that. The copy is always of a fresh, empty database made by
+ * this process (never from disk), and is taken before any project SQL runs.
+ */
+async function open(port: NonNullable<typeof parentPort>): Promise<PGlite> {
+  const data: unknown = workerData;
+  const snapshot =
+    data && typeof data === "object" && "snapshot" in data && data.snapshot instanceof ArrayBuffer
+      ? data.snapshot
+      : null;
+  if (snapshot) return PGlite.create({ loadDataDir: new Blob([snapshot]) });
+  const db = await PGlite.create();
+  try {
+    const blob = await db.dumpDataDir("none");
+    const bytes = await blob.arrayBuffer();
+    port.postMessage({ id: 0, ok: true, snapshot: bytes }, [bytes]);
+  } catch {
+    // No copy: later databases start the slow way.
+  }
+  return db;
+}
+
 const port = parentPort;
 if (port) {
-  let db: PGlite | null = null;
+  let ready: Promise<PGlite> | null = null;
   port.on("message", (msg: Request) => {
     void (async () => {
       try {
-        db ??= new PGlite();
+        ready ??= open(port);
+        const db = await ready;
         if (msg.kind === "close") {
           await db.close();
           port.postMessage({ id: msg.id, ok: true });

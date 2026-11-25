@@ -16,6 +16,7 @@ export function toJson(r: ScanResult): string {
   return JSON.stringify(
     {
       summaryLine: r.summaryLine,
+      promiseChanges: r.promiseChanges,
       himaya: { format: 1 },
       stack: r.stack,
       packs: r.packs,
@@ -28,6 +29,7 @@ export function toJson(r: ScanResult): string {
         finding: x.finding,
         reason: { untrusted: true, text: x.reason },
       })),
+      promises: r.promises,
       checksRun: r.checksRun,
       checksFine: r.checksFine,
       profileErrors: r.profileErrors.map((e) => untrusted(e)),

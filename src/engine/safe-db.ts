@@ -9,7 +9,16 @@ import { fileURLToPath } from "node:url";
 
 export class StatementTimeout extends Error {}
 
-type Reply = { id: number; ok: boolean; rows?: unknown[]; error?: string };
+type Reply = {
+  id: number;
+  ok: boolean;
+  rows?: unknown[];
+  error?: string;
+  snapshot?: ArrayBuffer;
+};
+
+/** A copy of a fresh, empty database made by this process; see pg-worker.ts. */
+let emptySnapshot: ArrayBuffer | null = null;
 
 function workerUrl(): URL {
   const js = new URL("./pg-worker.js", import.meta.url);
@@ -26,8 +35,15 @@ export class SafeDb {
   private journal: string[] = [];
 
   private start(): Worker {
-    const w = new Worker(workerUrl());
+    const w = new Worker(
+      workerUrl(),
+      emptySnapshot ? { workerData: { snapshot: emptySnapshot } } : {},
+    );
     w.on("message", (r: Reply) => {
+      if (r.id === 0) {
+        if (r.snapshot instanceof ArrayBuffer) emptySnapshot ??= r.snapshot;
+        return;
+      }
       const p = this.pending.get(r.id);
       if (p) {
         this.pending.delete(r.id);

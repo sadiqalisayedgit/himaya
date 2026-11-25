@@ -11,6 +11,8 @@ import type { Finding } from "./finding.js";
 import type { PackRun } from "./packs.js";
 import { rank, type Ranked } from "./rank.js";
 import { PACKS } from "../packs/index.js";
+import { checkPromises, promiseSummary, type PromiseResult } from "../promises/check.js";
+import { promiseChanges } from "../promises/changes.js";
 import { oneLine } from "./text.js";
 
 export const SCAN_TIME_LIMIT_MS = 60_000;
@@ -28,6 +30,10 @@ export type ScanResult = {
   ranked: Ranked;
   notes: { kind: string; message: string; file?: string }[];
   profileErrors: string[];
+  /** The owner's promises and what happened to each (empty when there are none). */
+  promises: PromiseResult[];
+  /** Promises added, changed or removed on this branch: reported first, in every format. */
+  promiseChanges: string[];
   online: boolean;
   /** Checks that actually used the network (only with --online). */
   onlineChecksRun: string[];
@@ -37,7 +43,9 @@ export type ScanResult = {
 
 export class ScanError extends Error {}
 
-export function summaryLine(r: Pick<ScanResult, "ranked" | "checksFine">): string {
+export function summaryLine(
+  r: Pick<ScanResult, "ranked" | "checksFine"> & { promises?: readonly PromiseResult[] },
+): string {
   const parts = [
     `${r.ranked.fixNow.length} fix now`,
     `${r.ranked.nextUp.length} next up`,
@@ -45,6 +53,8 @@ export function summaryLine(r: Pick<ScanResult, "ranked" | "checksFine">): strin
     `${r.ranked.ignored.length} ignored`,
     `${r.checksFine.length} checks fine`,
   ];
+  const promises = promiseSummary(r.promises ?? []);
+  if (promises) parts.push(promises);
   return `Himaya engine: ${parts.join(" · ")}`;
 }
 
@@ -179,8 +189,12 @@ export async function scan(
 
     // A full scan reports the table count; a scan limited to some checks only builds the
     // database if one of those checks needed it.
+    // Promises are part of every full scan (a scan limited to some checks skips them).
+    const promised = options.checks
+      ? { results: [], items: [], errors: [] }
+      : await checkPromises(ctx, findings);
     const schema = options.checks && !schemaStarted() ? null : await ctx.schema();
-    const ranked = rank(findings, ctx.profile);
+    const ranked = rank([...findings, ...promised.items], ctx.profile);
     const partial = { ranked, checksFine };
     return {
       root: ctx.root,
@@ -197,10 +211,12 @@ export async function scan(
       findings,
       ranked,
       notes: ctx.notes,
-      profileErrors: ctx.profile.errors,
+      profileErrors: [...ctx.profile.errors, ...promised.errors],
+      promises: promised.results,
+      promiseChanges: options.checks ? [] : promiseChanges(ctx.root, ctx.profile.promises),
       online: options.online,
       onlineChecksRun: [],
-      summaryLine: summaryLine(partial),
+      summaryLine: summaryLine({ ...partial, promises: promised.results }),
       durationMs: Date.now() - started,
     };
   } finally {
