@@ -6,6 +6,8 @@ export default defineConfig({
     exclude: ["node_modules/**", "dist/**", "fixtures/**"],
     testTimeout: 30_000,
     hookTimeout: 30_000,
+    // Starts the database engine once per process outside any test's time limit.
+    setupFiles: ["tests/helpers/warm-db.ts"],
     pool: "forks",
     // Test files share worker processes, so each process starts its in-memory database engine
     // once (about 2.5 s) instead of once per file. Tests restore anything global they change.

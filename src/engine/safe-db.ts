@@ -86,8 +86,10 @@ export class SafeDb {
   /**
    * Starts this database from `setupSql` already applied: from a copy made earlier in this
    * process when there is one, otherwise by running it once and keeping a copy. Call it first.
+   * The first run also starts the database engine, which takes a while on a slow or hot laptop,
+   * so it gets a generous limit; it runs once per process.
    */
-  async useBase(setupSql: string, timeoutMs = 30_000): Promise<void> {
+  async useBase(setupSql: string, timeoutMs = 120_000): Promise<void> {
     const saved = baseSnapshots.get(setupSql);
     if (saved && !this.worker) {
       this.base = saved;

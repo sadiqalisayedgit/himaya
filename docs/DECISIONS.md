@@ -469,6 +469,24 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | `admin-only-action` promises are checked now: each listed route must exist, and each page and handler serving it must check the admin role on the server. Routes in `server-price` promises must exist too (their checking comes with M6) | The kinds M5 feeds; unknown names are errors. |
 | `himaya surfaces` now lists routes and server actions after tables (admin and writing ones first) | ROADMAP M4f: routes and server actions from M5. |
 
+## Added (26 Nov 2026): after the M5 independent review
+
+| Decision | Why |
+|---|---|
+| A login or admin check counts only when it **refuses**: an `if` on the result that throws, returns, redirects or calls `notFound()`. A helper that refuses by itself (throw, redirect, `notFound`, a 401/403 response) protects every caller; one that returns the user or a flag protects a caller only when the caller refuses on what it returned | A layout that reads the role to hide a link, or a helper that returns null, guarded nothing. |
+| Helpers are found by resolving each call through the caller's own imports to `file#name`, never by bare name | Two `requireUser` functions in different files made the loose one look safe. |
+| `@/x` imports resolve to the project root or `src/` when no tsconfig alias covers `@/` | Next.js's default mapping; no npm package name starts with `@/`. |
+| `middleware.ts` protection counts only for the paths its `config.matcher` covers; middleware that refuses non-admins also guards admin pages | Middleware limited to `/dashboard` doesn't protect `/api`. |
+| ACCESS-01 skips a webhook only when it proves its sender (provider SDK, HMAC with a constant-time compare) or is a Stripe/Razorpay webhook (PAY-02's job), not any path named "webhook". Server actions written inline in a page (`"use server"` in the function body) are entry points | Review: a path name proves nothing. |
+| ACCESS-02 also covers `(admin)` route groups | Route groups are a common way to build admin areas. |
+| ACCESS-03 seeds taint from a handler's request parameter and every server-action argument; an owner filter counts only when its value isn't from the request; the admin client is recognised by following it to a service-role key, not by its variable name. When migrations exist but can't be read, a note says ACCESS-03 used only the profile | Review: `.eq("user_id", body.userId)` is the attacker's choice. |
+| ACCESS-04's same-site check must reject both `//` and `/\` (or compare the parsed origin, or use a regex that excludes both) | Browsers treat `/\evil.example` like `//evil.example`. |
+| INJ-01: fetches count only when the user picks the scheme or host (a fixed-host template ending in `/`, `?` or `#`, or `new URL("/x", req.url)`, is fine); `.filter`/`.not` only for the raw `in`/`or` operators or an operator from the request; `textSearch` only when built with interpolation; `*Unsafe` calls, shell and `spawn` with a request value in any argument; `rpc` given SQL text built in code. The strict-schema exemption applies only to a value parsed directly by `Number`/`parseInt`/`z.enum`/`z.number`/`.uuid()` (never `z.object`). It follows values one call deep into the project's own functions, resolved through imports | Review: too broad on fixed-host fetches and `.filter("status","eq",x)`, too narrow on spawn arguments and helpers. |
+| `admin-only-action` also checks server actions the route's pages import; route matching prefers a static route over a dynamic one, supports catch-all segments and Pages Router pages | Review: an unchecked action on an admin page breaks the promise. |
+| The database's one-time setup (engine start plus the Supabase shim) may take up to 120 s instead of 30 s | On a hot 2020 MacBook Air throttled to 22% CPU speed, the first start took 33 s and every database check was skipped. |
+| Tests start the database engine once per test process in a setup step (`tests/helpers/warm-db.ts`) with its own 180 s limit | On the throttled laptop the first start took over 30 s and failed whichever test needed the database first; tests should measure their logic, not engine start-up. |
+| Not covered in v0.1: stored XSS (HTML saved earlier and shown later), `util.promisify(exec)` and other wrapped sinks. The per-check "fixed" fixture case arrives with the fixes in M9; secure-store stands in until then | Recorded so nobody reads silence as coverage. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

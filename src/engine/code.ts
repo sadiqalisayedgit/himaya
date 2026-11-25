@@ -246,6 +246,9 @@ export function isRequestSource(node: Node): boolean {
     if (/^(req|request)\.(json|text|formData|arrayBuffer)$/.test(t)) return true;
     if (/\b(searchParams|headers|cookies\(\)|formData|fd|form)\.(get|getAll)$/.test(t)) return true;
     if (/^cookies\(\)\.get$/.test(t)) return true;
+    if (/^(req|request)\.cookies\.(get|getAll)$/.test(t)) return true;
+    // Next.js request helpers: const h = await headers(); const c = await cookies();
+    if (/^(headers|cookies|draftMode)$/.test(t)) return true;
   }
   if (Node.isPropertyAccessExpression(node)) {
     const t = node.getExpression().getText();
@@ -267,8 +270,10 @@ export function isRequestSource(node: Node): boolean {
 export function taintIn(
   fn: Node,
   isSource: (n: Node) => boolean = isRequestSource,
+  /** Parameter names that hold request data (a server action's arguments, a handler's request). */
+  seed: readonly string[] = [],
 ): (expr: Node | undefined) => boolean {
-  const tainted = new Set<string>();
+  const tainted = new Set<string>(seed);
   const contains = (expr: Node): boolean => {
     if (isSource(expr)) return true;
     if (Node.isIdentifier(expr) && tainted.has(expr.getText())) return true;
@@ -310,4 +315,29 @@ export function enclosingFunction(node: Node): Node | undefined {
       Node.isFunctionExpression(a) ||
       Node.isMethodDeclaration(a),
   );
+}
+
+/**
+ * Request taint for a server entry point: a route handler's request parameter (whatever it is
+ * called) and every argument of a server action are the caller's data, on top of the usual sources.
+ */
+export function requestTaint(h: RouteHandler): (expr: Node | undefined) => boolean {
+  const params =
+    Node.isFunctionDeclaration(h.fn) ||
+    Node.isArrowFunction(h.fn) ||
+    Node.isFunctionExpression(h.fn)
+      ? h.fn.getParameters()
+      : [];
+  const names = (p: (typeof params)[number]) => {
+    const n = p.getNameNode();
+    return Node.isIdentifier(n)
+      ? [n.getText()]
+      : n.getDescendantsOfKind(SyntaxKind.BindingElement).map((b) => b.getName());
+  };
+  const seed = h.method.startsWith("action:")
+    ? params.flatMap(names)
+    : h.method === "PAGE"
+      ? []
+      : params.slice(0, 1).flatMap(names);
+  return taintIn(h.fn, isRequestSource, seed);
 }

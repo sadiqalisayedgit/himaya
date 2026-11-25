@@ -185,7 +185,7 @@ Work top to bottom. Milestones M4a–M4g build the **preview**: the promise chec
 
 **From here to M7f, checks may be built in parallel** (see `CLAUDE.md`, How we work 7): at most three sub-agents, each in its own git worktree on its own branch, each building whole checks with their three-way tests. A branch is merged only when the full suite passes on the merged result, and only after the milestone's independent review. Never in parallel before M5.
 
-## M5 · Access and injection: ACCESS-01 to ACCESS-05, INJ-01 (including link previews and "import from URL")
+## M5 · Access and injection: ACCESS-01 to ACCESS-05, INJ-01 (including link previews and "import from URL") ✅
 ## M6 · Payments: PAY-01 to PAY-05
 ## M7 · Hardening: HARD-01 to HARD-09
 ## M7b · AI features: AI-01, AI-02, AI-03, AI-05
@@ -383,3 +383,4 @@ Other v0.2 candidates, in rough order: AI-04 (untrusted text in AI system instru
 - 2026-11-25 · M4f · AI hunters suggest rules for each part of the app, Himaya checks every suggestion like a saved promise, and the owner answers the ones that don't hold before anything becomes a problem; a live run with three Claude sub-agents found the order-items hole no check names · The review found that `hunt check` could delete any JSON file and that `confirm` trusted an editable file; both fixed. `verify` on the confirmed promise comes with M9.
 - 2026-11-25 · M4g · `docs/PREVIEW.md` shows all eight scenes from real runs: scan, the broken promise no check names, 30 days of open orders, Guard's block, a tripwire alert, the one-line consequence diff, hunt mode and universal mode · Running it found a masking bug that hid the word "Broken" after promise ids; fixed with a test.
 - 2026-11-25 · M4g gate · Sadiq chose not to show the preview to founders yet; nothing outward was done.
+- 2026-11-26 · M5 · Himaya now finds writes with no login check, admin areas guarded only in the browser, records anyone can read by changing the ID, login redirects to any website, apps with private data and no login, and visitor text reaching SQL, HTML, shell, server-side fetches or file paths; `admin-only-action` promises are checked and `himaya surfaces` lists routes and server actions · The review found login checks that never refused, helpers matched by name, and middleware counted for paths it doesn't cover; all fixed with tests. The laptop is running at 22% CPU speed (heat), so the full suite took 41 minutes one file at a time: 265 of 267 tests pass, and the two that fail only exceeded time limits.

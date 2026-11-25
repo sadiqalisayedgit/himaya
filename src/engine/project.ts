@@ -138,6 +138,12 @@ export function buildCodeModel(
         }
       }
     }
+    // "@/x" with no alias for it: Next.js's default mapping (project root, or src/). No npm
+    // package name can start with "@/", so this never shadows a dependency.
+    if (specifier.startsWith("@/") && !byLength.some((a) => specifier.startsWith(a.prefix))) {
+      const rest = specifier.slice(2);
+      return tryFile(rest) ?? tryFile(`src/${rest}`);
+    }
     // Imports relative to an explicit baseUrl ("lib/db" with baseUrl ".").
     return hasBaseUrl ? tryFile(posix.join(baseUrl, specifier)) : null;
   };

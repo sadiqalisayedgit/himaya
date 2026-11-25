@@ -162,9 +162,9 @@ describe("guard rules (Not a finding when)", () => {
 
   it("ACCESS-04: a helper or inline check that allows only same-site paths is fine", async () => {
     const r = await project({
-      "lib/safe.ts": `export function safe(v: string | null) {\n  if (!v || !v.startsWith("/") || v.startsWith("//")) return "/";\n  return v;\n}\n`,
+      "lib/safe.ts": `export function safe(v: string | null) {\n  if (!v || !v.startsWith("/") || v.startsWith("//") || v.startsWith("/\\\\")) return "/";\n  return v;\n}\n`,
       "app/a/route.ts": `import { NextResponse } from "next/server";\nimport { safe } from "@/lib/safe";\nexport async function GET(req: Request) {\n  const { searchParams, origin } = new URL(req.url);\n  return NextResponse.redirect(new URL(safe(searchParams.get("next")), origin));\n}\n`,
-      "app/b/route.ts": `import { NextResponse } from "next/server";\nexport async function GET(req: Request) {\n  const next = new URL(req.url).searchParams.get("returnTo") ?? "/";\n  if (!next.startsWith("/") || next.startsWith("//")) return NextResponse.redirect("/");\n  return NextResponse.redirect(next);\n}\n`,
+      "app/b/route.ts": `import { NextResponse } from "next/server";\nexport async function GET(req: Request) {\n  const next = new URL(req.url).searchParams.get("returnTo") ?? "/";\n  if (!/^\\/(?![\\/\\\\])/.test(next)) return NextResponse.redirect("/");\n  return NextResponse.redirect(next);\n}\n`,
     });
     expect(ids(r.findings)).toEqual([]);
   }, 120_000);
@@ -250,4 +250,175 @@ describe("admin-only-action promises (fed by ACCESS-02)", () => {
       ["invalid", `there's no route "/api/admin/nope" in this app`],
     ]);
   }, 60_000);
+});
+
+describe("cases from the M5 independent review", () => {
+  const GET_USER = `import { createClient } from "@/lib/server";\nexport async function getUser() {\n  const { data } = await createClient().auth.getUser();\n  return data.user;\n}\n`;
+  const insert = (pre: string, imports = "") =>
+    `${imports}import { createClient } from "@/lib/server";\nexport async function POST(req: Request) {\n  const body = await req.json();\n${pre}  await createClient().from("notes").insert({ text: body.text });\n  return Response.json({});\n}\n`;
+
+  it("ACCESS-01: a helper must refuse, names resolve through imports, the matcher limits middleware, webhooks must prove the sender", async () => {
+    const r = await project({
+      "lib/server.ts": SERVER,
+      "lib/user.ts": GET_USER,
+      // Refuses itself under the same name, but the route imports the other one.
+      "lib/strict.ts": `import { createClient } from "@/lib/server";\nexport async function requireUser() {\n  const { data } = await createClient().auth.getUser();\n  if (!data.user) throw new Error("login");\n  return data.user;\n}\n`,
+      "lib/loose.ts": `export async function requireUser() {\n  return null;\n}\n`,
+      // Reads the user but carries on whatever the answer.
+      "app/api/a/route.ts": insert(
+        `  const user = await getUser();\n  console.log(user);\n`,
+        `import { getUser } from "@/lib/user";\n`,
+      ),
+      // Refuses on what the helper returned: fine.
+      "app/api/b/route.ts": insert(
+        `  const user = await getUser();\n  if (!user) return new Response(null, { status: 401 });\n`,
+        `import { getUser } from "@/lib/user";\n`,
+      ),
+      "app/api/c/route.ts": insert(
+        `  await requireUser();\n`,
+        `import { requireUser } from "@/lib/loose";\n`,
+      ),
+      "app/api/d/route.ts": insert(
+        `  await requireUser();\n`,
+        `import { requireUser } from "@/lib/strict";\n`,
+      ),
+      // Middleware checks the login, but only for /dashboard.
+      "middleware.ts": `import { createClient } from "@/lib/server";\nexport async function middleware() {\n  const { data } = await createClient().auth.getUser();\n  if (!data.user) return Response.redirect("/login");\n}\nexport const config = { matcher: ["/dashboard/:path*"] };\n`,
+      "app/dashboard/notes/route.ts": insert(""),
+      // Called "webhook" but nothing proves who sent it.
+      "app/api/webhook/route.ts": insert(""),
+      // A server action written inside a page.
+      "app/notes/page.tsx": `import { createClient } from "@/lib/server";\nexport default function P() {\n  async function add(fd: FormData) {\n    "use server";\n    await createClient().from("notes").insert({ text: String(fd.get("t")) });\n  }\n  return <form action={add} />;\n}\n`,
+    });
+    expect(
+      r.findings
+        .filter((f) => f.checkId === "ACCESS-01")
+        .map((f) => [f.location.file, f.severity === "low"])
+        .sort(),
+    ).toEqual([
+      ["app/api/a/route.ts", false],
+      ["app/api/c/route.ts", false],
+      ["app/api/webhook/route.ts", false],
+      ["app/dashboard/notes/route.ts", true],
+      ["app/notes/page.tsx", false],
+    ]);
+  }, 180_000);
+
+  it("ACCESS-02: route groups, a layout that only hides the link, user_metadata in a helper, and middleware that refuses non-admins", async () => {
+    const r = await project({
+      "lib/server.ts": SERVER,
+      "lib/admin.ts": `import { createClient } from "@/lib/server";\nexport async function requireAdmin() {\n  const { data } = await createClient().auth.getUser();\n  if (data.user?.user_metadata.role !== "admin") redirect("/");\n}\nfunction redirect(_: string): never { throw new Error("r"); }\n`,
+      "app/(admin)/users/page.tsx": `export default function P() { return <p>users</p>; }\n`,
+      "app/admin/layout.tsx": `import { createClient } from "@/lib/server";\nexport default async function L({ children }: { children: React.ReactNode }) {\n  const { data } = await createClient().auth.getUser();\n  const isAdmin = data.user?.app_metadata.role === "admin";\n  return <div>{isAdmin ? <a href="/admin">Admin</a> : null}{children}</div>;\n}\n`,
+      "app/admin/page.tsx": `export default function P() { return <p>admin</p>; }\n`,
+      "app/admin/meta/page.tsx": `import { requireAdmin } from "@/lib/admin";\nexport default async function P() {\n  await requireAdmin();\n  return <p>meta</p>;\n}\n`,
+    });
+    expect(
+      r.findings
+        .filter((f) => f.checkId === "ACCESS-02")
+        .map((f) => f.location.file)
+        .sort(),
+    ).toEqual(["app/(admin)/users/page.tsx", "app/admin/meta/page.tsx", "app/admin/page.tsx"]);
+    const guarded = await project({
+      "lib/server.ts": SERVER,
+      "middleware.ts": `import { createClient } from "@/lib/server";\nexport async function middleware() {\n  const { data } = await createClient().auth.getUser();\n  if (data.user?.app_metadata.role !== "admin") return Response.redirect("/");\n}\nexport const config = { matcher: ["/admin/:path*"] };\n`,
+      "app/admin/page.tsx": `export default function P() { return <p>admin</p>; }\n`,
+    });
+    expect(ids(guarded.findings)).toEqual([]);
+  }, 180_000);
+
+  it("ACCESS-03: server actions count, an owner filter from the request doesn't, and the admin client is found by what it is", async () => {
+    const mig = `create table public.orders (id uuid primary key, user_id uuid not null references auth.users(id), total int);\nalter table public.orders enable row level security;\ncreate policy "own" on public.orders for select to authenticated using (user_id = (select auth.uid()));\n`;
+    const r = await project({
+      "lib/server.ts": SERVER,
+      "lib/db.ts": `import { createClient } from "@supabase/supabase-js";\nexport const db = createClient("u", process.env.SUPABASE_SERVICE_ROLE_KEY ?? "");\n`,
+      "supabase/migrations/1_init.sql": mig,
+      "app/orders/actions.ts": `"use server";\nimport { createClient } from "@/lib/server";\nexport async function getOrder(id: string) {\n  const { data } = await createClient().from("orders").select("*").eq("id", id).single();\n  return data;\n}\n`,
+      "app/api/o/[id]/route.ts": `import { createClient } from "@/lib/server";\nexport async function GET(req: Request, { params }: { params: { id: string } }) {\n  const uid = new URL(req.url).searchParams.get("user") ?? "";\n  const { data } = await createClient().from("orders").select("*").eq("id", params.id).eq("user_id", uid).single();\n  return Response.json(data);\n}\n`,
+      "app/api/p/[id]/route.ts": `import { db } from "@/lib/db";\nexport async function GET(_r: Request, { params }: { params: { id: string } }) {\n  const { data } = await db.from("orders").select("*").eq("id", params.id).single();\n  return Response.json(data);\n}\n`,
+    });
+    expect(
+      r.findings
+        .filter((f) => f.checkId === "ACCESS-03")
+        .map((f) => [f.location.file, f.severity === "low"])
+        .sort(),
+    ).toEqual([
+      ["app/api/o/[id]/route.ts", true],
+      ["app/api/p/[id]/route.ts", false],
+      ["app/orders/actions.ts", true],
+    ]);
+  }, 180_000);
+
+  it("ACCESS-04: a check that rejects // but not /\\ is still a finding", async () => {
+    const r = await project({
+      "app/a/route.ts": `import { NextResponse } from "next/server";\nexport async function GET(req: Request) {\n  const next = new URL(req.url).searchParams.get("next") ?? "/";\n  if (!next.startsWith("/") || next.startsWith("//")) return NextResponse.redirect("/");\n  return NextResponse.redirect(next);\n}\n`,
+    });
+    expect(ids(r.findings)).toEqual(["ACCESS-04"]);
+  }, 120_000);
+
+  it("INJ-01: fixed hosts, plain filters and enums are fine; raw filters, server-action args, headers, HTML, files and one call deep are found", async () => {
+    const ok = await project({
+      "lib/server.ts": SERVER,
+      "app/api/a/route.ts": `export async function GET(req: Request) {\n  const q = new URL(req.url).searchParams.get("q") ?? "";\n  const r1 = await fetch(\`https://api.example.invalid/search?q=\${encodeURIComponent(q)}\`);\n  const r2 = await fetch(new URL("/api/x", req.url));\n  return Response.json([r1.status, r2.status]);\n}\n`,
+      "app/api/b/route.ts": `import { createClient } from "@/lib/server";\nimport { z } from "zod";\nexport async function GET(req: Request) {\n  const s = new URL(req.url).searchParams.get("s") ?? "";\n  const status = z.enum(["open", "done"]).parse(s);\n  const { data } = await createClient().from("t").select("*").filter("status", "eq", s).textSearch("body", s).or(\`status.eq.\${status}\`);\n  return Response.json(data);\n}\n`,
+    });
+    expect(ids(ok.findings)).toEqual([]);
+    const bad = await project({
+      "lib/server.ts": SERVER,
+      "lib/search.ts": `import { createClient } from "@/lib/server";\nexport async function search(term: string) {\n  return createClient().from("t").select("*").or(\`name.ilike.\${term}\`);\n}\n`,
+      "app/api/a/route.ts": `import { createClient } from "@/lib/server";\nexport async function GET(req: Request) {\n  const ids = new URL(req.url).searchParams.get("ids") ?? "";\n  const { data } = await createClient().from("t").select("*").filter("id", "in", ids);\n  return Response.json(data);\n}\n`,
+      "app/api/b/route.ts": `import { search } from "@/lib/search";\nexport async function GET(req: Request) {\n  return Response.json(await search(new URL(req.url).searchParams.get("q") ?? ""));\n}\n`,
+      "app/api/c/route.ts": `export async function POST(request: Request) {\n  const { url } = await request.json();\n  return fetch(url);\n}\n`,
+      "app/actions.ts": `"use server";\nimport postgres from "postgres";\nconst sql = postgres("");\nexport async function find(name: string) {\n  return sql.unsafe(\`select * from t where name = '\${name}'\`);\n}\n`,
+      "app/api/d/route.ts": `import { headers } from "next/headers";\nimport { readFile } from "node:fs/promises";\nexport async function GET() {\n  const h = await headers();\n  return new Response(await readFile(\`/srv/\${h.get("x-file")}\`));\n}\n`,
+      "app/p/page.tsx": `export default async function P({ searchParams }: { searchParams: { m?: string } }) {\n  return <div dangerouslySetInnerHTML={{ __html: searchParams.m ?? "" }} />;\n}\n`,
+    });
+    expect(
+      bad.findings
+        .filter((f) => f.checkId === "INJ-01")
+        .map((f) => f.location.file)
+        .sort(),
+    ).toEqual([
+      "app/actions.ts",
+      "app/api/a/route.ts",
+      "app/api/c/route.ts",
+      "app/api/d/route.ts",
+      "app/p/page.tsx",
+      "lib/search.ts",
+    ]);
+  }, 180_000);
+});
+
+describe("admin-only-action promises: actions, static routes and the Pages Router", () => {
+  const promise = (routes: string) =>
+    profile(
+      `promises:\n  - id: admin-only\n    says: "Only admins can do this."\n    kind: admin-only-action\n    routes: [${routes}]`,
+    );
+  const helper = `import { createClient } from "@/lib/server";\nexport async function requireAdmin() {\n  const { data } = await createClient().auth.getUser();\n  if (data.user?.app_metadata.role !== "admin") throw new Error("no");\n}\n`;
+
+  it("a server action the page imports must check too; a static route wins over a dynamic one; Pages Router pages count", async () => {
+    const files = {
+      "lib/server.ts": SERVER,
+      "lib/admin.ts": helper,
+      "app/refunds/actions.ts": `"use server";\nexport async function refund(id: string) {\n  return id;\n}\n`,
+      "app/refunds/page.tsx": `import { requireAdmin } from "@/lib/admin";\nimport { refund } from "./actions";\nexport default async function P() {\n  await requireAdmin();\n  return <form action={refund.bind(null, "x")} />;\n}\n`,
+      "app/api/orders/new/route.ts": `import { requireAdmin } from "@/lib/admin";\nexport async function POST() {\n  await requireAdmin();\n  return Response.json({});\n}\n`,
+      "app/api/orders/[id]/route.ts": `export async function POST() {\n  return Response.json({});\n}\n`,
+      "pages/staff.tsx": `export default function Staff() { return <p>staff</p>; }\n`,
+    };
+    const status = async (routes: string) =>
+      (await project({ ...files, "himaya.md": promise(routes) }, ["SEC-01"], true)).promises.map(
+        (p) => [p.status, p.firstFailure],
+      );
+    expect(await status("/refunds")).toEqual([
+      [
+        "broken",
+        "a signed-in user who isn't an admin could call the server action refund on /refunds",
+      ],
+    ]);
+    expect(await status("/api/orders/new")).toEqual([["kept", undefined]]);
+    expect(await status("/staff")).toEqual([
+      ["broken", "a signed-in user who isn't an admin could open /staff"],
+    ]);
+  }, 240_000);
 });

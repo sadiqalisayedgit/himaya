@@ -10,6 +10,8 @@ import type { Finding } from "../../../engine/finding.js";
 import type { CodeModel } from "../../../engine/project.js";
 import { makeFinding } from "../../../engine/make-finding.js";
 import {
+  isRequestSource,
+  requestTaint,
   routeHandlers,
   serverActions,
   supabaseChains,
@@ -26,18 +28,54 @@ import {
   checksAdmin,
   checksLogin,
   fileChecksAdmin,
-  middlewareChecksLogin,
+  fileOf,
+  middlewareGuard,
+  resolveCall,
 } from "../auth.js";
 
 const words = (s: string) => s.replace(/_/g, " ");
 const singular = (s: string) => words(s).replace(/ies$/, "y").replace(/s$/, "");
 
-/** Server entry points: route handlers, server actions, and server-component pages and layouts. */
+/** The URL path a page, layout or route file serves ("/admin", "/api/orders/[id]"). */
+export function routeUrl(path: string): string | null {
+  const m =
+    /^(?:src\/)?app\/(.*?)\/?(?:page|layout|route)\.(?:tsx|jsx|ts|js|mjs)$/.exec(path) ??
+    /^(?:src\/)?pages\/(.*?)(?:\/index)?\.(?:tsx|jsx|ts|js)$/.exec(path);
+  if (!m) return null;
+  const segs = (m[1] ?? "")
+    .split("/")
+    .filter((x) => x && !/^\(.*\)$/.test(x) && !x.startsWith("@"));
+  return "/" + segs.join("/");
+}
+
+/** Functions whose body starts with "use server": server actions written inline in a page or component. */
+function inlineActions(path: string, sf: SourceFile): RouteHandler[] {
+  const out: RouteHandler[] = [];
+  for (const fn of [
+    ...sf.getDescendantsOfKind(SyntaxKind.ArrowFunction),
+    ...sf.getDescendantsOfKind(SyntaxKind.FunctionExpression),
+    ...sf.getDescendantsOfKind(SyntaxKind.FunctionDeclaration),
+  ]) {
+    const body = fn.getBody();
+    const first = body && Node.isBlock(body) ? body.getStatements()[0] : undefined;
+    if (first && /^["']use server["'];?$/.test(first.getText().trim()))
+      out.push({
+        file: path,
+        method: `action:inline@${fn.getStartLineNumber()}`,
+        fn,
+        line: fn.getStartLineNumber(),
+      });
+  }
+  return out;
+}
+
+/** Server entry points: route handlers, server actions (files and inline), server pages and layouts. */
 export function serverFunctions(code: CodeModel): RouteHandler[] {
   const out: RouteHandler[] = [];
   for (const [path, sf] of code.files) {
     out.push(...routeHandlers(path, sf));
     if (code.directives.get(path)?.has("use server")) out.push(...serverActions(path, sf));
+    else out.push(...inlineActions(path, sf));
     if (
       /^(src\/)?app\/(.*\/)?(page|layout)\.(tsx|jsx|ts|js)$/.test(path) &&
       !code.directives.get(path)?.has("use client")
@@ -59,7 +97,9 @@ export function serverFunctions(code: CodeModel): RouteHandler[] {
 const within = (outer: Node, inner: Node) =>
   inner.getPos() >= outer.getPos() && inner.getEnd() <= outer.getEnd();
 
-const WEBHOOK = /constructEvent|validateWebhookSignature|createHmac|timingSafeEqual/;
+/** A webhook that proves who sent it: the provider SDK, or an HMAC of the request compared in constant time. */
+const VERIFIES_SENDER =
+  /constructEvent(Async)?\s*\(|validateWebhookSignature\s*\(|\bwebhook\.verify\s*\(|\bWebhook\([^)]*\)\.verify\s*\(|verifySignature|timingSafeEqual/;
 
 // ---------- ACCESS-01 ----------
 
@@ -75,13 +115,21 @@ export const access01: Check = {
   run(ctx) {
     const code = ctx.code();
     const helpers = authHelpers(code);
-    const middleware = middlewareChecksLogin(code, helpers);
+    const middleware = middlewareGuard(code, helpers);
     const c = copyFor("ACCESS-01");
     const out: Finding[] = [];
     for (const h of serverFunctions(code)) {
       const isWrite =
         WRITE_METHODS.has(h.method) || h.method === "ANY" || h.method.startsWith("action:");
-      if (!isWrite || /webhook/i.test(h.file) || WEBHOOK.test(h.fn.getText())) continue;
+      if (!isWrite) continue;
+      const text = h.fn.getText();
+      // Payment webhooks are PAY-02's; any webhook that proves its sender isn't a login problem.
+      if (VERIFIES_SENDER.test(text)) continue;
+      if (
+        /webhook/i.test(h.file) &&
+        /stripe|razorpay/i.test(text + (code.files.get(h.file)?.getFullText() ?? ""))
+      )
+        continue;
       const sf = code.files.get(h.file);
       if (!sf) continue;
       const writes = supabaseChains(h.file, sf).filter(
@@ -91,7 +139,7 @@ export const access01: Check = {
             ch.kind === "rpc") &&
           !(ch.target && ctx.profile.publicWriteTables.includes(ch.target)),
       );
-      const first = writes.find((w) => !checksLogin(h.fn, helpers, w.line));
+      const first = writes.find((w) => !checksLogin(code, helpers, h.fn, w.line));
       if (!first) continue;
       const op =
         first.kind === "rpc"
@@ -101,6 +149,8 @@ export const access01: Check = {
         first.kind === "rpc"
           ? `run ${first.target ?? "a database function"}`
           : `${VERB[op] ?? "change"} ${words(first.target ?? "your data")}`;
+      const url = routeUrl(h.file);
+      const covered = middleware.login && url !== null && middleware.covers(url);
       out.push(
         makeFinding(ctx, {
           checkId: "ACCESS-01",
@@ -117,10 +167,11 @@ export const access01: Check = {
             first.target && ctx.profile.sensitiveTables.includes(first.target)
               ? ["personal-data"]
               : [],
-          ...(middleware
+          ...(covered
             ? {
                 severity: "low" as const,
-                severityReason: "middleware.ts checks the login, so this is defence in depth",
+                severityReason:
+                  "middleware.ts checks the login for this path, so this is defence in depth",
               }
             : {}),
           ...(first.target ? { subject: first.target } : {}),
@@ -133,11 +184,12 @@ export const access01: Check = {
 
 // ---------- ACCESS-02 ----------
 
-const ADMIN_PATH = /^(src\/)?(app|pages)\/(.*\/)?admin(\/|\.|$)/;
+const ADMIN_PATH = /^(src\/)?(app|pages)\/(.*\/)?\(?admin\)?(\/|\.|$)/;
 
-/** Files under an admin folder, and the server-action files admin pages import. */
-function adminFiles(code: CodeModel): Set<string> {
+/** Files under an admin folder (route groups included), and the server-action files admin pages import. */
+export function adminFiles(code: CodeModel, extra: Iterable<string> = []): Set<string> {
   const out = new Set([...code.files.keys()].filter((p) => ADMIN_PATH.test(p)));
+  for (const p of extra) out.add(p);
   for (const e of code.imports)
     if (out.has(e.from) && code.directives.get(e.to)?.has("use server")) out.add(e.to);
   return out;
@@ -157,34 +209,42 @@ export function layoutsAbove(code: CodeModel, path: string): SourceFile[] {
   return out;
 }
 
-export function adminGaps(
-  code: CodeModel,
-): { file: string; line: number; name: string; loggedIn: boolean }[] {
+export type AdminGap = { file: string; line: number; name: string; loggedIn: boolean };
+
+/** Admin pages, handlers and actions with no server-side admin check that refuses. */
+export function adminGaps(code: CodeModel, files: Set<string> = adminFiles(code)): AdminGap[] {
   const helpers = authHelpers(code);
-  const admin = adminFiles(code);
-  const gaps: { file: string; line: number; name: string; loggedIn: boolean }[] = [];
-  for (const path of admin) {
+  const middleware = middlewareGuard(code, helpers);
+  const gaps: AdminGap[] = [];
+  for (const path of files) {
     const sf = code.files.get(path);
     if (!sf) continue;
-    const isPage = /\/page\.(tsx|jsx|ts|js)$/.test(path) || /^(src\/)?pages\//.test(path);
-    if (isPage && !/^(src\/)?pages\/api\//.test(path)) {
+    const url = routeUrl(path);
+    const middlewareAdmin = middleware.admin && url !== null && middleware.covers(url);
+    const isPage =
+      /\/page\.(tsx|jsx|ts|js)$/.test(path) ||
+      (/^(src\/)?pages\//.test(path) && !/^(src\/)?pages\/api\//.test(path));
+    if (isPage) {
       const guarded =
-        fileChecksAdmin(sf, helpers) ||
-        layoutsAbove(code, path).some((l) => fileChecksAdmin(l, helpers));
+        middlewareAdmin ||
+        fileChecksAdmin(code, helpers, sf) ||
+        layoutsAbove(code, path).some((l) => fileChecksAdmin(code, helpers, l));
       if (!guarded)
-        gaps.push({ file: path, line: 1, name: "page", loggedIn: checksLogin(sf, helpers) });
+        gaps.push({ file: path, line: 1, name: "page", loggedIn: checksLogin(code, helpers, sf) });
     }
     const fns: RouteHandler[] = [
       ...routeHandlers(path, sf),
-      ...(code.directives.get(path)?.has("use server") ? serverActions(path, sf) : []),
+      ...(code.directives.get(path)?.has("use server")
+        ? serverActions(path, sf)
+        : inlineActions(path, sf)),
     ];
     for (const h of fns)
-      if (!checksAdmin(h.fn, helpers))
+      if (!middlewareAdmin && !checksAdmin(code, helpers, h.fn))
         gaps.push({
           file: path,
           line: h.line,
           name: h.method,
-          loggedIn: checksLogin(h.fn, helpers),
+          loggedIn: checksLogin(code, helpers, h.fn),
         });
   }
   return gaps;
@@ -219,17 +279,58 @@ export const access02: Check = {
 
 // ---------- ACCESS-03 ----------
 
+const SERVICE_ROLE = /SERVICE_ROLE|sb_secret_|SUPABASE_SECRET/i;
+
+/** Whether a chain's client is the admin (service-role) client, which row security doesn't limit. */
+function adminClient(code: CodeModel, client: Node | undefined, clientText: string): boolean {
+  if (/admin|service/i.test(clientText)) return true;
+  if (!client) return false;
+  // Follow the client to where it comes from: a local variable, a call, or an import.
+  const root = client.getFirstDescendantByKind(SyntaxKind.Identifier) ?? client;
+  const name = root.getText();
+  const fn = client.getFirstAncestor(
+    (a) => Node.isFunctionDeclaration(a) || Node.isArrowFunction(a) || Node.isFunctionExpression(a),
+  );
+  const decl = fn
+    ?.getDescendantsOfKind(SyntaxKind.VariableDeclaration)
+    .find((d) => d.getName() === name);
+  const init = decl?.getInitializer();
+  const sources: string[] = [];
+  if (init) {
+    sources.push(init.getText());
+    for (const call of [init, ...init.getDescendants()].filter(Node.isCallExpression)) {
+      const key = resolveCall(code, call);
+      const file = key?.split("#")[0];
+      if (file) sources.push(code.files.get(file)?.getFullText() ?? "");
+    }
+  }
+  const sf = client.getSourceFile();
+  for (const imp of sf.getImportDeclarations())
+    if (imp.getNamedImports().some((n) => (n.getAliasNode()?.getText() ?? n.getName()) === name)) {
+      const target = code.resolve(fileOf(client), imp.getModuleSpecifierValue());
+      if (target) sources.push(code.files.get(target)?.getFullText() ?? "");
+    }
+  return sources.some((t) => SERVICE_ROLE.test(t));
+}
+
 export const access03: Check = {
   id: "ACCESS-03",
   async run(ctx) {
     const code = ctx.code();
     const schema = await ctx.schema();
+    if (!schema && ctx.discovered.supabase.migrations.length > 0)
+      ctx.notes.push({
+        kind: "access-03-profile-only",
+        message:
+          "ACCESS-03 used only the profile's sensitive_tables: the database couldn't be read.",
+      });
+    const helpers = authHelpers(code);
     const c = copyFor("ACCESS-03");
     const out: Finding[] = [];
     for (const h of serverFunctions(code)) {
       const sf = code.files.get(h.file);
       if (!sf) continue;
-      const tainted = taintIn(h.fn);
+      const tainted = requestTaint(h);
       for (const ch of supabaseChains(h.file, sf)) {
         if (ch.kind !== "table" || !ch.target || !within(h.fn, ch.node)) continue;
         if (!ch.ops.some((o) => o.name === "select")) continue;
@@ -240,32 +341,35 @@ export const access03: Check = {
         if (!sensitive || ctx.profile.publicTables.includes(ch.target)) continue;
         const owners = table ? ownerColumns(table) : ["user_id", "owner_id"];
         const filters = ch.ops.filter((o) => o.name === "eq" || o.name === "match");
-        const byId = filters.find((o) => {
+        const column = (o: (typeof filters)[number]) => {
           const col = o.args[0];
-          const name =
-            col && (Node.isStringLiteral(col) || Node.isNoSubstitutionTemplateLiteral(col))
-              ? col.getLiteralValue()
-              : "";
-          return (
-            (name === "id" || (table?.primaryKey.includes(name) ?? false)) && tainted(o.args[1])
-          );
-        });
+          return col && (Node.isStringLiteral(col) || Node.isNoSubstitutionTemplateLiteral(col))
+            ? col.getLiteralValue()
+            : "";
+        };
+        const byId = filters.find(
+          (o) =>
+            (column(o) === "id" || (table?.primaryKey.includes(column(o)) ?? false)) &&
+            tainted(o.args[1]),
+        );
         if (!byId) continue;
-        const ownerFiltered = filters.some((o) => {
-          const col = o.args[0];
-          const name =
-            col && (Node.isStringLiteral(col) || Node.isNoSubstitutionTemplateLiteral(col))
-              ? col.getLiteralValue()
-              : "";
-          return owners.includes(name);
-        });
-        if (ownerFiltered) continue;
-        // Row security that limits reads to the owner already stops this (unless the client skips it).
-        const adminClient = /admin|service/i.test(ch.client);
+        // An owner filter counts only when its value isn't the requester's own choice.
+        if (filters.some((o) => owners.includes(column(o)) && !tainted(o.args[1]))) continue;
+        const skipsRls = adminClient(
+          code,
+          ch.node.getFirstDescendantByKind(SyntaxKind.Identifier),
+          ch.client,
+        );
         const rlsHolds =
-          !adminClient &&
+          !skipsRls &&
           !!table?.rls &&
           !!schema &&
+          schema.policies.some(
+            (p) =>
+              p.schema === "public" &&
+              p.table === table.name &&
+              (p.cmd === "SELECT" || p.cmd === "ALL"),
+          ) &&
           schema.policies
             .filter(
               (p) =>
@@ -274,13 +378,7 @@ export const access03: Check = {
                 p.permissive &&
                 (p.cmd === "SELECT" || p.cmd === "ALL"),
             )
-            .every((p) => pinsOwner(p.qual, owners)) &&
-          schema.policies.some(
-            (p) =>
-              p.schema === "public" &&
-              p.table === table.name &&
-              (p.cmd === "SELECT" || p.cmd === "ALL"),
-          );
+            .every((p) => pinsOwner(p.qual, owners));
         out.push(
           makeFinding(ctx, {
             checkId: "ACCESS-03",
@@ -294,7 +392,7 @@ export const access03: Check = {
               `${h.file} loads a row of ${ch.target} by the ID in the request`,
             ),
             evidence: ch.node.getText().split("\n").join(" ").slice(0, 160),
-            exposure: checksLogin(h.fn, authHelpers(code)) ? "authenticated" : "public",
+            exposure: checksLogin(code, helpers, h.fn) ? "authenticated" : "public",
             touches: ["personal-data"],
             subject: ch.target,
             ...(rlsHolds
@@ -316,20 +414,37 @@ export const access03: Check = {
 const REDIRECT =
   /^(redirect|permanentRedirect|NextResponse\.redirect|Response\.redirect|res\.redirect)$/;
 
-/** Whether the redirect target passes through a same-site check (in the handler or a helper). */
+/** A same-site check: allows a leading "/" and rejects both "//" and "/\". */
+function sameSiteCheck(text: string): boolean {
+  // Parsing against the app's own origin and comparing origins settles it outright.
+  if (/\.origin\s*[!=]==?\s*[\w.]*origin\b/i.test(text)) return true;
+  // A regex like /^\/(?![\/\\])/ or /^\/[^/\\]/ that excludes both after the leading slash.
+  if (
+    /\^\\\/(?:\(\?!|\[\^)[^)\]]*\/[^)\]]*\\\\|\^\\\/(?:\(\?!|\[\^)[^)\]]*\\\\[^)\]]*\//.test(text)
+  )
+    return true;
+  const leading = /startsWith\(\s*["'`]\/["'`]\s*\)|\^\\\//.test(text);
+  const slashSlash = /["'`]\/\/["'`]|\\\/\\\//.test(text);
+  const slashBack = /["'`]\/\\\\["'`]|\[\\\/\\\\\]|\[\/\\\\\]/.test(text);
+  return leading && slashSlash && slashBack;
+}
+
 function sameSiteChecked(code: CodeModel, fn: Node, arg: Node): boolean {
-  const checks = (text: string) =>
-    /startsWith\(\s*["'`]\/["'`]\s*\)/.test(text) && /["'`]\/\/["'`]|\\\/\\\//.test(text);
-  if (checks(fn.getText())) return true;
+  if (sameSiteCheck(fn.getText())) return true;
   for (const call of [arg, ...arg.getDescendants()].filter(Node.isCallExpression)) {
-    const name = call.getExpression().getText().split(".").pop() ?? "";
-    for (const sf of code.files.values()) {
-      const decl = sf.getFunction(name) ?? sf.getVariableDeclaration(name);
-      if (decl && checks(decl.getText())) return true;
-    }
+    const key = resolveCall(code, call);
+    if (!key) continue;
+    const [file, name] = key.split("#");
+    const sf = code.files.get(file ?? "");
+    const decl = sf?.getFunction(name ?? "") ?? sf?.getVariableDeclaration(name ?? "");
+    if (decl && sameSiteCheck(decl.getText())) return true;
   }
   return false;
 }
+
+/** Values the visitor puts in the link: search params, route params, the body, form data. */
+const linkValue = (n: Node) =>
+  isRequestSource(n) && !/^(headers|cookies|draftMode)$/.test(n.getText());
 
 export const access04: Check = {
   id: "ACCESS-04",
@@ -338,7 +453,7 @@ export const access04: Check = {
     const c = copyFor("ACCESS-04");
     const out: Finding[] = [];
     for (const h of serverFunctions(code)) {
-      const tainted = taintIn(h.fn);
+      const tainted = taintIn(h.fn, linkValue);
       for (const call of h.fn.getDescendantsOfKind(SyntaxKind.CallExpression)) {
         if (!REDIRECT.test(call.getExpression().getText())) continue;
         const arg = call.getArguments()[0];
@@ -383,7 +498,6 @@ export const access05: Check = {
       return [];
     const code = ctx.code();
     if (anyLogin(code)) return [];
-    // Pages that read a sensitive table, reachable by anyone.
     const reads: { file: string; line: number; table: string }[] = [];
     for (const h of serverFunctions(code)) {
       const sf = code.files.get(h.file);

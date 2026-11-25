@@ -2,15 +2,7 @@
  * M4b: Himaya Guard replays recorded PreToolUse inputs against a temp copy of secure-store.
  * Nothing in these inputs is ever run: Guard only reads them (CLAUDE.md product rule 9).
  */
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { guardCheck, guardMain } from "../../src/guard/index.js";
