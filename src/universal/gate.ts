@@ -12,6 +12,7 @@ import { clearRepro, createWorkspace, overlay, placeTest, type Workspace } from 
 import { baseEnv, run, testArgv, type RunEnv, type RunResult } from "./runner.js";
 import { fixScopeProblems, roleProblems, shadowProblems } from "./roles.js";
 import { BudgetTracker } from "./budget.js";
+import { pooled } from "../engine/pool.js";
 import { sha256 } from "../engine/hash.js";
 import { newHostsInFix } from "./egress.js";
 import { startApp } from "./serve.js";
@@ -150,7 +151,6 @@ export async function gateLeads(
   variants: readonly Variant[],
   opts: GateOptions,
 ): Promise<{ results: LeadResult[]; baseSuite: RunResult | null }> {
-  const results: LeadResult[] = [];
   const suiteWs = createWorkspace(projectRoot, "suite");
   let baseSuite: RunResult | null;
   try {
@@ -160,26 +160,39 @@ export async function gateLeads(
   }
   const suiteWasPassing = baseSuite === null ? null : passed(baseSuite);
 
-  for (const lead of leads) {
-    const result: LeadResult = {
-      lead,
-      label: "Unconfirmed lead",
-      reason: "",
-      fixed: false,
-      resultLine: null,
-      confirmRuns: [],
-      attempts: [],
-      hashes: {},
-      refusedVariants: [],
-    };
-    results.push(result);
-    try {
-      await gateOne(projectRoot, lead, repros, fixes, variants, opts, result, suiteWasPassing);
-    } catch (e) {
-      if (!(e instanceof BudgetExceeded)) throw e;
-      result.reason = `Stopped: ${e.message}.`;
-    }
-  }
+  // Leads are checked up to three at a time: each has its own fresh copies of the project, and
+  // the budget is taken in lead order because every check starts in that order.
+  const results: LeadResult[] = leads.map((lead) => ({
+    lead,
+    label: "Unconfirmed lead",
+    reason: "",
+    fixed: false,
+    resultLine: null,
+    confirmRuns: [],
+    attempts: [],
+    hashes: {},
+    refusedVariants: [],
+  }));
+  await pooled(
+    results.map((result) => async () => {
+      try {
+        await gateOne(
+          projectRoot,
+          result.lead,
+          repros,
+          fixes,
+          variants,
+          opts,
+          result,
+          suiteWasPassing,
+        );
+      } catch (e) {
+        if (!(e instanceof BudgetExceeded)) throw e;
+        result.reason = `Stopped: ${e.message}.`;
+      }
+    }),
+    3,
+  );
   return { results, baseSuite };
 }
 

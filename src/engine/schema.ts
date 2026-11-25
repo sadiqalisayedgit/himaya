@@ -178,7 +178,7 @@ export async function loadSchema(
   const timeLimitMs = opts.timeLimitMs ?? 25_000;
   const statementMs = opts.statementMs ?? 10_000;
   const db = new SafeDb();
-  await db.exec(SUPABASE_SHIM_SQL, { remember: true, timeoutMs: 30_000 });
+  await db.useBase(SUPABASE_SHIM_SQL);
   const deadline = Date.now() + timeLimitMs;
   const skipped: SkippedStatement[] = [];
   const statements: LocatedStatement[] = [];

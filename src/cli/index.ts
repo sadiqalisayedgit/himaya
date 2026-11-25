@@ -8,6 +8,10 @@ const argv = process.argv.slice(2);
 async function run(): Promise<number> {
   if (argv[0] === "guard") {
     try {
+      if (argv[1] === "--stop") {
+        const { stopMain } = await import("../guard/stop.js");
+        process.exit(await stopMain());
+      }
       const { guardMain } = await import("../guard/index.js");
       // Exit at once: a stdin that never closes must not keep the hook waiting.
       process.exit(await guardMain());

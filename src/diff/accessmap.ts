@@ -26,6 +26,8 @@ export type AccessMap = {
   promises: Record<string, PromiseStatus>;
   /** Promise ids → the engine's own reading, for the broken-promise lines. */
   readBacks: Record<string, string>;
+  /** Broken promise ids → the first failing case, in plain words. */
+  failures: Record<string, string>;
 };
 
 /** Which column says who owns a row: the own-rows promise's, else one referencing auth.users. */
@@ -163,11 +165,20 @@ export async function accessMap(
       // A detector that can't run on this side adds nothing.
     }
   }
-  const { results } = await checkPromises(ctx, findings);
+  // Database promise grids only for tables that changed; the rest can't differ between sides.
+  const { results } = await checkPromises(ctx, findings, (p) => {
+    if (!only) return true;
+    if (p.kind === "hidden-columns") return p.columns.some((c) => only.has(c.table));
+    if ("table" in p) return only.has(p.table);
+    return true;
+  });
   return {
     ...db,
     code,
     promises: Object.fromEntries(results.map((r) => [r.id, r.status])),
     readBacks: Object.fromEntries(results.map((r) => [r.id, r.readBack])),
+    failures: Object.fromEntries(
+      results.flatMap((r) => (r.firstFailure ? [[r.id, r.firstFailure] as const] : [])),
+    ),
   };
 }

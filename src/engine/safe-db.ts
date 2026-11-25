@@ -31,6 +31,9 @@ type Reply = {
 /** A copy of a fresh, empty database made by this process; see pg-worker.ts. */
 let emptySnapshot: ArrayBuffer | null = null;
 
+/** Copies of databases with a setup script already applied, by the script's text. */
+const baseSnapshots = new Map<string, ArrayBuffer>();
+
 /**
  * One idle worker kept after a database is closed. Its database was closed; the next user gets a
  * brand-new database restored from the empty copy, so nothing carries over, but the worker's
@@ -51,6 +54,8 @@ export class SafeDb {
   private pending = new Map<number, { resolve: (r: Reply) => void; reject: (e: Error) => void }>();
   /** Statements to replay after a restart, in order. */
   private journal: string[] = [];
+  /** The copy this database starts from (and restarts from), when set up with `useBase`. */
+  private base: ArrayBuffer | null = null;
 
   private start(): Worker {
     const w =
@@ -73,11 +78,29 @@ export class SafeDb {
     });
     w.unref();
     this.worker = w;
+    // Messages are handled in order, so the base is chosen before the database opens.
+    if (this.base) w.postMessage({ id: -1, kind: "base", sql: "", snapshot: this.base });
     return w;
   }
 
+  /**
+   * Starts this database from `setupSql` already applied: from a copy made earlier in this
+   * process when there is one, otherwise by running it once and keeping a copy. Call it first.
+   */
+  async useBase(setupSql: string, timeoutMs = 30_000): Promise<void> {
+    const saved = baseSnapshots.get(setupSql);
+    if (saved && !this.worker) {
+      this.base = saved;
+      return;
+    }
+    await this.exec(setupSql, { remember: true, timeoutMs });
+    const r = await this.send("dump", "", undefined, timeoutMs);
+    if (r.ok && r.snapshot instanceof ArrayBuffer && !baseSnapshots.has(setupSql))
+      baseSnapshots.set(setupSql, r.snapshot);
+  }
+
   private send(
-    kind: "exec" | "query" | "close",
+    kind: "exec" | "query" | "close" | "dump",
     sql: string,
     params: unknown[] | undefined,
     timeoutMs: number,

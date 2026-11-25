@@ -3,7 +3,7 @@
  * runner (fixed argument arrays, no shell, no hooks, no text converters). Nothing here checks out,
  * stashes or changes the working tree (docs/ARCHITECTURE.md: Exposure time machine).
  */
-import { git } from "../engine/git.js";
+import { git, gitAsync } from "../engine/git.js";
 
 export type HistoryCommand = "rev-list" | "log" | "show";
 const ALLOWED: ReadonlySet<string> = new Set<HistoryCommand>(["rev-list", "log", "show"]);
@@ -16,6 +16,15 @@ export function historyGit(
 ): string | null {
   if (!ALLOWED.has(command)) throw new Error(`git ${String(command)} is not allowed in history`);
   return git(root, command, args, maxBuffer);
+}
+
+/** `show` without blocking, for reading many files at once. */
+export function historyShowAsync(
+  root: string,
+  spec: string,
+  maxBuffer = 5_000_000,
+): Promise<string | null> {
+  return gitAsync(root, "show", [spec], maxBuffer);
 }
 
 /** Whether this folder has git history at all. */

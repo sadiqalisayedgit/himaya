@@ -11,31 +11,47 @@ import { ensureReportsIgnored } from "../history/report.js";
 
 export const GUARD_MATCHER = "Edit|Write|MultiEdit|Bash";
 export const GUARD_COMMAND = "npx --no-install himaya guard";
+export const STOP_COMMAND = "npx --no-install himaya guard --stop";
 
 const ASK =
   "Himaya Guard checks each edit your coding agent makes and blocks a few dangerous ones (switching off row security, putting secret keys in the browser, changing Himaya's own tests, installing known-bad packages). It's a seatbelt, not a guarantee: scan and verify are still the real checks.\nAdd it to .claude/settings.json? (y/N) ";
 
 type HookEntry = { matcher?: unknown; hooks?: unknown };
 
-function hasGuard(entries: unknown): boolean {
+function hasCommand(entries: unknown, command: string): boolean {
   return (
     Array.isArray(entries) &&
     entries.some(
       (e: HookEntry) =>
         isRecord(e) &&
         Array.isArray(e.hooks) &&
-        e.hooks.some((h: unknown) => isRecord(h) && h.command === GUARD_COMMAND),
+        e.hooks.some((h: unknown) => isRecord(h) && h.command === command),
     )
   );
 }
 
-/** Adds the Guard entry to a settings object; returns false when it was already there. */
+function hasGuard(hooks: unknown): boolean {
+  return (
+    isRecord(hooks) &&
+    hasCommand(hooks.PreToolUse, GUARD_COMMAND) &&
+    hasCommand(hooks.Stop, STOP_COMMAND)
+  );
+}
+
+/**
+ * Adds Guard's two entries (the edit gate on PreToolUse, the done gate on Stop) to a settings
+ * object; returns false when both were already there.
+ */
 export function addGuardEntry(settings: Record<string, unknown>): boolean {
   const hooks = isRecord(settings.hooks) ? settings.hooks : {};
+  if (hasGuard(hooks)) return false;
   const pre: unknown[] = Array.isArray(hooks.PreToolUse) ? hooks.PreToolUse : [];
-  if (hasGuard(pre)) return false;
-  pre.push({ matcher: GUARD_MATCHER, hooks: [{ type: "command", command: GUARD_COMMAND }] });
-  settings.hooks = { ...hooks, PreToolUse: pre };
+  const stop: unknown[] = Array.isArray(hooks.Stop) ? hooks.Stop : [];
+  if (!hasCommand(pre, GUARD_COMMAND))
+    pre.push({ matcher: GUARD_MATCHER, hooks: [{ type: "command", command: GUARD_COMMAND }] });
+  if (!hasCommand(stop, STOP_COMMAND))
+    stop.push({ hooks: [{ type: "command", command: STOP_COMMAND }] });
+  settings.hooks = { ...hooks, PreToolUse: pre, Stop: stop };
   return true;
 }
 
@@ -77,7 +93,7 @@ export async function initGuard(args: Args): Promise<number> {
     }
     settings = parsed.value;
   }
-  if (hasGuard(isRecord(settings.hooks) ? settings.hooks.PreToolUse : undefined)) {
+  if (hasGuard(settings.hooks)) {
     process.stdout.write("Himaya Guard is already on.\n");
     return 0;
   }
@@ -103,7 +119,7 @@ export async function initGuard(args: Args): Promise<number> {
   // Exposure reports describe weaknesses: init keeps them out of git (ARCHITECTURE).
   if (ensureReportsIgnored(folder)) process.stdout.write("Added .himaya/reports/ to .gitignore.\n");
   process.stdout.write(
-    `Added Himaya Guard to .claude/settings.json (PreToolUse, ${GUARD_MATCHER}: ${GUARD_COMMAND}).\n`,
+    `Added Himaya Guard to .claude/settings.json (PreToolUse, ${GUARD_MATCHER}: ${GUARD_COMMAND}; Stop: ${STOP_COMMAND}).\n`,
   );
   if (!pinned(folder))
     process.stdout.write(

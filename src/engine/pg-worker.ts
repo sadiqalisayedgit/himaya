@@ -6,7 +6,13 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { PGlite } from "@electric-sql/pglite";
 
-type Request = { id: number; kind: "exec" | "query" | "close"; sql: string; params?: unknown[] };
+type Request = {
+  id: number;
+  kind: "exec" | "query" | "close" | "base" | "dump";
+  sql: string;
+  params?: unknown[];
+  snapshot?: ArrayBuffer;
+};
 
 /**
  * Starting an empty PGlite takes about two seconds; restoring a copy of one made earlier in the
@@ -15,6 +21,8 @@ type Request = { id: number; kind: "exec" | "query" | "close"; sql: string; para
  */
 /** This worker's own copy, for the next database it opens after a close. */
 let localSnapshot: ArrayBuffer | null = null;
+/** A copy to start the next database from (the Supabase setup already applied), if asked. */
+let nextBase: ArrayBuffer | null = null;
 
 async function open(port: NonNullable<typeof parentPort>): Promise<PGlite> {
   const data: unknown = workerData;
@@ -22,7 +30,7 @@ async function open(port: NonNullable<typeof parentPort>): Promise<PGlite> {
     data && typeof data === "object" && "snapshot" in data && data.snapshot instanceof ArrayBuffer
       ? data.snapshot
       : null;
-  const copy = snapshot ?? localSnapshot;
+  const copy = nextBase ?? snapshot ?? localSnapshot;
   if (copy) return PGlite.create({ loadDataDir: new Blob([copy]) });
   const db = await PGlite.create();
   try {
@@ -40,6 +48,11 @@ const port = parentPort;
 if (port) {
   let ready: Promise<PGlite> | null = null;
   port.on("message", (msg: Request) => {
+    // Chosen before anything opens the database, so it applies to the next one.
+    if (msg.kind === "base") {
+      nextBase = ready === null && msg.snapshot instanceof ArrayBuffer ? msg.snapshot : nextBase;
+      return;
+    }
     void (async () => {
       try {
         ready ??= open(port);
@@ -48,7 +61,13 @@ if (port) {
           await db.close();
           // The next database this worker serves starts fresh from the empty copy.
           ready = null;
+          nextBase = null;
           port.postMessage({ id: msg.id, ok: true });
+          return;
+        }
+        if (msg.kind === "dump") {
+          const bytes = await (await db.dumpDataDir("none")).arrayBuffer();
+          port.postMessage({ id: msg.id, ok: true, snapshot: bytes }, [bytes]);
           return;
         }
         if (msg.kind === "exec") {

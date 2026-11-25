@@ -12,20 +12,37 @@ export type Change = {
 
 const WHO: Record<Who, string> = {
   visitor: "Visitors who aren't logged in",
-  own: "Signed-in users, on their own rows,",
+  own: "Signed-in users",
   other: "Signed-in users",
   "signed-in": "Signed-in users",
   admin: "Admins",
 };
 
 const ACTION: Record<Action, (t: string, who: Who) => string> = {
-  read: (t, who) => (who === "other" ? `read other users' rows in \`${t}\`` : `read \`${t}\``),
+  read: (t, who) =>
+    who === "own"
+      ? `read their own rows in \`${t}\``
+      : who === "other"
+        ? `read other users' rows in \`${t}\``
+        : `read \`${t}\``,
   add: (t, who) =>
-    who === "other" ? `add rows to \`${t}\` in other users' names` : `add rows to \`${t}\``,
+    who === "own"
+      ? `add rows to \`${t}\` for themselves`
+      : who === "other"
+        ? `add rows to \`${t}\` in other users' names`
+        : `add rows to \`${t}\``,
   change: (t, who) =>
-    who === "other" ? `change other users' rows in \`${t}\`` : `change rows in \`${t}\``,
+    who === "own"
+      ? `change their own rows in \`${t}\``
+      : who === "other"
+        ? `change other users' rows in \`${t}\``
+        : `change rows in \`${t}\``,
   delete: (t, who) =>
-    who === "other" ? `delete other users' rows in \`${t}\`` : `delete rows in \`${t}\``,
+    who === "own"
+      ? `delete their own rows in \`${t}\``
+      : who === "other"
+        ? `delete other users' rows in \`${t}\``
+        : `delete rows in \`${t}\``,
   "give-away": (t) => `hand their rows in \`${t}\` to someone else`,
 };
 
@@ -78,8 +95,7 @@ export function compareMaps(base: AccessMap, head: AccessMap): Change[] {
       out.push({
         kind: "broken-promise",
         key: `promise|${id}`,
-        sentence:
-          `This breaks your promise ${id}. Himaya checks it as: ${head.readBacks[id] ?? ""}`.trim(),
+        sentence: `This breaks your promise ${id}: ${head.failures[id] ?? "a case failed"}.`,
       });
     if (status === "kept" && was === "broken")
       out.push({

@@ -405,6 +405,19 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | Limits say when only part of the history was read (range or `--since`) or the clone is shallow; `--since` after the newest commit reads nothing | Older secrets and problems would otherwise be silently missing. |
 | Not changed: secrets are still read one `git show` per changed text blob (fine for the typical app the 2-minute budget is for; a faster batch reader needs `cat-file`, which the time machine doesn't allow) | Recorded so it isn't mistaken for an oversight. |
 
+## Added (25 Nov 2026): consequence diff and the done gate (M4e)
+
+| Decision | Why |
+|---|---|
+| The access map tries, for every table, visitor / the row's owner / another signed-in user / an admin (when the profile defines one) × read, add, change, delete, and the owner handing a row away; ownership comes from an `own-rows` promise or a column referencing `auth.users`, otherwise "signed-in users" on any row | ARCHITECTURE's roles × actions, in words a non-coder can approve. |
+| Only tables whose inputs changed are tried on either side: a table's fingerprint is its catalog entry, every migration statement naming it, every function body and himaya.md; database promise grids run only for those tables | Unchanged inputs give unchanged access; this keeps both sides inside the 30-second budget and the done gate fast. |
+| A broken promise line names the promise id and the engine's own first failing case, never the owner's `says` sentence | The engine never reads `says`; the agent still gets one plain sentence. |
+| The scripted M4e repository starts with reviews readable by signed-in users only | In `secure-store` reviews are already public, so the done-when's "public reviews" commit would change nothing. |
+| `guard --stop` remembers its last result for an unchanged working tree in `.himaya/guard-state.json` (gitignored), counts blocks per distinct change, and after three blocks lets the agent stop with a `systemMessage` warning the owner sees | The agent retries stopping; repeating a 10-second diff each time would stall it, and the gate must never trap. |
+| Snapshots of a commit read files by blob id from one `git log --raw` pass, several `git show` processes at a time (same read-only, safe settings) | Listing folders and reading files one by one took 2.5 s per side. |
+| The universal gate checks up to three leads at once (each already has its own fresh copies); the budget is still taken in lead order | Same results, less waiting on test runs. |
+| Test speed: a copy of the database with the Supabase setup applied is kept per process (as with the empty copy, made in-process, never from disk), and test files share worker processes (`isolate: false`) | The suite had grown past two minutes; it now takes about 100 s. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

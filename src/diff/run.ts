@@ -43,8 +43,8 @@ export async function consequenceDiff(
   if (headRef && !head) throw new DiffRefused(`Himaya couldn't find ${headRef}.`);
   const sides: Snapshot[] = [];
   try {
-    sides.push(snapshotAt(root, base));
-    sides.push(head ? snapshotAt(root, head) : snapshotWorkingTree(root));
+    sides.push(await snapshotAt(root, base));
+    sides.push(head ? await snapshotAt(root, head) : snapshotWorkingTree(root));
     const [b, h] = sides;
     if (!b || !h) throw new DiffRefused("Himaya couldn't read both sides.");
     const left = await openSide(b.dir);

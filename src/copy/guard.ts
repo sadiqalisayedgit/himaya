@@ -18,6 +18,12 @@ export const GUARD_COPY = {
     `Himaya Guard blocked this: \`${name}\` looks like a fake copy of \`${real}\`. Use \`${real}\` if that's what you meant.`,
   guardIgnoreAdded: (rule: string) =>
     `Himaya Guard blocked this: it would switch off the Guard red line ${rule}, which only the app's owner may do. Ask the owner to edit himaya.md themselves if they want that.`,
+  stopBroken: (line: string) =>
+    `You can't finish yet: ${line.replace(/^This breaks/, "this change breaks").replace(/\.$/, "")}. Change the code so the promise holds again, then finish.`,
+  stopWider: (lines: readonly string[]) =>
+    `Before you finish, show the owner what this change opens up and ask them to approve it:\n${lines.map((l) => `🔓 ${l}`).join("\n")}`,
+  stopGaveUp: (lines: readonly string[]) =>
+    `⚠️ Himaya Guard let the agent stop after three tries, but this change still breaks a promise: ${lines.join(" ")} Review it before merging.`,
   failedOpen: (why: string) =>
     `Himaya Guard had a problem and let this through without checking it (${why}). Run "npx himaya scan" to check the project.`,
 } as const;

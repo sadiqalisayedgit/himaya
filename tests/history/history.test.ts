@@ -169,9 +169,13 @@ const RLS_ON = "alter table public.orders enable row level security;\n";
 const code = (n: number) => ({ [`lib/note-${n}.ts`]: `export const n${n} = ${n};\n` });
 
 describe("windows that closed, and reopened (M4d review)", () => {
-  async function run(steps: Step[], opts: { maxEvaluations?: number; now: number }) {
+  async function run(
+    steps: Step[],
+    opts: { maxEvaluations?: number; now: number },
+    base = "promise-store",
+  ) {
     const t = buildTimeline({
-      base: "secure-store",
+      base,
       start: "2026-01-01T10:00:00Z",
       commits: steps,
     });
@@ -208,8 +212,6 @@ describe("windows that closed, and reopened (M4d review)", () => {
       message: "Reopen orders",
       write: { "supabase/migrations/20261201000000_c.sql": RLS_OFF },
     },
-    { day: 70, message: "Notes 3", write: code(3) },
-    { day: 80, message: "Notes 4", write: code(4) },
   ];
 
   it("reports a hole that was fixed, and the reopening as a separate window", async () => {
@@ -221,12 +223,15 @@ describe("windows that closed, and reopened (M4d review)", () => {
     expect(orders(h.open).map((w) => [w.start?.subject, w.days])).toEqual([["Reopen orders", 30]]);
   }, 120_000);
 
-  it("with fewer replays allowed, samples and bisects to the same windows", async () => {
+  it("with fewer replays allowed, samples and bisects, and says what it can miss", async () => {
     const h = await run(steps, { now: 90, maxEvaluations: 4 });
     expect(h.evaluated).toBeLessThan(h.relevantCommits);
-    expect(h.limits.join(" ")).toMatch(/bisected the rest/);
-    const orders = (ws: Window[]) => ws.filter((w) => w.problem.checkId === "DATA-01");
-    expect(orders(h.open)[0]?.start?.subject).toBe("Reopen orders");
+    // Bisection finds the first opening exactly; the close and reopen fall between two samples.
+    const open = h.open.filter((w) => w.problem.checkId === "DATA-01");
+    expect(open.map((w) => w.start?.subject)).toEqual(["Open orders"]);
+    expect(h.limits.join(" ")).toMatch(
+      /replayed \d+ of them and bisected the rest, so a problem that opened and closed between two of those commits can be missed/,
+    );
   }, 120_000);
 
   it("a secret moved to another file counts as removed only when it leaves the last one", async () => {
@@ -239,6 +244,7 @@ describe("windows that closed, and reopened (M4d review)", () => {
         { day: 30, message: "Drop key", delete: ["lib/b.ts"] },
       ],
       { now: 40 },
+      "plain-node-api",
     );
     expect(h.secrets.map((x) => [x.committed?.subject, x.removed.subject])).toEqual([
       ["Add key", "Drop key"],
@@ -262,7 +268,7 @@ describe("Open for N days uses the line's latest change", () => {
       },
     ];
     const t = buildTimeline({
-      base: "secure-store",
+      base: "promise-store",
       start: "2026-01-01T10:00:00Z",
       commits: steps,
     });

@@ -6,7 +6,9 @@
 import { cpSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { historyGit } from "../history/git.js";
+import { historyGit, historyShowAsync } from "../history/git.js";
+import { pooled } from "../engine/pool.js";
+import { readLog } from "../history/replay.js";
 import { walkProject } from "../engine/files.js";
 
 export const SNAPSHOT_FILES =
@@ -34,29 +36,55 @@ export function mergeBase(root: string, baseRef: string): string | null {
   return head.find((c) => ancestors.has(c)) ?? null;
 }
 
+/** The files at `commit` (path → blob id) when it is on HEAD's first-parent line, else null. */
+function treeFromLog(root: string, commit: string): Map<string, string> | null {
+  const tree = new Map<string, string>();
+  for (const c of readLog(root)) {
+    for (const ch of c.changes) {
+      if (ch.blob) tree.set(ch.path, ch.blob);
+      else tree.delete(ch.path);
+    }
+    if (c.sha === commit) return tree;
+  }
+  return null;
+}
+
 /** Copies the relevant files of `commit` into a temporary folder. */
-export function snapshotAt(root: string, commit: string): Snapshot {
+export async function snapshotAt(root: string, commit: string): Promise<Snapshot> {
   if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error("A snapshot needs a full commit id.");
   const dir = mkdtempSync(join(tmpdir(), "himaya-snapshot-"));
-  let n = 0;
-  const walk = (prefix: string) => {
-    const listing = historyGit(root, "show", [`${commit}:${prefix}`]);
-    if (listing === null) return;
-    for (const name of listing.split("\n").slice(2)) {
-      if (!name || name.includes("\0") || name === "../" || name === "./") continue;
-      const path = prefix + name;
-      if (SKIP.test(path)) continue;
-      if (name.endsWith("/")) walk(path);
-      else if (SNAPSHOT_FILES.test(path) && n++ < MAX_FILES) {
-        const text = historyGit(root, "show", [`${commit}:${path}`], 5_000_000);
-        const dest = join(dir, path);
-        if (text === null || !dest.startsWith(dir + "/")) continue;
-        mkdirSync(dirname(dest), { recursive: true });
-        writeFileSync(dest, text);
+  // The file list comes from one read of the history (path → blob id along HEAD's first-parent
+  // line); a commit off that line falls back to listing its folders.
+  const files: { path: string; spec: string }[] = [];
+  const tree = treeFromLog(root, commit);
+  if (tree) {
+    for (const [path, blobId] of tree)
+      if (!SKIP.test(path) && SNAPSHOT_FILES.test(path) && files.length < MAX_FILES)
+        files.push({ path, spec: blobId });
+  } else {
+    const walk = (prefix: string) => {
+      const listing = historyGit(root, "show", [`${commit}:${prefix}`]);
+      if (listing === null) return;
+      for (const name of listing.split("\n").slice(2)) {
+        if (!name || name.includes("\0") || name === "../" || name === "./") continue;
+        const path = prefix + name;
+        if (SKIP.test(path)) continue;
+        if (name.endsWith("/")) walk(path);
+        else if (SNAPSHOT_FILES.test(path) && files.length < MAX_FILES)
+          files.push({ path, spec: `${commit}:${path}` });
       }
-    }
-  };
-  walk("");
+    };
+    walk("");
+  }
+  await pooled(
+    files.map(({ path, spec }) => async () => {
+      const text = await historyShowAsync(root, spec);
+      const dest = join(dir, path);
+      if (text === null || !dest.startsWith(dir + "/")) return;
+      mkdirSync(dirname(dest), { recursive: true });
+      writeFileSync(dest, text);
+    }),
+  );
   return { dir, dispose: () => rmSync(dir, { recursive: true, force: true }) };
 }
 

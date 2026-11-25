@@ -3,7 +3,7 @@
  * user text in a command, and repository settings that could start a program switched off.
  * Only these subcommands exist here: ls-files, rev-list, log, show.
  */
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 
 const SAFE_CONFIG = [
   "-c",
@@ -55,6 +55,38 @@ export function git(
   } catch {
     return null;
   }
+}
+
+/** The same safe, read-only git, without blocking: for reading many files at once. */
+export function gitAsync(
+  root: string,
+  command: GitCommand,
+  args: readonly string[],
+  maxBuffer = 50_000_000,
+): Promise<string | null> {
+  if (!ALLOWED.has(command)) return Promise.reject(new Error(`git ${command} is not allowed`));
+  const safety = command === "show" || command === "log" ? ["--no-textconv", "--no-ext-diff"] : [];
+  return new Promise((resolveOut) => {
+    execFile(
+      "git",
+      [...SAFE_CONFIG, "-C", root, command, ...safety, ...args],
+      {
+        encoding: "utf8",
+        maxBuffer,
+        timeout: 30_000,
+        env: {
+          PATH: process.env.PATH ?? "/usr/bin:/bin",
+          HOME: process.env.HOME ?? "/",
+          GIT_CONFIG_NOSYSTEM: "1",
+          GIT_TERMINAL_PROMPT: "0",
+          GIT_OPTIONAL_LOCKS: "0",
+          GIT_NO_REPLACE_OBJECTS: "1",
+          LANG: "C",
+        },
+      },
+      (err, stdout) => resolveOut(err ? null : stdout),
+    ).stdin?.end();
+  });
 }
 
 /** Files git tracks, relative to the root; null when the folder isn't a git repository. */

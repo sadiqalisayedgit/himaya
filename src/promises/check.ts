@@ -109,16 +109,19 @@ function unknownNames(p: PromiseSpec, schema: Schema | null): string[] {
 export async function checkPromises(
   ctx: ScanContext,
   findings: Finding[],
+  include: (p: PromiseSpec) => boolean = () => true,
 ): Promise<{ results: PromiseResult[]; items: Finding[]; errors: string[] }> {
   const parsed = parsePromises(ctx.profile.promises);
   const only = ctx.options.promiseKinds;
-  const promises = parsed.promises.filter((p) =>
-    only === "database"
-      ? DATABASE_KINDS.has(p.kind)
-      : only === "code"
-        ? CODE_KINDS.has(p.kind)
-        : true,
-  );
+  const promises = parsed.promises
+    .filter(include)
+    .filter((p) =>
+      only === "database"
+        ? DATABASE_KINDS.has(p.kind)
+        : only === "code"
+          ? CODE_KINDS.has(p.kind)
+          : true,
+    );
   const errors = only === "code" ? [] : parsed.errors;
   const invalid = only === "code" ? [] : parsed.invalid;
   const results: PromiseResult[] = invalid.map((i) => ({

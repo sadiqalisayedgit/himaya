@@ -1,0 +1,8 @@
+{
+  "note": "A Stop-hook input as Claude Code sends it (hook_event_name Stop). ${ROOT} becomes the temp repository.",
+  "session_id": "himaya-test-session",
+  "transcript_path": "/dev/null",
+  "cwd": "${ROOT}",
+  "hook_event_name": "Stop",
+  "stop_hook_active": false
+}

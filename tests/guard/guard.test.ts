@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { guardCheck, guardMain } from "../../src/guard/index.js";
 import { installedPackages } from "../../src/guard/bash.js";
 import { lookalikeOf } from "../../src/engine/package-names.js";
-import { addGuardEntry, GUARD_COMMAND, GUARD_MATCHER } from "../../src/cli/init.js";
+import { addGuardEntry, GUARD_COMMAND, GUARD_MATCHER, STOP_COMMAND } from "../../src/cli/init.js";
 import { tempFixture, type TempFixture } from "../helpers/fixture.js";
 
 type Recorded = {
@@ -205,7 +205,7 @@ describe("package names", () => {
 });
 
 describe("init --guard", () => {
-  it("adds exactly one PreToolUse entry, once", () => {
+  it("adds exactly one PreToolUse entry and one Stop entry, once", () => {
     const settings: Record<string, unknown> = { permissions: { allow: ["Bash(npm test)"] } };
     expect(addGuardEntry(settings)).toBe(true);
     expect(addGuardEntry(settings)).toBe(false);
@@ -215,10 +215,12 @@ describe("init --guard", () => {
         PreToolUse: [
           { matcher: GUARD_MATCHER, hooks: [{ type: "command", command: GUARD_COMMAND }] },
         ],
+        Stop: [{ hooks: [{ type: "command", command: STOP_COMMAND }] }],
       },
     });
     expect(GUARD_COMMAND).toBe("npx --no-install himaya guard");
     expect(GUARD_MATCHER).toBe("Edit|Write|MultiEdit|Bash");
+    expect(STOP_COMMAND).toBe("npx --no-install himaya guard --stop");
   });
 });
 
