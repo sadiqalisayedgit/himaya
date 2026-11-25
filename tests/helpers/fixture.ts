@@ -69,3 +69,14 @@ export function tempFixture(
   }
   return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
+
+/** Temp folders a test makes for itself; all removed when the test process ends. */
+const scratch = new Set<string>();
+process.once("exit", () => {
+  for (const d of scratch) rmSync(d, { recursive: true, force: true });
+});
+export function scratchDir(prefix: string): string {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  scratch.add(d);
+  return d;
+}

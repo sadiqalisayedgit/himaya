@@ -25,7 +25,7 @@ import { planTripwires, readRecord, testTripwires } from "../../src/tripwires/ma
 import { appRoutes, matchesRoute } from "../../src/tripwires/routes.js";
 import { middlewareSource } from "../../src/tripwires/templates/app.js";
 import { walkProject } from "../../src/engine/files.js";
-import { tempFixture, type TempFixture } from "../helpers/fixture.js";
+import { tempFixture, type TempFixture, scratchDir } from "../helpers/fixture.js";
 
 async function capture(fn: () => Promise<number>): Promise<{ code: number; out: string }> {
   const out: string[] = [];
@@ -224,7 +224,7 @@ describe("tripwire add refuses unsafe projects and leaves them as they were", ()
 
   it("never writes through a link that leaves the project", async () => {
     const other = tempFixture("secure-store");
-    const outside = mkdtempSync(join(tmpdir(), "himaya-outside-"));
+    const outside = scratchDir("himaya-outside-");
     try {
       symlinkSync(outside, join(other.dir, "himaya"));
       git(other.dir, "add", "-A");

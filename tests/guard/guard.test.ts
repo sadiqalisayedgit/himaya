@@ -17,7 +17,7 @@ import { guardCheck, guardMain } from "../../src/guard/index.js";
 import { installedPackages } from "../../src/guard/bash.js";
 import { lookalikeOf } from "../../src/engine/package-names.js";
 import { addGuardEntry, GUARD_COMMAND, GUARD_MATCHER, STOP_COMMAND } from "../../src/cli/init.js";
-import { tempFixture, type TempFixture } from "../helpers/fixture.js";
+import { tempFixture, type TempFixture, scratchDir } from "../helpers/fixture.js";
 
 type Recorded = {
   note: string;
@@ -335,7 +335,7 @@ describe("init --guard on disk", () => {
       process.stderr.write = w2;
     }
   }
-  const dir = () => mkdtempSync(join(tmpdir(), "himaya-init-"));
+  const dir = () => scratchDir("himaya-init-");
 
   it("without a terminal and without --yes, it changes nothing", async () => {
     const d = dir();

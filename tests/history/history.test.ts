@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { scratchDir } from "../helpers/fixture.js";
 import { createContext } from "../../src/engine/scan.js";
 import {
   history,
@@ -138,7 +139,7 @@ describe("read-only git", () => {
   });
 
   it("a folder without git history gets one plain sentence", async () => {
-    const d = mkdtempSync(join(tmpdir(), "himaya-nogit-"));
+    const d = scratchDir("himaya-nogit-");
     const { ctx, dispose } = createContext(d, { online: false });
     try {
       await expect(history(ctx.root, ctx.profile)).rejects.toThrow(NoHistory);
@@ -290,7 +291,7 @@ describe("reports never leave the project or reach git", () => {
   it("init adds .himaya/reports/ to .gitignore", async () => {
     const { initGuard } = await import("../../src/cli/init.js");
     const { parseArgs } = await import("../../src/cli/args.js");
-    const d = mkdtempSync(join(tmpdir(), "himaya-init-"));
+    const d = scratchDir("himaya-init-");
     const write = process.stdout.write.bind(process.stdout);
     process.stdout.write = () => true;
     try {
@@ -302,8 +303,8 @@ describe("reports never leave the project or reach git", () => {
   });
 
   it("refuses to write through a linked .himaya folder", () => {
-    const d = mkdtempSync(join(tmpdir(), "himaya-rep-"));
-    const outside = mkdtempSync(join(tmpdir(), "himaya-outside-"));
+    const d = scratchDir("himaya-rep-");
+    const outside = scratchDir("himaya-outside-");
     symlinkSync(outside, join(d, ".himaya"));
     expect(() => writeExposureReport(d, r, { now: tl.days(50) })).toThrow(/goes through a link/);
     expect(readdirSync(outside)).toEqual([]);
