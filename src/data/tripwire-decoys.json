@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "updated": "2026-11-25",
+  "note": "Paths automated attack tools commonly probe on web apps. Himaya picks two or three that the app doesn't use as tripwire decoys. Paths only: no payloads.",
+  "decoys": [
+    {
+      "path": "/api/admin/export",
+      "source": "Common admin-export probe in automated scanner wordlists",
+      "date": "2026-11-25"
+    },
+    {
+      "path": "/api/debug/config",
+      "source": "Common debug-endpoint probe in automated scanner wordlists",
+      "date": "2026-11-25"
+    },
+    {
+      "path": "/api/admin/users/export",
+      "source": "Common admin-export probe in automated scanner wordlists",
+      "date": "2026-11-25"
+    },
+    {
+      "path": "/api/internal/env",
+      "source": "Common environment-leak probe in automated scanner wordlists",
+      "date": "2026-11-25"
+    },
+    {
+      "path": "/api/v1/admin/keys",
+      "source": "Common key-listing probe in automated scanner wordlists",
+      "date": "2026-11-25"
+    },
+    {
+      "path": "/api/backup/download",
+      "source": "Common backup probe in automated scanner wordlists",
+      "date": "2026-11-25"
+    }
+  ]
+}

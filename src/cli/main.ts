@@ -20,6 +20,8 @@ Usage:
   himaya promise explain <id> [folder]
   himaya promise template
   himaya init --guard [folder] [--yes]
+  himaya tripwire add|list|test [folder] [--yes] [--lure NAME]
+  himaya threats [folder]
   himaya guard                (Claude Code calls this as a hook; not for typing)
   himaya run [folder] --replay <run-folder> [--json] [--accept-detected] [--serve]
   himaya run --brief <hunter|prover|fixer|adversary>
@@ -55,6 +57,10 @@ export async function main(argv: readonly string[]): Promise<number> {
     return 0;
   }
   if (command === "promise") return promiseCommand(args);
+  if (command === "tripwire" || command === "threats") {
+    const { tripwireCommand, threatsCommand } = await import("./tripwire.js");
+    return command === "tripwire" ? tripwireCommand(args) : threatsCommand(args);
+  }
   if (command === "init") {
     const { initGuard } = await import("./init.js");
     return initGuard(args);

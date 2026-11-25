@@ -28,7 +28,10 @@ export function toTerminal(r: ScanResult, opts: { verbose?: boolean } = {}): str
     : r.onlineChecksRun.length
       ? `Online checks ran (${r.onlineChecksRun.join(", ")}): package names and versions were sent to the npm registry.`
       : "Online mode was on, but no online check applied.";
-  out.push(`Checked ${counts.join(", ")}. ${online}`);
+  out.push(
+    `Checked ${counts.join(", ")}. ${online}${r.tripwires.set ? ` ${plural(r.tripwires.set, "tripwire")} set.` : ""}`,
+  );
+  for (const p of r.tripwires.problems) out.push(`⚠ ${p}`);
   out.push(`Stack: ${r.stack.length ? r.stack.join(" · ") : "nothing Himaya recognises yet"}`);
   const ran = r.packs.filter((p) => p.ran).map((p) => p.label);
   out.push(`Packs: ${ran.join(", ")}`);

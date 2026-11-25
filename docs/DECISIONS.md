@@ -357,6 +357,17 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | `init --guard` refuses to rewrite a settings file with comments (gives the entry to paste instead) and reminds the owner to pin himaya exactly; `--yes` stays for non-terminal runs, where the owner's agent asks first | Rewriting would lose comments; AGENT-01 only accepts a pinned Himaya. |
 | Timing, honestly: Guard takes 0.15–0.24 s per call on this Mac. The documented hook command `npx --no-install himaya guard` adds about 0.6 s of npx start-up (0.75–0.88 s in all). Running `node_modules/.bin/himaya guard` directly would avoid it, but changing the documented command is left as an open question | The done-when's 300 ms holds for Guard itself, not for npx; the exact command is fixed in CLAUDE.md rule 13 and AGENT-01. |
 
+## Added (25 Nov 2026): tripwires (M4c)
+
+| Decision | Why |
+|---|---|
+| Tripwires never answer a request themselves: the middleware hands the check to `event.waitUntil` and always returns `NextResponse.next()`. A decoy path the app doesn't serve gets the app's own 404, and a replayed lure gets the app's own answer (its normal 401 on protected routes), byte for byte and in the same time | Observe only, by construction: there is no trap response that could differ from the real one. `tripwire test` checks the decoys aren't real routes, that the middleware is exactly Himaya's template, and that a slow webhook never holds anything up. |
+| `tripwire add` refuses an app that already has `middleware.ts` (it gives the one line to add by hand), writes a small client component that carries the lure into the page plus one line in the root layout, and keeps the lure value only in the gitignored `.env.local` | Himaya never rewrites the owner's middleware; the lure must be in the browser bundle; the value must never be committed or printed. |
+| `tripwire test` runs Himaya's own template (built from `.himaya/tripwires.json`), and only when every tripwire file still has the hash Himaya recorded; alerts go to an injected recorder, never the network | Himaya never runs project code it didn't write, and makes no network calls. |
+| Himaya's git writes live only in `src/engine/git-branch.ts`: `himaya/` branches, never main; hooks, filters and signing are switched off; files are stored with `hash-object --no-filters`; it refuses when other changes are staged | Repository settings can start programs (SELF-DEFENCE §7). |
+| Decoys come from a shipped list of commonly probed paths (`src/data/tripwire-decoys.json`, paths only); `next.config` rewrites aren't read yet | The app's file routes cover the common case; a decoy that a rewrite serves would show up as an ordinary page in testing. |
+| `himaya threats` is a minimal view until the full threat-track report: it shows only the detection layers on TT-02 and TT-06, labelled "detection, not defence" | The roadmap asks for this now; the full report is a later milestone. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

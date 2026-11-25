@@ -36,6 +36,8 @@ const PROCESS_ALLOWED = new Set<string>([
   "universal/runner.ts",
   "universal/serve.ts",
   "engine/git.ts",
+  // Starts himaya/ branches and commits Himaya's own files (tripwires, fixes); never main.
+  "engine/git-branch.ts",
 ]);
 const PROCESS = [
   /from\s+["'](node:)?child_process["']/,

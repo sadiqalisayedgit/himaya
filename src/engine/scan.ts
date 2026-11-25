@@ -13,6 +13,7 @@ import { rank, type Ranked } from "./rank.js";
 import { PACKS } from "../packs/index.js";
 import { checkPromises, promiseSummary, type PromiseResult } from "../promises/check.js";
 import { promiseChanges } from "../promises/changes.js";
+import { readRecord, tripwireProblems } from "../tripwires/manager.js";
 import { oneLine } from "./text.js";
 
 export const SCAN_TIME_LIMIT_MS = 60_000;
@@ -34,6 +35,8 @@ export type ScanResult = {
   promises: PromiseResult[];
   /** Promises added, changed or removed on this branch: reported first, in every format. */
   promiseChanges: string[];
+  /** Tripwires set in this app (decoys and lures) and anything wrong with them. */
+  tripwires: { set: number; problems: string[] };
   /** Guard red lines the owner switched off in himaya.md, each with its reason. */
   guardIgnored: { rule: string; reason: string }[];
   online: boolean;
@@ -138,6 +141,17 @@ export function createContext(
   };
 }
 
+function tripwireStatus(ctx: ScanContext): { set: number; problems: string[] } {
+  const r = readRecord(ctx.root);
+  if (!r) return { set: 0, problems: [] };
+  const byPath = new Map(ctx.files.map((f) => [f.path, f]));
+  const read = (p: string) => {
+    const f = byPath.get(p);
+    return f ? ctx.read(f) : null;
+  };
+  return { set: r.decoys.length + r.lures.length, problems: tripwireProblems(r, read, ctx.files) };
+}
+
 export async function scan(
   rootArg: string,
   options: ScanOptions = { online: false },
@@ -216,6 +230,7 @@ export async function scan(
       profileErrors: [...ctx.profile.errors, ...promised.errors],
       promises: promised.results,
       promiseChanges: options.checks ? [] : promiseChanges(ctx.root, ctx.profile),
+      tripwires: tripwireStatus(ctx),
       guardIgnored: ctx.profile.guardIgnore.map((g) => ({ rule: g.rule, reason: g.reason })),
       online: options.online,
       onlineChecksRun: [],
