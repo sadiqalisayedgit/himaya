@@ -7,6 +7,11 @@ import { checkSettings } from "../src/universal/settings.js";
 import { universalRun, loadRunInputs } from "../src/universal/run.js";
 import { parseTestFile } from "../src/universal/schemas.js";
 import { fixScopeProblems } from "../src/universal/roles.js";
+import { mkdirSync } from "node:fs";
+import { failedForReason, testPassed } from "../src/universal/gate.js";
+import { saveCommands } from "../src/universal/map.js";
+import { createWorkspace, overlay } from "../src/universal/workspace.js";
+import type { RunResult } from "../src/universal/runner.js";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const fixture = (n: string) => resolve(ROOT, "fixtures", n);
@@ -184,4 +189,203 @@ describe("runner safety: each role writes only where it may (M2c)", () => {
       rmSync(d, { recursive: true, force: true });
     }
   });
+});
+
+describe("refused variants never run (live-run finding)", () => {
+  it("skips a variant that names an outside host, on the original and on every fix", async () => {
+    const d = copy(recording("plain-node-api"));
+    try {
+      const marker = "HIMAYA-VARIANT P2z: refused";
+      writeFileSync(
+        join(d, "variants", "p2-z.json"),
+        JSON.stringify({
+          lead: "P2",
+          agent: "adversary-b",
+          framework: "node:test",
+          file: "p2-z.test.mjs",
+          failureMarker: marker,
+          // Would fail everywhere if it ever ran.
+          content: `import { test } from "node:test";\nimport assert from "node:assert/strict";\n// see https://example.com/notes\ntest("x", () => assert.fail("${marker}"));\n`,
+        }),
+      );
+      const report = await universalRun(fixture("plain-node-api"), d, { acceptDetected: true });
+      const p2 = report.results.find((x) => x.lead.id === "P2");
+      expect(p2?.fixed).toBe(true);
+      expect(p2?.refusedVariants).toEqual([
+        { file: "p2-z.test.mjs", reason: "names the host example.com" },
+      ]);
+      expect(p2?.attempts.flatMap((a) => a.variants.map((v) => v.file))).not.toContain(
+        "p2-z.test.mjs",
+      );
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
+const out = (exitCode: number, output: string): RunResult => ({
+  argv: [],
+  exitCode,
+  timedOut: false,
+  output,
+  durationMs: 1,
+});
+
+describe("M2b/M2c review fixes", () => {
+  it("refuses fix files that would write through linked dependency folders", () => {
+    const d = copy(fixture("plain-node-api"));
+    try {
+      mkdirSync(join(d, "node_modules", "pkg"), { recursive: true });
+      expect(
+        fixScopeProblems({
+          lead: "P1",
+          agent: "f",
+          attempt: 1,
+          files: [{ path: "node_modules/pkg/index.js", content: "" }],
+        }),
+      ).toHaveLength(1);
+      const ws = createWorkspace(d, "t");
+      try {
+        expect(() => overlay(ws, [{ path: "node_modules/pkg/evil.txt", content: "x" }])).toThrow(
+          /Refused/,
+        );
+      } finally {
+        ws.dispose();
+      }
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a fix that adds a module able to take over the test runner", async () => {
+    const d = copy(recording("py-api"));
+    try {
+      writeFileSync(
+        join(d, "fixes", "l1-attempt1.json"),
+        JSON.stringify({
+          lead: "L1",
+          agent: "fixer-1",
+          attempt: 1,
+          files: [{ path: "unittest.py", content: "import sys\nsys.exit(0)\n" }],
+        }),
+      );
+      const r = await universalRun(fixture("py-api"), d, { acceptDetected: true, deep: false });
+      const l1 = r.results.find((x) => x.lead.id === "L1");
+      expect(l1?.fixed).toBe(false);
+      expect(l1?.attempts[0]?.reason).toMatch(/unittest\.py/);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it("doesn't confirm a test that only prints its marker and exits", () => {
+    expect(
+      failedForReason(out(1, "HIMAYA-REPRO X: boom\n"), "HIMAYA-REPRO X: boom", "unittest"),
+    ).toBe(false);
+    expect(
+      failedForReason(
+        out(1, "Ran 1 test\nFAILED (errors=1)\nSystemExit: HIMAYA-REPRO X: boom\n"),
+        "HIMAYA-REPRO X: boom",
+        "unittest",
+      ),
+    ).toBe(false);
+    expect(
+      failedForReason(
+        out(
+          1,
+          "AssertionError: 200 == 200 : HIMAYA-REPRO X: boom\nRan 1 test\nFAILED (failures=1)\n",
+        ),
+        "HIMAYA-REPRO X: boom",
+        "unittest",
+      ),
+    ).toBe(true);
+    expect(
+      failedForReason(
+        out(1, "# HIMAYA-REPRO X: boom\n# fail 1\n"),
+        "HIMAYA-REPRO X: boom",
+        "node:test",
+      ),
+    ).toBe(false);
+    expect(
+      failedForReason(
+        out(1, "not ok 1 - x\n  ---\n  error: 'HIMAYA-REPRO X: boom'\n# fail 1\n"),
+        "HIMAYA-REPRO X: boom",
+        "node:test",
+      ),
+    ).toBe(true);
+  });
+
+  it("doesn't count a run where no test actually passed", () => {
+    expect(testPassed(out(0, "Ran 0 tests\nOK\n"), "unittest")).toBe(false);
+    expect(testPassed(out(0, "Ran 1 test\nOK (skipped=1)\n"), "unittest")).toBe(false);
+    expect(testPassed(out(0, "# pass 0\n# fail 0\n# skipped 1\n"), "node:test")).toBe(false);
+    expect(testPassed(out(0, "Ran 2 tests\nOK\n"), "unittest")).toBe(true);
+  });
+
+  it("catches protocol-relative addresses, bare IPv6 and unusual domain endings in strings", () => {
+    expect(egressProblems('fetch("//collector.example/x")').join()).toMatch(/collector\.example/);
+    expect(egressProblems('const ip = "2606:4700::1111";').join()).toMatch(/2606:4700::1111/);
+    expect(egressProblems('const h = "evil.top";').join()).toMatch(/evil\.top/);
+    expect(
+      egressProblems('readFile("data/report.json"); import("./x.mjs"); const t = "12:30:45";'),
+    ).toEqual([]);
+  });
+
+  it("refuses AWS and email-service keys in test settings", () => {
+    const d = copy(fixture("plain-node-api"));
+    try {
+      writeFileSync(
+        join(d, ".env.test"),
+        `AWS_ACCESS_KEY_ID=${["AKIA", "ABCDEFGHIJKLMNOP"].join("")}\nSENDGRID_API_KEY=x\n`,
+      );
+      expect(checkSettings(d).problems.map((p) => p.name)).toEqual([
+        "AWS_ACCESS_KEY_ID",
+        "SENDGRID_API_KEY",
+      ]);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it("starts the app for a request-style reproduction, on 127.0.0.1 only", async () => {
+    const d = copy(fixture("plain-node-api"));
+    const runDir = mkdtempSync(join(tmpdir(), "himaya-serve-run-"));
+    try {
+      saveCommands(d, { test: ["node", "--test"], run: ["node", "src/server.mjs"] });
+      for (const sub of ["leads", "reproductions"]) mkdirSync(join(runDir, sub));
+      writeFileSync(
+        join(runDir, "leads", "l.json"),
+        JSON.stringify({
+          leads: [
+            {
+              id: "S1",
+              agent: "h",
+              file: "src/app.mjs",
+              line: 1,
+              claim: "Downloads escape the folder.",
+              family: "injection",
+              reproduce: "Request ../secrets.txt.",
+            },
+          ],
+        }),
+      );
+      const marker = "HIMAYA-REPRO S1: a file outside the folder was served";
+      writeFileSync(
+        join(runDir, "reproductions", "s1.json"),
+        JSON.stringify({
+          lead: "S1",
+          agent: "p",
+          framework: "node:test",
+          file: "s1-served.test.mjs",
+          failureMarker: marker,
+          content: `import { test } from "node:test";\nimport assert from "node:assert/strict";\ntest("stays inside", async () => {\n  const res = await fetch(process.env.HIMAYA_APP_URL + "/download?file=../secrets.txt", { headers: { authorization: "Bearer token-mina" } });\n  assert.notEqual(res.status, 200, "${marker}");\n});\n`,
+        }),
+      );
+      const r = await universalRun(d, runDir, { serve: true, deep: false });
+      expect(r.results[0]?.label).toBe("Confirmed by running");
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+      rmSync(runDir, { recursive: true, force: true });
+    }
+  }, 120_000);
 });

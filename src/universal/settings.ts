@@ -43,6 +43,16 @@ function problemFor(name: string, value: string): string | null {
       return null;
     }
   }
+  if (/^(AKIA|ASIA)[0-9A-Z]{16}$/.test(v) || /AWS_SECRET_ACCESS_KEY/.test(name))
+    return "a cloud (AWS) key";
+  if (
+    /^SG\.[\w-]{16,}\.[\w-]{16,}$/.test(v) ||
+    /^re_[A-Za-z0-9_]{16,}$/.test(v) ||
+    /SENDGRID|RESEND|POSTMARK|MAILGUN|TWILIO|VONAGE/.test(name)
+  ) {
+    return "an email or SMS service key (tests could send real messages)";
+  }
+  if (/^(ghp_|github_pat_|gho_|ghs_)/.test(v)) return "a GitHub token";
   if (/SERVICE_ROLE|sb_secret_/.test(name) || v.startsWith("sb_secret_"))
     return "a database admin key";
   return null;
@@ -70,7 +80,11 @@ export function checkSettings(projectRoot: string): {
   const testEnv: Record<string, string> = {};
   for (const f of files) {
     const base = f.path.split("/").pop() ?? "";
-    if (!/^\.env(\..+)?$/.test(base) || /\.example$|\.sample$|\.template$/.test(base)) continue;
+    const settingsFile =
+      /^\.env(\..+)?$/.test(base) ||
+      /\.env$/.test(base) ||
+      /^(\.envrc|\.flaskenv|\.dev\.vars)$/.test(base);
+    if (!settingsFile || /\.example$|\.sample$|\.template$/.test(base)) continue;
     const isTestEnv = f.path === ".env.test";
     // Gitignored env files are never copied into the workspace; only .env.test is passed on.
     if (f.gitignored && !isTestEnv) continue;

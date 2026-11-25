@@ -99,16 +99,16 @@ Work top to bottom. Milestones M4a–M4g build the **preview**: the promise chec
 **Done when:** `himaya map` on each fixture (and on `vulnerable-store`, `clinic-app` and `lovable-app` once it exists) lists the right languages, entry points, data stores and test commands, and confirms nothing was executed.
 
 ## M2b · Universal loop
-- [ ] `roles.ts`, `schemas.ts`, `runner.ts`, `serve.ts`, `gate.ts`, `budget.ts` per `UNIVERSAL.md`: separate contexts and tools per role, schema-checked files, three-run consistency, pass or fail from exit codes only, hashes recorded, budgets.
-- [ ] `himaya run` (terminal) and the skill's `/himaya` flow (`AGENT.md` rule 28), with the three labels in every output format and in the summary line.
-- [ ] Recorded agent outputs for `py-api` and `plain-node-api` (leads, reproductions, fixes, variants, including one reproduction that never fails, one weak fix the variants catch, and one variant that breaks a legitimate test) so the engine side is fully testable without AI.
+- [x] `roles.ts`, `schemas.ts`, `runner.ts`, `serve.ts`, `gate.ts`, `budget.ts` per `UNIVERSAL.md`: separate contexts and tools per role, schema-checked files, three-run consistency, pass or fail from exit codes only, hashes recorded, budgets.
+- [x] `himaya run` (terminal) and the skill's `/himaya` flow (`AGENT.md` rule 28), with the three labels in every output format and in the summary line.
+- [x] Recorded agent outputs for `py-api` and `plain-node-api` (leads, reproductions, fixes, variants, including one reproduction that never fails, one weak fix the variants catch, and one variant that breaks a legitimate test) so the engine side is fully testable without AI.
 
 **Done when:** with recorded outputs, every planted problem in both fixtures ends "Confirmed by running" and fixed; the weak fix is caught; the never-failing reproduction ends as "Unconfirmed lead"; the fix that breaks a legitimate test is rejected. A **live run** with Claude Code's own sub-agents on each fixture is recorded honestly in `docs/PREVIEW.md`.
 
 ## M2c · Runner safety
-- [ ] `egress.ts`: static rejection of non-local hosts, IPs, metadata addresses and domains in reproductions and variants; proxy settings for child processes.
-- [ ] Refuse to run with production-looking settings; `.env.test` guidance.
-- [ ] Role write-scopes enforced (prover: temporary folder; fixer: branch; adversary: variants folder).
+- [x] `egress.ts`: static rejection of non-local hosts, IPs, metadata addresses and domains in reproductions and variants; proxy settings for child processes.
+- [x] Refuse to run with production-looking settings; `.env.test` guidance.
+- [x] Role write-scopes enforced (prover: temporary folder; fixer: branch; adversary: variants folder).
 
 **Done when:** tests show a reproduction naming `example.com`, `169.254.169.254`, `10.0.0.5` or a bare domain is rejected unrun; a run with a live-looking Stripe key or a remote database URL refuses to start; each role writing outside its scope is refused.
 
@@ -371,3 +371,5 @@ Other v0.2 candidates, in rough order: AI-04 (untrusted text in AI system instru
 - 2026-11-24 · M1 · Eight fixture apps (shop, fixed shop, clinic, social, internal tool, promise-only, shield, injection) with all 42 weaknesses planted and tagged, inert planted configs, and tests · The roadmap's promise-store example policy turned out to be safe in real Postgres, so a genuinely broken variant is used (DECISIONS).
 - 2026-11-24 · M2 · `himaya scan` reads any project safely (no links outside it, size and time limits, a database that can be stopped if a migration hangs, a catalog that migrations can't fake) and reports stack, packs, tables and files in about 7 s · No checks yet: those start in M3.
 - 2026-11-25 · M2a · `himaya map` describes any project (languages, frameworks, routes, data stores, test and start commands) from its files alone, for Python, JS/TS, Go, Ruby, PHP, Java and more · New universal fixtures py-api (Python) and plain-node-api (plain Node); go-service skipped because Go isn't installed.
+- 2026-11-25 · M2b · `himaya run` confirms problems only by running a reproduction written by a separate agent (three failures out of three), accepts a fix only if attack variants from yet another agent and the project's own tests pass, and labels every result Deep-checked, Confirmed by running or Unconfirmed lead · A live run with four Claude sub-agents found and fixed all five planted problems plus one real extra one, and exposed a Himaya bug that is now fixed (docs/PREVIEW.md).
+- 2026-11-25 · M2c · Agent-written tests that name any outside host are refused before they run, runs refuse live payment, AI, cloud and email keys or remote databases (with .env.test guidance), and each role can only write where it's allowed · Static host checks can't see hosts built at run time; that limit is documented.

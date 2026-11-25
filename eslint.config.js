@@ -90,6 +90,20 @@ export default tseslint.config(
     },
   },
   {
+    // serve.ts checks that the app it started answers on 127.0.0.1 (a test pins the host).
+    files: ["src/universal/serve.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: networkModules
+            .filter((n) => n !== "node:net")
+            .map((name) => ({ name, message: "Only src/net/registry.ts may use the network." })),
+        },
+      ],
+    },
+  },
+  {
     files: ["eslint.config.js"],
     ...tseslint.configs.disableTypeChecked,
   },

@@ -16,7 +16,7 @@ const HELP = `Himaya: a security chief for vibe-coded apps.
 Usage:
   himaya scan [folder] [--json] [--checks ID,ID] [--online] [--verbose]
   himaya map [folder] [--json]
-  himaya run [folder] --replay <run-folder> [--json] [--accept-detected]
+  himaya run [folder] --replay <run-folder> [--json] [--accept-detected] [--serve]
   himaya run --brief <hunter|prover|fixer|adversary>
   himaya map [folder] --save --test "<command>" [--run "<command>"]   (after the owner confirms them)
   himaya --version

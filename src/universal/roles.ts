@@ -48,7 +48,25 @@ const FIXER_FORBIDDEN: RegExp[] = [
   /(^|\/)[^/]+_test\.(py|go)$/,
   /\.(test|spec)\.[a-z]+$/,
   /(^|\/)(conftest\.py|pytest\.ini|vitest\.config\.[a-z]+|jest\.config\.[a-z]+)$/,
+  // Installed dependencies are linked from the real project; never written.
+  /^(node_modules|\.venv|venv|vendor)(\/|$)/,
+  // Test runner configuration and anything that could take over a runner.
+  /(^|\/)(package\.json|pyproject\.toml|setup\.cfg|setup\.py|tox\.ini|Pipfile|requirements[^/]*\.txt|go\.mod|Cargo\.toml|composer\.json|Gemfile|Makefile)$/,
+  /(^|\/)(vite|vitest|jest|babel|playwright)\.(config|workspace)\.[a-z]+$/,
+  /(^|\/)(\.babelrc|\.mocharc[^/]*|\.nycrc[^/]*|\.npmrc|\.pth)$|\.pth$/,
+  /(^|\/)(sitecustomize|usercustomize|unittest|pytest|_pytest|doctest|runpy|site|importlib)(\.py|\/)/,
 ];
+
+/**
+ * A new top-level Python module at the project root runs before the standard library when tests
+ * start (a fix could add `unittest.py` and take over the runner), so fixes may only change files
+ * that already exist there.
+ */
+export function shadowProblems(fix: Fix, existing: (path: string) => boolean): string[] {
+  return fix.files
+    .filter((f) => !f.path.includes("/") && f.path.endsWith(".py") && !existing(f.path))
+    .map((f) => `the fixer may not add a new top-level Python module (${f.path})`);
+}
 
 export function fixScopeProblems(fix: Fix): string[] {
   return fix.files

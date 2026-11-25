@@ -34,7 +34,7 @@ describe("universal loop with recorded agent outputs (M2b)", () => {
     expect([l4.label, l4.fixed]).toEqual(["Unconfirmed lead", false]);
     expect(l4.reason).toMatch(/passed on the unchanged code/);
     expect(r.summaryLine).toBe(
-      "Himaya engine (universal): 3 confirmed by running (3 fixed) · 1 unconfirmed lead",
+      "Himaya engine (universal): 0 deep-checked · 3 confirmed by running (3 fixed) · 1 unconfirmed lead",
     );
     const text = runToText(r);
     expect(text.split("\n")[0]).toBe(r.summaryLine);
@@ -55,7 +55,7 @@ describe("universal loop with recorded agent outputs (M2b)", () => {
     expect([p2.label, p2.fixed]).toEqual(["Confirmed by running", true]);
     expect(byLead(r, "P3").label).toBe("Unconfirmed lead");
     expect(r.summaryLine).toBe(
-      "Himaya engine (universal): 2 confirmed by running (2 fixed) · 1 unconfirmed lead",
+      "Himaya engine (universal): 0 deep-checked · 2 confirmed by running (2 fixed) · 1 unconfirmed lead",
     );
   }, 120_000);
 });

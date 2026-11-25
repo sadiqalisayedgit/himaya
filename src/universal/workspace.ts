@@ -12,14 +12,15 @@ import {
   rmSync,
   symlinkSync,
   writeFileSync,
+  realpathSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { walkProject } from "../engine/files.js";
 import { REPRO_DIR, safeRelativePath } from "./schemas.js";
 
 /** Installed dependencies, linked rather than copied. */
-const LINKED_DIRS = ["node_modules", ".venv", "venv", "vendor"];
+export const LINKED_DIRS = ["node_modules", ".venv", "venv", "vendor"];
 
 export type Workspace = { dir: string; dispose(): void };
 
@@ -43,11 +44,21 @@ export function createWorkspace(projectRoot: string, label = "ws"): Workspace {
 /** Writes files into a workspace (a fix's changed files). Paths are checked again here. */
 export function overlay(ws: Workspace, files: readonly { path: string; content: string }[]): void {
   for (const f of files) {
-    if (!safeRelativePath(f.path))
+    if (!safeRelativePath(f.path) || LINKED_DIRS.includes(f.path.split("/")[0] ?? ""))
       throw new Error(`Refused a path outside the workspace: ${f.path}`);
+    // Never write through a link: every existing part of the path must be a real folder or file.
+    const parts = f.path.split("/");
+    let at = ws.dir;
+    for (const part of parts) {
+      at = join(at, part);
+      if (existsSync(at) && lstatSync(at).isSymbolicLink())
+        throw new Error(`Refused a path through a link: ${f.path}`);
+    }
     const dest = join(ws.dir, f.path);
     mkdirSync(dirname(dest), { recursive: true });
-    writeFileSync(dest, f.content);
+    if (!realpathSync(dirname(dest)).startsWith(realpathSync(ws.dir) + sep))
+      throw new Error(`Refused a path outside the workspace: ${f.path}`);
+    writeFileSync(dest, f.content, { flag: existsSync(dest) ? "w" : "wx" });
   }
 }
 

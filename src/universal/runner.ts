@@ -115,6 +115,14 @@ export function run(
       out += `\n${e.message}`;
       finish(null);
     });
-    child.on("close", (code) => finish(code));
+    child.on("close", (code) => {
+      // Stop anything the test left running in the background.
+      try {
+        if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+      finish(code);
+    });
   });
 }

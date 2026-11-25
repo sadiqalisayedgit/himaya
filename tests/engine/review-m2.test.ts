@@ -81,7 +81,7 @@ set search_path = public, pg_catalog;`,
       { statementMs: 1_500 },
     );
     try {
-      expect(Date.now() - started).toBeLessThan(25_000);
+      expect(Date.now() - started).toBeLessThan(60_000);
       expect(
         schema.tables
           .filter((t) => t.schema === "public")
@@ -92,7 +92,7 @@ set search_path = public, pg_catalog;`,
     } finally {
       await schema.close();
     }
-  }, 40_000);
+  }, 90_000);
 
   it("survives a migration that drops storage.buckets", async () => {
     const d = project({

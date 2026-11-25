@@ -1,4 +1,8 @@
 /**
+ * Limits, said plainly: a static check can't see a host assembled at run time ("ht" + "tp://…"),
+ * encoded (base64, hex) or read from an environment variable. Those are why child processes also
+ * get proxy settings that refuse outside connections, and why runs never get production settings.
+ *
  * Runner safety (docs/UNIVERSAL.md, safety rule 1; SELF-DEFENCE §8): before anything an agent wrote
  * runs, reject it if it names a host other than localhost, an IP address, a cloud metadata address
  * or a domain. This static rule is the real control; proxy settings for child processes are a
@@ -84,9 +88,40 @@ const DOMAIN = new RegExp(
   "gi",
 );
 
+/** File extensions that look like domain endings inside strings ("app.mjs", "data.json"). */
+const FILE_EXTENSIONS = new Set(
+  (
+    "js mjs cjs ts mts cts tsx jsx json jsonc py pyc go rs rb php java kt dart cs txt md html htm css scss sql db " +
+    "sqlite csv tsv log yml yaml toml ini cfg conf env sh lock xml png jpg jpeg gif svg ico pdf zip gz tar bin wasm map " +
+    "test spec min d mod sum example sample tmp bak old orig"
+  ).split(" "),
+);
+const QUOTED = /(["'`])((?:\\.|(?!\1)[^\\\n]){1,400})\1/g;
+const HOSTLIKE =
+  /(?<![\w@/.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,24}))(?![\w-]|\.[a-z])/gi;
+/** IPv6 written without brackets: at least two colons and hex groups (not times like 12:30:45). */
+const BARE_IPV6 = /(?<![\w:.])([0-9a-f:]{3,39})(?![\w:.])/gi;
+
 /** Problems with one piece of agent-written code; empty when it only ever names localhost. */
 export function egressProblems(code: string): string[] {
   const problems = new Set<string>();
+  // Protocol-relative addresses: "//evil.example/x".
+  for (const m of code.matchAll(/["'`]\/\/([a-z0-9.-]+\.[a-z]{2,24})/gi)) {
+    if (!isLocalHost(m[1] ?? "")) problems.add(`names the host ${m[1] ?? ""}`);
+  }
+  // Inside quoted text, any domain-like name whose ending isn't a file extension.
+  for (const q of code.matchAll(QUOTED)) {
+    for (const h of (q[2] ?? "").matchAll(HOSTLIKE)) {
+      const host = (h[1] ?? "").toLowerCase();
+      if (!FILE_EXTENSIONS.has((h[2] ?? "").toLowerCase()) && !isLocalHost(host))
+        problems.add(`names the domain ${host}`);
+    }
+    for (const ip of (q[2] ?? "").matchAll(BARE_IPV6)) {
+      const v = ip[1] ?? "";
+      if (/[a-f]|::/i.test(v) && v.split(":").length >= 3 && !isLocalHost(v))
+        problems.add(`names the IP address ${v}`);
+    }
+  }
   if (METADATA.test(code)) problems.add("names a cloud metadata address");
   for (const m of code.matchAll(URLISH)) {
     const scheme = (m[1] ?? "").toLowerCase();
@@ -144,6 +179,6 @@ export function egressEnv(): Record<string, string> {
     npm_config_offline: "true",
     PIP_NO_INDEX: "1",
     GOPROXY: "off",
-    GOFLAGS: "-mod=mod",
+    GOFLAGS: "-mod=readonly",
   };
 }

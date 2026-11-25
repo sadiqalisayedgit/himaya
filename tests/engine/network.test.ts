@@ -32,7 +32,11 @@ const NETWORK = [
 ];
 
 /** Modules allowed to start processes: none yet (git history and the universal runner come later). */
-const PROCESS_ALLOWED = new Set<string>(["universal/runner.ts"]);
+const PROCESS_ALLOWED = new Set<string>([
+  "universal/runner.ts",
+  "universal/serve.ts",
+  "engine/git.ts",
+]);
 const PROCESS = [
   /from\s+["'](node:)?child_process["']/,
   /require\(\s*["'](node:)?child_process["']\s*\)/,
@@ -41,6 +45,8 @@ const PROCESS = [
 
 /** Template files written into users' apps may send alerts (tripwires, pattern alerts) from the user's app. */
 const ALLOWED = new Set(["net/registry.ts"]);
+/** serve.ts may only check that the app it started answers on 127.0.0.1 (tested below). */
+const LOOPBACK_ONLY = new Set(["universal/serve.ts"]);
 const TEMPLATE = /\/templates\//;
 
 describe("network use (product rule 4)", () => {
@@ -48,11 +54,20 @@ describe("network use (product rule 4)", () => {
     const offenders: string[] = [];
     for (const file of walk(SRC)) {
       const rel = relative(SRC, file);
-      if (ALLOWED.has(rel) || TEMPLATE.test(`/${rel}`)) continue;
+      if (ALLOWED.has(rel) || LOOPBACK_ONLY.has(rel) || TEMPLATE.test(`/${rel}`)) continue;
       const text = readFileSync(file, "utf8");
       for (const re of NETWORK) if (re.test(text)) offenders.push(`${rel}: ${re.source}`);
     }
     expect(offenders).toEqual([]);
+  });
+
+  it("lets serve.ts connect only to 127.0.0.1", () => {
+    const text = readFileSync(join(SRC, "universal", "serve.ts"), "utf8");
+    expect([...text.matchAll(/connect\(\{\s*host:\s*([^,}]+)/g)].map((m) => m[1]?.trim())).toEqual([
+      "LOOPBACK",
+    ]);
+    expect(text).toMatch(/export const LOOPBACK = "127\.0\.0\.1";/);
+    expect(text).not.toMatch(/\bfetch\s*\(|from\s+["'](node:)?(http|https)["']/);
   });
 
   it("starts no processes and imports no computed module names outside approved modules", () => {
