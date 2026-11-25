@@ -195,3 +195,94 @@ describe("universal map (M2a)", () => {
     }
   });
 });
+
+describe("universal map: frameworks and safety (M2a review)", () => {
+  const tmp = () => mkdtempSync(join(tmpdir(), "himaya-fw-"));
+
+  it("reads Express, Flask and FastAPI routes, prefixes and methods", async () => {
+    const d = tmp();
+    try {
+      writeFile(
+        join(d, "server.js"),
+        `const express = require("express");\nconst app = express();\nconst api = express.Router();\napi.get("/orders/:id", h);\napp.use("/api", api);\napp.route("/items").get(h).post(h);\napp.post("/login", h);\n`,
+      );
+      writeFile(
+        join(d, "flask_app.py"),
+        `from flask import Flask, Blueprint\napp = Flask(__name__)\nbp = Blueprint("admin", __name__, url_prefix="/admin")\n@bp.route("/users", methods=["GET", "DELETE"])\ndef users(): pass\napp.add_url_rule("/health", view_func=h)\n`,
+      );
+      writeFile(
+        join(d, "fast.py"),
+        `from fastapi import APIRouter\nrouter = APIRouter(prefix="/invoices")\n@router.get("")\ndef list_invoices(): pass\n@router.post("/{id}/pay")\ndef pay(id): pass\n`,
+      );
+      writeFile(
+        join(d, "app/api/auth/[...nextauth]/route.ts"),
+        `const handler = NextAuth({});\nexport { handler as GET, handler as POST };\n`,
+      );
+      const m = await buildMap(d);
+      expect(routes(m).sort()).toEqual(
+        [
+          "GET /api/orders/:id",
+          "GET /items",
+          "POST /items",
+          "POST /login",
+          "GET /admin/users",
+          "DELETE /admin/users",
+          "GET /health",
+          "GET /invoices",
+          "POST /invoices/{id}/pay",
+          "GET /api/auth/[...nextauth]",
+          "POST /api/auth/[...nextauth]",
+        ].sort(),
+      );
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it("finishes quickly on a deeply nested hostile file", async () => {
+    const d = tmp();
+    try {
+      const depth = 4_000;
+      writeFile(
+        join(d, "evil.js"),
+        `${"a.get(".repeat(depth)}"/x"${")".repeat(depth)};\n${"x.y().".repeat(3_000)}get("/z");\n`,
+      );
+      const started = Date.now();
+      await buildMap(d);
+      expect(Date.now() - started).toBeLessThan(15_000);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it("can't start processes: the map's modules import nothing that runs or connects", () => {
+    const mapModules = [
+      "map.ts",
+      "entrypoints.ts",
+      "manifests.ts",
+      "commands.ts",
+      "datastores.ts",
+      "parsers.ts",
+    ];
+    for (const m of mapModules) {
+      const text = readFileSync(resolve(import.meta.dirname, "..", "src", "universal", m), "utf8");
+      expect(text, m).not.toMatch(
+        /["'](node:)?(child_process|vm|worker_threads|net|http|https|dgram|cluster)["']/,
+      );
+      expect(text, m).not.toMatch(/\.\/(runner|gate|workspace|run)\.js["']/);
+    }
+  });
+
+  it("refuses commands that start a shell or download something", () => {
+    expect(parseCommand("bash -c ls")).toBeNull();
+    expect(parseCommand("sh x.sh")).toBeNull();
+    expect(parseCommand("curl example.invalid")).toBeNull();
+    expect(parseCommand("npx some-tool")).toBeNull();
+    expect(parseCommand("npx --no-install vitest run")).toEqual([
+      "npx",
+      "--no-install",
+      "vitest",
+      "run",
+    ]);
+  });
+});

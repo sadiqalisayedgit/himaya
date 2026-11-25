@@ -301,6 +301,13 @@ function exportedNames(root: TsNode): { name: string; line: number }[] {
           const n = v.childForFieldName("name")?.text;
           if (n) out.push({ name: n, line: line(v) });
         }
+      } else if (d.type === "export_clause") {
+        // export { handler as GET, handler as POST }
+        for (const spec of nn(d.namedChildren)) {
+          if (spec.type !== "export_specifier") continue;
+          const n = (spec.childForFieldName("alias") ?? spec.childForFieldName("name"))?.text;
+          if (n) out.push({ name: n, line: line(spec) });
+        }
       }
     }
   }
@@ -406,17 +413,44 @@ function jsRoutes(root: TsNode, file: string): EntryPoint[] {
       });
     }
   }
+  // Routers mounted in this file: app.use("/api", router).
+  const mounts = new Map<string, string>();
+  for (const call of nn(root.descendantsOfType("call_expression"))) {
+    const fn = call.childForFieldName("function");
+    if (fn?.type !== "member_expression" || shortText(fn.childForFieldName("property")) !== "use")
+      continue;
+    const args = nn(call.childForFieldName("arguments")?.namedChildren ?? []);
+    const prefix = args[0] ? stringValue(args[0]) : null;
+    const target = args[1]?.type === "identifier" ? args[1].text : null;
+    if (prefix?.startsWith("/") && target) mounts.set(target, prefix.replace(/\/$/, ""));
+  }
   for (const call of nn(root.descendantsOfType("call_expression"))) {
     const fn = call.childForFieldName("function");
     if (fn?.type !== "member_expression") continue;
     const prop = shortText(fn.childForFieldName("property"));
-    const obj = shortText(fn.childForFieldName("object"));
+    const objNode = fn.childForFieldName("object");
+    const obj = shortText(objNode);
     if (
       !ROUTE_CALLS.has(prop) ||
       /^(axios|fetch|supabase|params|searchParams|headers|cookies|map|cache|url)$/i.test(obj)
     )
       continue;
-    const path = firstString(firstArg(call.childForFieldName("arguments")));
+    let path = firstString(firstArg(call.childForFieldName("arguments")));
+    let owner = obj;
+    // Express: app.route("/x").get(...).post(...): walk down the chain to the .route() call.
+    let node = objNode;
+    for (let hops = 0; path === null && node?.type === "call_expression" && hops < 10; hops++) {
+      const inner = node.childForFieldName("function");
+      if (inner?.type !== "member_expression") break;
+      const innerProp = shortText(inner.childForFieldName("property"));
+      if (innerProp === "route") {
+        path = firstString(firstArg(node.childForFieldName("arguments")));
+        owner = shortText(inner.childForFieldName("object"));
+        break;
+      }
+      if (!ROUTE_CALLS.has(innerProp)) break;
+      node = inner.childForFieldName("object");
+    }
     if (path?.startsWith("/"))
       out.push({
         file,
@@ -424,7 +458,7 @@ function jsRoutes(root: TsNode, file: string): EntryPoint[] {
         language,
         kind: "http-route",
         method: prop === "all" ? "ANY" : prop.toUpperCase(),
-        path,
+        path: `${mounts.get(owner) ?? ""}${path}`,
         framework: "Express-style",
       });
   }
@@ -511,6 +545,10 @@ export async function entryPointsIn(file: string, text: string): Promise<EntryPo
   const tree = await parse(grammar, text);
   if (!tree) return [];
   const root = tree.rootNode;
+  if (root.descendantCount > MAX_TREE_NODES) {
+    tree.delete();
+    return [];
+  }
   try {
     switch (grammar) {
       case "python":

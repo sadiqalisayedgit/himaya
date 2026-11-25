@@ -12,7 +12,9 @@ export type DataStoreKind =
   | "alembic-migrations"
   | "firebase-rules"
   | "sqlite"
-  | "mongodb";
+  | "mongodb"
+  | "sql-database"
+  | "redis";
 
 export type DataStore = { kind: DataStoreKind; paths: string[] };
 
@@ -45,14 +47,21 @@ export function findDataStores(
 
   const sqliteUse = files
     .filter((f) => /\.(py|js|mjs|ts|go|rb)$/.test(f.path) && !f.gitignored)
-    .filter((f) =>
-      /\bsqlite3\b|better-sqlite3|"database\/sql"|gorm\.io\/driver\/sqlite/.test(read(f) ?? ""),
-    )
+    .filter((f) => /\bsqlite3\b|better-sqlite3|gorm\.io\/driver\/sqlite/.test(read(f) ?? ""))
     .map((f) => f.path);
   add("sqlite", [...sqliteUse, ...match(/\.(sqlite3?|db)$/)]);
   const mongo = manifests
     .filter((m) => m.dependencies.some((d) => /^(mongoose|mongodb|pymongo|motor)$/.test(d)))
     .map((m) => m.path);
   add("mongodb", mongo);
+  const byDeps = (re: RegExp) =>
+    manifests.filter((m) => m.dependencies.some((d) => re.test(d))).map((m) => m.path);
+  add(
+    "sql-database",
+    byDeps(
+      /^(pg|postgres|mysql2?|@prisma\/client|knex|sequelize|typeorm|psycopg2?(-binary)?|psycopg|sqlalchemy|asyncpg|github\.com\/(lib\/pq|jackc\/pgx[^/]*|go-sql-driver\/mysql)|gorm\.io\/gorm)$/,
+    ),
+  );
+  add("redis", byDeps(/^(redis|ioredis|github\.com\/redis\/go-redis[^/]*)$/));
   return out;
 }

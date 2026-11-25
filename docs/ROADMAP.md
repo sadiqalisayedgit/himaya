@@ -88,11 +88,11 @@ Work top to bottom. Milestones M4a–M4g build the **preview**: the promise chec
 **Done when:** `npx himaya scan fixtures/vulnerable-store` prints the discovered stack, packs that apply, table count and file count in under 10 seconds.
 
 ## M2a · Universal map (any language)
-- [ ] `src/universal/map.ts`: manifests for JS/TS, Python, Go, Ruby, PHP, Java/Kotlin, Rust, Dart and .NET; entry points through WebAssembly tree-sitter grammars (JS/TS, Python, Go first); data stores; test and run commands detected and confirmed into `himaya.md` (`run:`, `test:`); `himaya map --json`. New dependency lines in `DECISIONS.md`.
-- [ ] **Universal fixtures** (in addition to M1):
+- [x] `src/universal/map.ts`: manifests for JS/TS, Python, Go, Ruby, PHP, Java/Kotlin, Rust, Dart and .NET; entry points through WebAssembly tree-sitter grammars (JS/TS, Python, Go first); data stores; test and run commands detected and confirmed into `himaya.md` (`run:`, `test:`); `himaya map --json`. New dependency lines in `DECISIONS.md`.
+- [x] **Universal fixtures** (in addition to M1):
   - `fixtures/py-api/`: Python, **standard library only** (`http.server`, `sqlite3`); planted problems: invoice fetched by ID with no owner check, search building SQL from user text, admin route trusting a cookie the user controls; with its own `unittest` tests that pass;
   - `fixtures/plain-node-api/`: built-in modules only, no framework; planted problems: path traversal in a download route, role taken from the request body; with `node:test` tests;
-  - `fixtures/go-service/`: only if `go` is already installed; otherwise skipped with a note in `DECISIONS.md`.
+  - `fixtures/go-service/`: only if `go` is already installed; otherwise skipped with a note in `DECISIONS.md`. *(Skipped: Go isn't installed; see DECISIONS.)*
 
   Never install anything inside fixtures.
 
@@ -370,3 +370,4 @@ Other v0.2 candidates, in rough order: AI-04 (untrusted text in AI system instru
 - 2026-11-24 · M0 · Project set up with strict TypeScript, linting, tests, CI (green on Node 22 and 24) and the build's done gate; private repo github.com/sadiqalisayedgit/himaya · Developed on Node 22 via nvm; the Mac's default Node 26 is untouched.
 - 2026-11-24 · M1 · Eight fixture apps (shop, fixed shop, clinic, social, internal tool, promise-only, shield, injection) with all 42 weaknesses planted and tagged, inert planted configs, and tests · The roadmap's promise-store example policy turned out to be safe in real Postgres, so a genuinely broken variant is used (DECISIONS).
 - 2026-11-24 · M2 · `himaya scan` reads any project safely (no links outside it, size and time limits, a database that can be stopped if a migration hangs, a catalog that migrations can't fake) and reports stack, packs, tables and files in about 7 s · No checks yet: those start in M3.
+- 2026-11-25 · M2a · `himaya map` describes any project (languages, frameworks, routes, data stores, test and start commands) from its files alone, for Python, JS/TS, Go, Ruby, PHP, Java and more · New universal fixtures py-api (Python) and plain-node-api (plain Node); go-service skipped because Go isn't installed.

@@ -247,6 +247,16 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | Test and start commands are **argument lists, never shell strings**; anything with `; & \| $ ( ) < >` or a newline is refused; a plain `node …` test script is suggested directly instead of through npm | Commands from `himaya.md` will be executed in M2b, and `himaya.md` can be edited by anyone who can push; no shell means no command chaining, and running node directly skips npm's pre/post scripts. |
 | Commands are saved to `himaya.md` only by `himaya map --save --test … --run …`, which the skill runs after the owner confirms them | UNIVERSAL.md: "confirmed by the owner once and saved in himaya.md". |
 
+## Added (25 Nov 2026): after the M2a independent review
+
+| Decision | Why |
+|---|---|
+| Saved `test:`/`run:` commands may start only programs on an allow-list (`python3`, `node`, `npm`, `go`, `cargo`, `mvn`, `dotnet`…; `npx` only with `--no-install`); shells, downloaders and anything with shell syntax are refused, and npm suggestions show the script text they run | Refusing shell characters alone still allowed `bash -c "…"`. `himaya.md` is already a protected file (rule 16), so a change to these commands needs a human code owner's approval in CI; `himaya run` also shows the exact command before running it. |
+| `himaya.md` is written without ever following a link (`O_EXCL` to create, `O_NOFOLLOW` to update) and by position, never through `String.replace` | The reviewer wrote outside the project through a dangling link, and `$&` in a profile mangled it. |
+| The map reads only small nodes' text and looks for strings at most two levels down; trees over 250,000 nodes are skipped | A 420 KB file of nested calls kept the old version busy for over 90 s. |
+| Router prefixes are applied when the router is created or mounted **in the same file** (`app.use("/api", router)`, `APIRouter(prefix=)`, `Blueprint(url_prefix=)`); prefixes set in another file aren't followed yet | Cross-file mounting needs import resolution for every language; the map is a guide for hunters, and the engine never judges code from it. |
+| The map's modules may not import process, VM, worker or network modules (a test enforces it); only `src/universal/runner.ts` may start processes | That is what proves "nothing was executed" rather than a constant in the output. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).
