@@ -4,7 +4,18 @@
  * hash is checked).
  */
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseArgs } from "../../src/cli/args.js";
@@ -98,11 +109,17 @@ describe("M4c done-when: tripwire add on secure-store", () => {
     expect(cases.filter((c) => !c.passed)).toEqual([]);
     const names = cases.map((c) => c.name).join("\n");
     expect(names).toMatch(/alerts exactly once/);
-    expect(names).toMatch(/a request with a real key trips nothing/);
+    expect(names).toMatch(/a request with a real key \(same length as the lure\) trips nothing/);
     expect(names).toMatch(/real route \/api\/orders\/1 trips nothing/);
     expect(names).toMatch(/at most 5 alerts a minute/);
     expect(names).toMatch(/alerts go only to HIMAYA_ALERT_WEBHOOK/);
-    expect(names).toMatch(/the trap answers without waiting for the alert/);
+    expect(names).toMatch(/the response doesn't wait for the alert/);
+    expect(names).toMatch(
+      /a trap, a lure and a normal request all get the app's own response, unchanged/,
+    );
+    expect(names).toMatch(/the next minute's alert says how many were held back/);
+    expect(names).toMatch(/IPv6 shortening keeps only the network/);
+    expect(names).toMatch(/no mentions or markup reach the chat/);
     const cli = await capture(() => tripwireCommand(parseArgs(["test", fx.dir])));
     expect(cli.code).toBe(0);
     expect(cli.out).toMatch(/^Passed \d+ of \d+ tripwire tests\.$/m);
@@ -199,4 +216,118 @@ describe("the registered lure is not a secret", () => {
       plain.cleanup();
     }
   });
+});
+
+describe("tripwire add refuses unsafe projects and leaves them as they were", () => {
+  const add = (dir: string, ...more: string[]) =>
+    capture(() => tripwireCommand(parseArgs(["add", dir, "--yes", ...more])));
+
+  it("never writes through a link that leaves the project", async () => {
+    const other = tempFixture("secure-store");
+    const outside = mkdtempSync(join(tmpdir(), "himaya-outside-"));
+    try {
+      symlinkSync(outside, join(other.dir, "himaya"));
+      git(other.dir, "add", "-A");
+      git(
+        other.dir,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.invalid",
+        "commit",
+        "-q",
+        "-m",
+        "link",
+      );
+      const r = await add(other.dir);
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/goes through a link/);
+      expect(readdirSync(outside)).toEqual([]);
+    } finally {
+      other.cleanup();
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a dirty tree before making the branch", async () => {
+    const other = tempFixture("secure-store");
+    try {
+      appendFileSync(join(other.dir, "app/layout.tsx"), "\n// my unsaved work\n");
+      const r = await add(other.dir);
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/uncommitted changes/);
+      expect(git(other.dir, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
+      expect(git(other.dir, "branch", "--list", "himaya/*")).toBe("");
+      expect(existsSync(join(other.dir, "himaya/tripwire.ts"))).toBe(false);
+    } finally {
+      other.cleanup();
+    }
+  });
+
+  it("refuses a lure name the app already uses", async () => {
+    const other = tempFixture("secure-store");
+    try {
+      const r = await add(other.dir, "--lure", "NEXT_PUBLIC_SUPABASE_ANON_KEY");
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/already used in/);
+    } finally {
+      other.cleanup();
+    }
+  });
+
+  it("reads the lure by name, so Next.js can include it", () => {
+    const code = readFileSync(join(fx.dir, "himaya/tripwire.ts"), "utf8");
+    expect(code).toMatch(/process\.env\.NEXT_PUBLIC_ADMIN_API_KEY;/);
+    expect(code).not.toMatch(/process\.env\[/);
+  });
+
+  it("rejects a tampered record instead of running with its names", async () => {
+    const other = tempFixture("secure-store");
+    try {
+      await add(other.dir);
+      const p = join(other.dir, ".himaya/tripwires.json");
+      writeFileSync(p, readFileSync(p, "utf8").replace("NEXT_PUBLIC_ADMIN_API_KEY", "PATH"));
+      expect(readRecord(other.dir)).toBeNull();
+      await expect(testTripwires(other.dir)).rejects.toThrow(/isn't valid/);
+    } finally {
+      other.cleanup();
+    }
+  });
+});
+
+describe("the scan's link check", () => {
+  it("finds decoys linked from code, app/robots.ts and app/sitemap.ts, not look-alike paths", async () => {
+    const other = tempFixture("secure-store");
+    try {
+      await capture(() => tripwireCommand(parseArgs(["add", other.dir, "--yes"])));
+      const decoy = readRecord(other.dir)?.decoys[0]?.path ?? "";
+      writeFileSync(
+        join(other.dir, "app/robots.ts"),
+        `export default () => ({ rules: { disallow: "${decoy}" } });\n`,
+      );
+      writeFileSync(
+        join(other.dir, "app/sitemap.ts"),
+        `export default () => [{ url: "https://x.invalid${decoy}" }];\n`,
+      );
+      writeFileSync(join(other.dir, "components/Csv.tsx"), `export const u = "${decoy}-csv";\n`);
+      writeFileSync(join(other.dir, "components/Link.tsx"), `export const u = "${decoy}";\n`);
+      const r = await scan(other.dir, { online: false, checks: ["SEC-01"] });
+      expect([...r.tripwires.problems].sort()).toEqual(
+        [
+          `The decoy path ${decoy} appears in robots.txt; decoys must never be linked or listed.`,
+          `The decoy path ${decoy} appears in the sitemap; decoys must never be linked or listed.`,
+          `The decoy path ${decoy} appears in components/Link.tsx; decoys must never be linked or listed.`,
+        ].sort(),
+      );
+      expect(r.summaryLine).toMatch(/3 tripwire problems/);
+      const layout = join(other.dir, "app/layout.tsx");
+      writeFileSync(layout, readFileSync(layout, "utf8").replace("<HimayaLure />", ""));
+      const r2 = await scan(other.dir, { online: false, checks: ["SEC-01"] });
+      expect(r2.tripwires.problems).toContain(
+        "The lure was removed from app/layout.tsx, so it no longer reaches the page.",
+      );
+    } finally {
+      other.cleanup();
+    }
+  }, 60_000);
 });

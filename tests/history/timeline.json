@@ -1,0 +1,32 @@
+{
+  "note": "A scripted git history for the exposure time machine (ROADMAP M4d). Built in a temp folder by tests/history/build.ts; git history can't live inside this repo's fixtures. The app starts as secure-store (the shop with every weakness fixed), so it starts safe. The secret is obviously fake and is made at run time ({{FAKE_STRIPE_KEY}}).",
+  "base": "secure-store",
+  "start": "2026-09-01T10:00:00Z",
+  "commits": [
+    { "day": 0, "message": "Initial shop", "base": true },
+    {
+      "day": 10,
+      "message": "Show recent orders on the public dashboard",
+      "write": {
+        "supabase/migrations/20260911000000_dashboard.sql": "-- Quick way to let the dashboard read orders.\nalter table public.orders disable row level security;\n"
+      }
+    },
+    {
+      "day": 20,
+      "message": "Add payment settings",
+      "write": {
+        "lib/payment-settings.ts": "export const STRIPE_SECRET = \"{{FAKE_STRIPE_KEY}}\";\n"
+      }
+    },
+    {
+      "day": 25,
+      "message": "Move payment settings to the environment",
+      "delete": ["lib/payment-settings.ts"]
+    },
+    {
+      "day": 40,
+      "message": "Update the README",
+      "write": { "README.md": "# Gift shop\n\nA small shop.\n" }
+    }
+  ]
+}

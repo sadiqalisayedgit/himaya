@@ -37,6 +37,7 @@ export function toJson(r: ScanResult): string {
       })),
       promiseChanges: r.promiseChanges.map((c) => untrusted(c)),
       tripwires: { set: r.tripwires.set, problems: r.tripwires.problems.map((p) => untrusted(p)) },
+      openFor: r.openFor,
       guardIgnored: r.guardIgnored.map((g) => ({
         rule: untrusted(g.rule),
         reason: untrusted(g.reason),

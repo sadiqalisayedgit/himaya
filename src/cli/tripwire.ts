@@ -3,12 +3,19 @@ import { createInterface } from "node:readline/promises";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { flagString, type Args } from "./args.js";
-import { commitFiles, GitRefused, ignoredByGit, startBranch } from "../engine/git-branch.js";
+import {
+  assertClean,
+  commitFiles,
+  GitRefused,
+  ignoredByGit,
+  startBranch,
+} from "../engine/git-branch.js";
 import {
   DEFAULT_LURE_NAME,
   TripwireRefused,
   listTripwires,
   planTripwires,
+  assertInside,
   readRecord,
   testTripwires,
   writeTripwires,
@@ -56,7 +63,9 @@ export async function tripwireCommand(args: Args): Promise<number> {
         [
           "Himaya will add tripwires on a new branch (himaya/tripwires), never on main:",
           ...plan.decoys.map((d) => `  · decoy path ${d.path} (your app doesn't use it)`),
-          `  · a lure key ${plan.lureName} in the page (it grants nothing)`,
+          plan.layout
+            ? `  · a lure key ${plan.lureName} in the page (it grants nothing)`
+            : `  · a lure key ${plan.lureName} (grants nothing); Himaya can't place it in your page, so you'll add <HimayaLure /> to your root layout yourself`,
           "  · middleware that only watches: every request continues unchanged",
           "A hit alerts you through HIMAYA_ALERT_WEBHOOK (your own Slack or Discord webhook). Tripwires detect probing; they don't block it.",
           "",
@@ -72,10 +81,13 @@ export async function tripwireCommand(args: Args): Promise<number> {
         out("Tripwires not added.\n");
         return 0;
       }
+      // Every check before anything is written: a refusal leaves the project exactly as it was.
+      assertClean(folder);
       if (!ignoredByGit(folder, ".env.local"))
         throw new TripwireRefused(
           ".env.local isn't ignored by git, so Himaya won't write the lure value there. Add it to .gitignore first.",
         );
+      assertInside(folder, ".env.local");
       startBranch(folder, BRANCH);
       const written = writeTripwires(folder, plan);
       const envPath = join(folder, ".env.local");
@@ -89,6 +101,11 @@ export async function tripwireCommand(args: Args): Promise<number> {
       out(
         [
           `Added tripwires on the branch ${BRANCH}: ${written.files.join(", ")}.`,
+          ...(written.record.layout
+            ? []
+            : [
+                "The lure isn't in your pages yet: add <HimayaLure /> (from himaya/Lure) inside <body> in your root layout.",
+              ]),
           `The lure value is in .env.local (not committed). Before deploying, add ${plan.lureName} with that value, and HIMAYA_ALERT_WEBHOOK, in your hosting settings.`,
           "Check them with: himaya tripwire test. Then open a pull request for the branch.",
           "",

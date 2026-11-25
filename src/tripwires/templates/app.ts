@@ -26,27 +26,34 @@ export function tripwireSource(c: TripwireConfig): string {
 
 const DECOYS: { id: string; path: string }[] = ${JSON.stringify(c.decoys)};
 const LURE_ID = ${lit(c.lure.id)};
-const LURE_NAME = ${lit(c.lure.name)};
-const MAX_PER_MINUTE = 5;
+const MAX_PER_MINUTE = 5; // per running instance of the app
 
 let windowStart = 0;
 let sentInWindow = 0;
 let suppressed = 0;
 
 type Hit = { tripwire: string; path: string; method: string; userAgent: string; ip: string };
+type Deps = { send: typeof fetch; now: () => number; log: (line: string) => void };
 
 /** First address from the proxy header, shortened to /24 (IPv4) or /48 (IPv6) unless opted in. */
 function clientIp(headers: Headers): string {
-  const raw = (headers.get("x-forwarded-for") ?? headers.get("x-real-ip") ?? "").split(",")[0]?.trim() ?? "";
-  if (process.env.HIMAYA_ALERT_FULL_IP === "1") return raw;
-  if (/^\\d+\\.\\d+\\.\\d+\\.\\d+$/.test(raw)) return raw.replace(/\\.\\d+$/, ".0/24");
-  if (raw.includes(":")) return raw.split(":").slice(0, 3).join(":") + "::/48";
-  return raw ? "hidden" : "";
+  let raw = (headers.get("x-forwarded-for") ?? headers.get("x-real-ip") ?? "").split(",")[0]?.trim() ?? "";
+  if (process.env.HIMAYA_ALERT_FULL_IP === "1") return raw.slice(0, 64);
+  const v4 = /^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.\\d{1,3}(:\\d+)?$/.exec(raw);
+  if (v4) return \`\${v4[1]}.\${v4[2]}.\${v4[3]}.0/24\`;
+  raw = (raw.replace(/^\\[([^\\]]+)\\](:\\d+)?$/, "$1").split("%")[0] ?? "").toLowerCase();
+  if (!/^[0-9a-f:]+$/.test(raw) || !raw.includes(":")) return raw ? "hidden" : "";
+  const [head = "", tail] = raw.split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail ? tail.split(":") : [];
+  const full = tail === undefined ? h : [...h, ...Array<string>(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t];
+  if (full.length !== 8) return "hidden";
+  return full.slice(0, 3).map((x) => x.replace(/^0+(?=.)/, "")).join(":") + "::/48";
 }
 
-/** The lure value, from the app's own environment (it is in the browser bundle by design). */
+/** The lure value from the app's environment, read by name so Next.js can include it. */
 function lureValue(): string {
-  const v = process.env[LURE_NAME];
+  const v = process.env.${c.lure.name};
   return typeof v === "string" && v.length >= 24 ? v : "";
 }
 
@@ -57,21 +64,19 @@ async function carriesLure(request: Request, url: URL): Promise<boolean> {
   for (const [, value] of request.headers) if (value.includes(lure)) return true;
   const type = request.headers.get("content-type") ?? "";
   const size = Number(request.headers.get("content-length") ?? "0");
-  if (request.body && size > 0 && size <= 65536 && /form|json|text/.test(type)) {
-    try {
-      return (await request.clone().text()).includes(lure);
-    } catch {
-      return false;
-    }
+  if (!request.body || size <= 0 || size > 65536 || !/form|json|text/.test(type)) return false;
+  try {
+    return (await request.clone().text()).includes(lure);
+  } catch {
+    return false;
   }
-  return false;
 }
 
 /** Records the hit as a security event and, if set, posts it to the owner's own webhook. */
-async function alert(hit: Hit, send: typeof fetch): Promise<void> {
-  const event = { event: "tripwire.hit", time: new Date().toISOString(), ...hit };
-  console.warn(\`security:tripwire.hit \${JSON.stringify(event)}\`);
-  const now = Date.now();
+async function alert(hit: Hit, d: Deps): Promise<void> {
+  const event = { event: "tripwire.hit", time: new Date(d.now()).toISOString(), ...hit };
+  d.log(\`security:tripwire.hit \${JSON.stringify(event)}\`);
+  const now = d.now();
   let summary = "";
   if (now - windowStart > 60_000) {
     if (suppressed > 0) summary = \` (and \${suppressed} more in the last minute)\`;
@@ -86,12 +91,15 @@ async function alert(hit: Hit, send: typeof fetch): Promise<void> {
   sentInWindow++;
   const webhook = process.env.HIMAYA_ALERT_WEBHOOK;
   if (!webhook || !/^https:\\/\\//.test(webhook)) return;
-  const text = \`Himaya tripwire \${hit.tripwire} was hit: \${hit.method} \${hit.path}\${summary}\`;
+  // The path comes from the request: no mentions, no markup.
+  const safe = hit.path.replace(/[&<>@]/g, "_").slice(0, 200);
+  const text = \`Himaya tripwire \${hit.tripwire} was hit: \${hit.method} \${safe}\${summary}\`;
   try {
-    await send(webhook, {
+    await d.send(webhook, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text, ...event }),
+      // text: Slack; content and allowed_mentions: Discord.
+      body: JSON.stringify({ text, content: text, allowed_mentions: { parse: [] }, ...event }),
     });
   } catch {
     // An alert that can't be sent never affects the app.
@@ -99,23 +107,16 @@ async function alert(hit: Hit, send: typeof fetch): Promise<void> {
 }
 
 /** Checks one request; never changes it. Call it without waiting (event.waitUntil). */
-export async function tripwire(request: Request, send: typeof fetch = fetch): Promise<void> {
+export async function tripwire(request: Request, deps: Partial<Deps> = {}): Promise<void> {
+  const d: Deps = { send: deps.send ?? fetch, now: deps.now ?? Date.now, log: deps.log ?? console.warn };
   try {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\\/+$/, "") || "/";
-    const decoy = DECOYS.find((d) => d.path === path);
+    const decoy = DECOYS.find((x) => x.path === path);
     const id = decoy ? decoy.id : (await carriesLure(request, url)) ? LURE_ID : null;
     if (!id) return;
-    await alert(
-      {
-        tripwire: id,
-        path,
-        method: request.method,
-        userAgent: (request.headers.get("user-agent") ?? "").slice(0, 200),
-        ip: clientIp(request.headers),
-      },
-      send,
-    );
+    const userAgent = (request.headers.get("user-agent") ?? "").slice(0, 200);
+    await alert({ tripwire: id, path, method: request.method, userAgent, ip: clientIp(request.headers) }, d);
   } catch {
     // Tripwires never break the app.
   }

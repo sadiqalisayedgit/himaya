@@ -1,8 +1,10 @@
 /**
  * The only git writes Himaya makes: start a `himaya/…` branch from the current commit and commit
  * Himaya's own files to it (CLAUDE.md rule 3: never main, never merge, never push). Fixed argument
- * arrays, no shell, the repository's hooks, filters and signing programs switched off: files are
- * stored with `hash-object --no-filters` and `update-index`, never `git add`.
+ * arrays, no shell, hooks, fsmonitor, global attributes and signing switched off, and files stored
+ * with `hash-object --no-filters` and `update-index`, never `git add`. A repository's own
+ * `.git/config` filters could still run while git refreshes its index: they can't come from a
+ * clone, only from someone who already controls this machine's git settings.
  */
 import { execFileSync } from "node:child_process";
 
@@ -17,24 +19,51 @@ const SAFE = [
   "protocol.allow=never",
   "-c",
   "core.pager=cat",
+  "-c",
+  "core.attributesFile=/dev/null",
 ];
 
 export class GitRefused extends Error {}
 
 function run(root: string, args: readonly string[], input?: string): string {
-  return execFileSync("git", [...SAFE, "-C", root, ...args], {
-    encoding: "utf8",
-    timeout: 30_000,
-    input,
-    stdio: ["pipe", "pipe", "pipe"],
-    env: {
-      PATH: process.env.PATH ?? "/usr/bin:/bin",
-      HOME: process.env.HOME ?? "/",
-      GIT_CONFIG_NOSYSTEM: "1",
-      GIT_TERMINAL_PROMPT: "0",
-      LANG: "C",
-    },
-  });
+  try {
+    return execFileSync("git", [...SAFE, "-C", root, ...args], {
+      encoding: "utf8",
+      timeout: 30_000,
+      input,
+      stdio: ["pipe", "pipe", "pipe"],
+      env: {
+        PATH: process.env.PATH ?? "/usr/bin:/bin",
+        HOME: process.env.HOME ?? "/",
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_ATTR_NOSYSTEM: "1",
+        GIT_TERMINAL_PROMPT: "0",
+        LANG: "C",
+      },
+    });
+  } catch (e) {
+    const stderr =
+      typeof e === "object" && e !== null && "stderr" in e && typeof e.stderr === "string"
+        ? e.stderr.split("\n")[0]
+        : "";
+    throw new GitRefused(`git ${args[0] ?? ""} failed${stderr ? `: ${stderr}` : ""}.`);
+  }
+}
+
+/** Refuses unless the tracked files match the last commit and nothing is staged. */
+export function assertClean(root: string): void {
+  for (const args of [
+    ["diff", "--quiet", "--no-ext-diff", "HEAD", "--"],
+    ["diff", "--cached", "--quiet", "--no-ext-diff"],
+  ]) {
+    try {
+      run(root, args);
+    } catch {
+      throw new GitRefused(
+        "This project has uncommitted changes. Commit or stash them first, so Himaya's branch holds only its own files.",
+      );
+    }
+  }
 }
 
 const BRANCH = /^himaya\/[a-z0-9][a-z0-9-]{0,40}$/;
@@ -53,12 +82,13 @@ export function startBranch(root: string, name: string): void {
   if (!BRANCH.test(name) || PROTECTED.has(name))
     throw new GitRefused(`Himaya only writes to its own himaya/ branches, not ${name}.`);
   if (currentBranch(root) === null) throw new GitRefused("This folder isn't a git repository.");
+  let exists = true;
   try {
     run(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`]);
-    throw new GitRefused(`The branch ${name} already exists; review or delete it first.`);
-  } catch (e) {
-    if (e instanceof GitRefused) throw e;
+  } catch {
+    exists = false;
   }
+  if (exists) throw new GitRefused(`The branch ${name} already exists; review or delete it first.`);
   run(root, ["switch", "--quiet", "-c", name]);
 }
 

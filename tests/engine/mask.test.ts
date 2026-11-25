@@ -44,6 +44,7 @@ function result(findings: Finding[]): ScanResult {
     promiseChanges: [],
     guardIgnored: [],
     tripwires: { set: 0, problems: [] },
+    openFor: {},
     summaryLine: "Himaya engine: 1 fix now · 0 next up · 0 later · 0 ignored · 0 checks fine",
     durationMs: 1,
   };

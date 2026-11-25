@@ -55,6 +55,11 @@ export function toTerminal(r: ScanResult, opts: { verbose?: boolean } = {}): str
             `   This also breaks your promise${broken.length > 1 ? "s" : ""}: ${broken.join(", ")}.`,
           );
         out.push(`   ${f.location.file}:${f.location.line}`);
+        const open = r.openFor[f.id];
+        if (open)
+          out.push(
+            `   Open for ${open.days} day${open.days === 1 ? "" : "s"} (since ${open.since}).`,
+          );
         if (f.fix.humanStep) out.push(`   You must also: ${f.fix.humanStep}`);
       }
     });

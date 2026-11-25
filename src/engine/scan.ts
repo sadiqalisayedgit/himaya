@@ -14,6 +14,8 @@ import { PACKS } from "../packs/index.js";
 import { checkPromises, promiseSummary, type PromiseResult } from "../promises/check.js";
 import { promiseChanges } from "../promises/changes.js";
 import { readRecord, tripwireProblems } from "../tripwires/manager.js";
+import { openSince, type OpenFor } from "../history/since.js";
+import type { RankedItem } from "./rank.js";
 import { oneLine } from "./text.js";
 
 export const SCAN_TIME_LIMIT_MS = 60_000;
@@ -35,6 +37,8 @@ export type ScanResult = {
   promises: PromiseResult[];
   /** Promises added, changed or removed on this branch: reported first, in every format. */
   promiseChanges: string[];
+  /** For data and secrets Fix now items, how long the line behind them has been there (git). */
+  openFor: Record<string, OpenFor>;
   /** Tripwires set in this app (decoys and lures) and anything wrong with them. */
   tripwires: { set: number; problems: string[] };
   /** Guard red lines the owner switched off in himaya.md, each with its reason. */
@@ -49,7 +53,10 @@ export type ScanResult = {
 export class ScanError extends Error {}
 
 export function summaryLine(
-  r: Pick<ScanResult, "ranked" | "checksFine"> & { promises?: readonly PromiseResult[] },
+  r: Pick<ScanResult, "ranked" | "checksFine"> & {
+    promises?: readonly PromiseResult[];
+    tripwireProblems?: number;
+  },
 ): string {
   const parts = [
     `${r.ranked.fixNow.length} fix now`,
@@ -60,6 +67,8 @@ export function summaryLine(
   ];
   const promises = promiseSummary(r.promises ?? []);
   if (promises) parts.push(promises);
+  if (r.tripwireProblems)
+    parts.push(`${r.tripwireProblems} tripwire problem${r.tripwireProblems === 1 ? "" : "s"}`);
   return `Himaya engine: ${parts.join(" · ")}`;
 }
 
@@ -141,6 +150,17 @@ export function createContext(
   };
 }
 
+function openForFixNow(root: string, items: readonly RankedItem[]): Record<string, OpenFor> {
+  const out: Record<string, OpenFor> = {};
+  for (const i of items) {
+    const f = i.findings[0];
+    if (!f || !/^(DATA|SEC)-/.test(f.checkId)) continue;
+    const o = openSince(root, f.location.file, f.location.line);
+    if (o) out[f.id] = o;
+  }
+  return out;
+}
+
 function tripwireStatus(ctx: ScanContext): { set: number; problems: string[] } {
   const r = readRecord(ctx.root);
   if (!r) return { set: 0, problems: [] };
@@ -206,12 +226,14 @@ export async function scan(
     // A full scan reports the table count; a scan limited to some checks only builds the
     // database if one of those checks needed it.
     // Promises are part of every full scan (a scan limited to some checks skips them).
-    const promised = options.checks
-      ? { results: [], items: [], errors: [] }
-      : await checkPromises(ctx, findings);
+    const promised =
+      options.checks && !options.promises
+        ? { results: [], items: [], errors: [] }
+        : await checkPromises(ctx, findings);
     const schema = options.checks && !schemaStarted() ? null : await ctx.schema();
     const ranked = rank([...findings, ...promised.items], ctx.profile);
     const partial = { ranked, checksFine };
+    const tripwires = options.replay ? { set: 0, problems: [] } : tripwireStatus(ctx);
     return {
       root: ctx.root,
       stack: describeStack(d),
@@ -229,12 +251,17 @@ export async function scan(
       notes: ctx.notes,
       profileErrors: [...ctx.profile.errors, ...promised.errors],
       promises: promised.results,
-      promiseChanges: options.checks ? [] : promiseChanges(ctx.root, ctx.profile),
-      tripwires: tripwireStatus(ctx),
+      promiseChanges: options.checks || options.replay ? [] : promiseChanges(ctx.root, ctx.profile),
+      tripwires,
+      openFor: options.checks || options.replay ? {} : openForFixNow(ctx.root, ranked.fixNow),
       guardIgnored: ctx.profile.guardIgnore.map((g) => ({ rule: g.rule, reason: g.reason })),
       online: options.online,
       onlineChecksRun: [],
-      summaryLine: summaryLine({ ...partial, promises: promised.results }),
+      summaryLine: summaryLine({
+        ...partial,
+        promises: promised.results,
+        tripwireProblems: tripwires.problems.length,
+      }),
       durationMs: Date.now() - started,
     };
   } finally {

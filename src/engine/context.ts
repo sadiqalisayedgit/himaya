@@ -9,6 +9,10 @@ export type ScanOptions = {
   online: boolean;
   /** Run only these checks (ask mode). */
   checks?: readonly string[];
+  /** Check promises even when `checks` limits the scan (the time machine needs both). */
+  promises?: boolean;
+  /** A replay of an old commit: skip everything that reads this folder's own git history. */
+  replay?: boolean;
 };
 
 export type ScanContext = {
