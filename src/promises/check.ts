@@ -185,18 +185,21 @@ export async function checkPromises(
       };
     } else if (CODE_KINDS.has(p.kind)) {
       const r = await checkCodePromise(ctx, p);
+      if (r.status === "invalid") errors.push(`Promise ${p.id}: ${r.reason}.`);
       result =
-        r.status === "not-yet"
-          ? { ...base, status: "not-yet", cases: 0, reason: r.reason }
-          : r.status === "broken"
-            ? {
-                ...base,
-                status: "broken",
-                cases: r.cases,
-                firstFailure: r.firstFailure,
-                exposure: "public",
-              }
-            : { ...base, status: "kept", cases: r.cases };
+        r.status === "invalid"
+          ? { ...base, status: "invalid", cases: 0, reason: r.reason }
+          : r.status === "not-yet"
+            ? { ...base, status: "not-yet", cases: 0, reason: r.reason }
+            : r.status === "broken"
+              ? {
+                  ...base,
+                  status: "broken",
+                  cases: r.cases,
+                  firstFailure: r.firstFailure,
+                  exposure: "public",
+                }
+              : { ...base, status: "kept", cases: r.cases };
     } else {
       result = {
         ...base,

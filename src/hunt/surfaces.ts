@@ -2,14 +2,15 @@
  * `himaya surfaces`: the parts of an app hunters look at, listed by the engine (docs/ARCHITECTURE:
  * Hunt mode). For now database surfaces: tables (with columns) and database functions, each with
  * the migration files that define it and the promise kinds that apply, most sensitive first.
- * M5, M6 and M7b add routes, payment flows and AI tools.
+ * Routes and server actions from M5; M6 and M7b add payment flows and AI tools.
  */
 import type { ScanContext } from "../engine/context.js";
 import type { Schema, TableInfo } from "../engine/schema.js";
+import { routeHandlers, serverActions, WRITE_METHODS } from "../engine/code.js";
 
 export type Surface = {
   id: string;
-  kind: "table" | "function";
+  kind: "table" | "function" | "route" | "action";
   name: string;
   sensitive: boolean;
   files: string[];
@@ -82,7 +83,52 @@ export function databaseSurfaces(ctx: ScanContext, schema: Schema): Surface[] {
   );
 }
 
+/** The URL path an App Router or Pages Router API file serves ("/api/orders/[id]"). */
+export function urlOf(path: string): string | null {
+  const m =
+    /^(?:src\/)?app\/(.*?)\/?route\.(?:tsx|jsx|ts|js|mjs)$/.exec(path) ??
+    /^(?:src\/)?pages\/(api\/.*?)(?:\/index)?\.(?:tsx|jsx|ts|js)$/.exec(path);
+  if (!m) return null;
+  const segs = (m[1] ?? "")
+    .split("/")
+    .filter((x) => x && !/^\(.*\)$/.test(x) && !x.startsWith("@"));
+  return "/" + segs.join("/");
+}
+
+/** Routes and server actions (M5): admin and writing ones first. */
+export function codeSurfaces(ctx: ScanContext): Surface[] {
+  const code = ctx.code();
+  const out: Surface[] = [];
+  for (const [path, sf] of code.files) {
+    const url = urlOf(path);
+    const handlers = routeHandlers(path, sf);
+    if (url && handlers.length)
+      out.push({
+        id: `route:${url}`,
+        kind: "route",
+        name: `${handlers.map((h) => h.method).join(",")} ${url}`,
+        sensitive: /admin/.test(url) || handlers.some((h) => WRITE_METHODS.has(h.method)),
+        files: [path],
+        promiseKinds: ["admin-only-action", "server-price"],
+      });
+    if (code.directives.get(path)?.has("use server"))
+      for (const a of serverActions(path, sf))
+        out.push({
+          id: `action:${path}#${a.method.replace(/^action:/, "")}`,
+          kind: "action",
+          name: a.method.replace(/^action:/, ""),
+          sensitive: /admin/.test(path),
+          files: [path],
+          promiseKinds: ["admin-only-action"],
+        });
+  }
+  return out;
+}
+
 export async function surfaces(ctx: ScanContext, max = 20): Promise<Surface[]> {
   const schema = await ctx.schema();
-  return schema ? databaseSurfaces(ctx, schema).slice(0, max) : [];
+  const all = [...(schema ? databaseSurfaces(ctx, schema) : []), ...codeSurfaces(ctx)];
+  const rank = (s: Surface) =>
+    (s.sensitive ? 0 : 1) * 10 + ["table", "route", "action", "function"].indexOf(s.kind);
+  return all.sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id)).slice(0, max);
 }

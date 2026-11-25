@@ -455,6 +455,20 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | Writing to himaya.md keeps the fence (`yml` or `yaml`) and doesn't re-flow long lines | Owners' formatting should survive a confirm. |
 | The live run's raw hunter answers and `hunt check` output are kept in `tests/hunt/live-run-2026-11-25/`, and the preview says how they were combined | "Verbatim" needs records to check against. |
 
+## Added (25 Nov 2026): access and injection checks (M5)
+
+| Decision | Why |
+|---|---|
+| A login check is a call that asks the server who the user is (Supabase `auth.getUser/getSession/getClaims`, NextAuth `getServerSession`/`auth()`, Clerk `currentUser`/`auth()`), or a call to a project helper whose own body makes one. Helpers come only from ordinary server files: route handlers, pages, layouts and browser code never count | Route handlers named `GET` made every other `GET` look protected. |
+| An admin check also reads a role the user can't edit (a profiles column such as `is_admin`, `app_metadata.role`, a role claim); anything read from `user_metadata` never counts. ACCESS-02 looks at files under an `admin` folder and the server-action files admin pages import; a page is guarded by its own server-side check or a layout above it | CHECKS.md: role from data the user can't change, checked on the server. |
+| ACCESS-01 skips routes whose path names a webhook or that verify a signature (PAY-02's job) and `public_write_tables`; a session check in `middleware.ts` makes it low | CHECKS.md's "Not a finding when". |
+| ACCESS-03 treats a table as sensitive when the profile lists it or it has an owner column; owner-only row security (and a client that isn't the admin client) makes it low | The context downgrade in CHECKS.md. |
+| ACCESS-04 accepts a redirect target that passes through a check for a leading `/` and a rejected `//`, in the handler or in a helper it calls | The safe form in CHECKS.md, wherever it lives. |
+| ACCESS-05 counts any login call or a login/sign-in page anywhere in the app as "has a login" | Quiet beats loud: a wrong "no login at all" would be alarming. |
+| INJ-01 follows request values one function deep (v0.1). Shell and `vm` sinks count only in files that import `child_process` or `vm` (`eval` and `new Function` always); values first passed through `Number`, `parseInt`, `z.enum`, `.uuid()` and similar strict schemas don't count; fetches are fine when the function checks an allow-list of hosts; file paths when they are resolved and checked against a root | A RegExp's `.exec` was read as a shell command; the rest mirrors CHECKS.md. |
+| `admin-only-action` promises are checked now: each listed route must exist, and each page and handler serving it must check the admin role on the server. Routes in `server-price` promises must exist too (their checking comes with M6) | The kinds M5 feeds; unknown names are errors. |
+| `himaya surfaces` now lists routes and server actions after tables (admin and writing ones first) | ROADMAP M4f: routes and server actions from M5. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

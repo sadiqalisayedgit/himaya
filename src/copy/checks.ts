@@ -23,6 +23,36 @@ export const CHECK_COPY: Record<string, CheckCopy> = {
     humanStep: () =>
       "This secret is in your git history. Removing the file doesn't un-leak it: rotate the key.",
   },
+  "ACCESS-01": {
+    says: (what) => `Anyone can ${what} without logging in.`,
+    explain: (where) =>
+      `${where} writes to your database without first checking who is asking, so anyone who finds the address can do it. The fix checks the login at the top and refuses anyone who isn't signed in.`,
+  },
+  "ACCESS-02": {
+    says: () => "A normal customer can use your admin functions if they know the address.",
+    explain: (what) =>
+      `${what}. Hiding a link or checking in the browser doesn't stop someone calling the address directly. The fix checks on the server, from data the user can't edit, that the caller is an admin.`,
+  },
+  "ACCESS-03": {
+    says: (thing) => `Changing the number in the address bar shows another customer's ${thing}.`,
+    explain: (what) =>
+      `${what}, without checking that it belongs to the person asking, so anyone who changes the ID sees someone else's. The fix adds an owner filter (and row security, if it's missing).`,
+  },
+  "ACCESS-04": {
+    says: () => "Your login page can be used to send people to a fake website.",
+    explain: (file) =>
+      `${file} redirects to an address taken from the link itself, so an attacker can send your users a real login link that lands them on their own look-alike site. The fix only allows paths on your own site.`,
+  },
+  "ACCESS-05": {
+    says: (data) => `Anyone with the link can open this app and see ${data}: there's no login.`,
+    explain: (what) =>
+      `${what}, and nothing in the app checks who is asking. The fix puts a login gate in front of every page and route except the login page.`,
+  },
+  "INJ-01": {
+    says: (sink) => `Text typed by a visitor can reach ${sink} directly.`,
+    explain: (what) =>
+      `${what}, without checking or escaping it, so a visitor can change what it does. The fix validates the input and uses safe forms (query values instead of built strings, plain text instead of HTML, an allow-list of hosts, paths kept inside one folder).`,
+  },
   "SEC-03": {
     says: () => "Code that bypasses all your database protections can be loaded in the browser.",
     explain: (file) =>
