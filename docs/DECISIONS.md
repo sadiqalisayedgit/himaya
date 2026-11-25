@@ -318,6 +318,21 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | Each test process keeps a copy of a fresh, empty PGlite in memory and starts later databases from it (never from disk) | A fresh PGlite takes about 2 s to start and a restored copy about 0.4 s; the suite went from 169 s to 112 s, back under the two-minute limit. |
 | Each promise result records how long its check took (`ms`) | The done-when needs each grid under 3 seconds, and it helps spot slow grids. |
 
+## Added (25 Nov 2026): after the M4a independent review
+
+| Decision | Why |
+|---|---|
+| Every update, delete and insert case first runs as the database owner in a rolled-back savepoint; a data error there makes the promise "Can't check", and only a trigger or permission stopping the owner too counts as "nobody can" | A test value rejected by a CHECK constraint was being read as a user's refusal, turning broken promises into Kept. |
+| Changed values respect CHECK lists and enum labels, and the grid uses the first column the owner can actually change | Same cause: `'-changed'` on a `status in ('draft','final')` column. |
+| Each grid has legitimate-use cases (the owner reads their row, a sharee reads, an active subscriber reads, a team-mate reads, a visitor reads a public row); if one fails the promise is "Can't check", never Kept | A grid that refuses everything for an unrelated reason (missing grants) would otherwise read as Kept. |
+| `hidden-columns` gives each hidden column a distinctive value, adds one related row in every table that references it (so joining views have data), and checks zero-argument functions that read it; functions with arguments are left to DATA-05 | Nullable columns stayed NULL and joined views were empty, so the checks always passed. Himaya can't guess what a function's arguments mean. |
+| `role-only-column` also tries updatable views over the table and functions that update the column, calling them with the row's ID; a function whose arguments Himaya can't fill makes the promise "Can't check" | PROMISES.md requires "through every function or view that can reach it". |
+| `subscribers-only` tries an "expired" subscriber only when the promise names an expired value or an end-date column | Otherwise the "expired" user was really an active one, which invented a broken promise. |
+| `tenant-isolation` makes team rows through foreign keys, two members per team, and tries reading, changing, deleting, adding a row to another team and moving a row into another team | Random team IDs failed the foreign key, so the promise was always "Can't check". |
+| Unknown tables and columns anywhere in a promise make it "Invalid" (listed as a profile problem and counted in the summary line, like a promise that can't be read at all) | The checklist says unknown names are errors, and an invalid promise must not silently drop out of "N broken". |
+| Changes to `role_membership`, `seed`, `sensitive_tables` and `public_tables` on a branch are reported first, with promise changes | They change what the grids test without touching any promise. |
+| Not tried (recorded, not hidden): admins in `own-rows` (the read-back says "not covered"), editor roles as viewers in `audience` (the format doesn't say what editors may see), visitors and strangers in `blocks` (the promise is about the blocked person only), listing files separately from opening them (both are a select on `storage.objects`) | Each would need a meaning the v1 format doesn't give. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

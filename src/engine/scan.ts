@@ -213,7 +213,7 @@ export async function scan(
       notes: ctx.notes,
       profileErrors: [...ctx.profile.errors, ...promised.errors],
       promises: promised.results,
-      promiseChanges: options.checks ? [] : promiseChanges(ctx.root, ctx.profile.promises),
+      promiseChanges: options.checks ? [] : promiseChanges(ctx.root, ctx.profile),
       online: options.online,
       onlineChecksRun: [],
       summaryLine: summaryLine({ ...partial, promises: promised.results }),

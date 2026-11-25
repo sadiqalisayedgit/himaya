@@ -13,17 +13,22 @@ type Request = { id: number; kind: "exec" | "query" | "close"; sql: string; para
  * same process takes a fraction of that. The copy is always of a fresh, empty database made by
  * this process (never from disk), and is taken before any project SQL runs.
  */
+/** This worker's own copy, for the next database it opens after a close. */
+let localSnapshot: ArrayBuffer | null = null;
+
 async function open(port: NonNullable<typeof parentPort>): Promise<PGlite> {
   const data: unknown = workerData;
   const snapshot =
     data && typeof data === "object" && "snapshot" in data && data.snapshot instanceof ArrayBuffer
       ? data.snapshot
       : null;
-  if (snapshot) return PGlite.create({ loadDataDir: new Blob([snapshot]) });
+  const copy = snapshot ?? localSnapshot;
+  if (copy) return PGlite.create({ loadDataDir: new Blob([copy]) });
   const db = await PGlite.create();
   try {
     const blob = await db.dumpDataDir("none");
-    const bytes = await blob.arrayBuffer();
+    localSnapshot = await blob.arrayBuffer();
+    const bytes = localSnapshot.slice(0);
     port.postMessage({ id: 0, ok: true, snapshot: bytes }, [bytes]);
   } catch {
     // No copy: later databases start the slow way.
@@ -41,6 +46,8 @@ if (port) {
         const db = await ready;
         if (msg.kind === "close") {
           await db.close();
+          // The next database this worker serves starts fresh from the empty copy.
+          ready = null;
           port.postMessage({ id: msg.id, ok: true });
           return;
         }
@@ -52,10 +59,15 @@ if (port) {
         const r = await db.query(msg.sql, msg.params ?? []);
         port.postMessage({ id: msg.id, ok: true, rows: r.rows });
       } catch (e) {
+        const code =
+          typeof e === "object" && e !== null && "code" in e && typeof e.code === "string"
+            ? e.code
+            : undefined;
         port.postMessage({
           id: msg.id,
           ok: false,
           error: e instanceof Error ? e.message : String(e),
+          ...(code ? { code } : {}),
         });
       }
     })();

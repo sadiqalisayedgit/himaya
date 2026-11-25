@@ -9,16 +9,34 @@ import { fileURLToPath } from "node:url";
 
 export class StatementTimeout extends Error {}
 
+/** A statement Postgres refused, with its SQLSTATE code when known (42501: permission, P0001: raised). */
+export class DbError extends Error {
+  constructor(
+    message: string,
+    readonly code: string | undefined,
+  ) {
+    super(message);
+  }
+}
+
 type Reply = {
   id: number;
   ok: boolean;
   rows?: unknown[];
   error?: string;
+  code?: string;
   snapshot?: ArrayBuffer;
 };
 
 /** A copy of a fresh, empty database made by this process; see pg-worker.ts. */
 let emptySnapshot: ArrayBuffer | null = null;
+
+/**
+ * One idle worker kept after a database is closed. Its database was closed; the next user gets a
+ * brand-new database restored from the empty copy, so nothing carries over, but the worker's
+ * already-loaded Postgres engine saves about half a second per scan.
+ */
+const idle: Worker[] = [];
 
 function workerUrl(): URL {
   const js = new URL("./pg-worker.js", import.meta.url);
@@ -35,10 +53,9 @@ export class SafeDb {
   private journal: string[] = [];
 
   private start(): Worker {
-    const w = new Worker(
-      workerUrl(),
-      emptySnapshot ? { workerData: { snapshot: emptySnapshot } } : {},
-    );
+    const w =
+      idle.pop() ??
+      new Worker(workerUrl(), emptySnapshot ? { workerData: { snapshot: emptySnapshot } } : {});
     w.on("message", (r: Reply) => {
       if (r.id === 0) {
         if (r.snapshot instanceof ArrayBuffer) emptySnapshot ??= r.snapshot;
@@ -103,7 +120,7 @@ export class SafeDb {
   async exec(sql: string, opts: { timeoutMs?: number; remember?: boolean } = {}): Promise<void> {
     try {
       const r = await this.send("exec", sql, undefined, opts.timeoutMs ?? DEFAULT_STATEMENT_MS);
-      if (!r.ok) throw new Error(r.error ?? "SQL failed");
+      if (!r.ok) throw new DbError(r.error ?? "SQL failed", r.code);
       if (opts.remember) this.journal.push(sql);
     } catch (e) {
       if (e instanceof StatementTimeout) await this.restart();
@@ -118,7 +135,7 @@ export class SafeDb {
   ): Promise<T[]> {
     try {
       const r = await this.send("query", sql, params, timeoutMs);
-      if (!r.ok) throw new Error(r.error ?? "SQL failed");
+      if (!r.ok) throw new DbError(r.error ?? "SQL failed", r.code);
       return (r.rows ?? []) as T[];
     } catch (e) {
       if (e instanceof StatementTimeout) await this.restart();
@@ -129,12 +146,16 @@ export class SafeDb {
   async close(): Promise<void> {
     const w = this.worker;
     if (!w) return;
+    let closed = false;
     try {
-      await this.send("close", "", undefined, 5_000);
+      closed = (await this.send("close", "", undefined, 5_000)).ok;
     } catch {
-      // Terminated below either way.
+      // Terminated below.
     }
-    await w.terminate();
     this.worker = null;
+    w.removeAllListeners("message");
+    w.removeAllListeners("error");
+    if (closed && idle.length === 0) idle.push(w);
+    else await w.terminate();
   }
 }

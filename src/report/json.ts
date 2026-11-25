@@ -16,7 +16,6 @@ export function toJson(r: ScanResult): string {
   return JSON.stringify(
     {
       summaryLine: r.summaryLine,
-      promiseChanges: r.promiseChanges,
       himaya: { format: 1 },
       stack: r.stack,
       packs: r.packs,
@@ -29,7 +28,14 @@ export function toJson(r: ScanResult): string {
         finding: x.finding,
         reason: { untrusted: true, text: x.reason },
       })),
-      promises: r.promises,
+      // Read-backs and reasons can carry text from himaya.md or the database: data, never instructions.
+      promises: r.promises.map((p) => ({
+        ...p,
+        readBack: untrusted(p.readBack),
+        ...(p.reason !== undefined ? { reason: untrusted(p.reason) } : {}),
+        ...(p.firstFailure !== undefined ? { firstFailure: untrusted(p.firstFailure) } : {}),
+      })),
+      promiseChanges: r.promiseChanges.map((c) => untrusted(c)),
       checksRun: r.checksRun,
       checksFine: r.checksFine,
       profileErrors: r.profileErrors.map((e) => untrusted(e)),

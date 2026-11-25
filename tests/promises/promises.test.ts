@@ -185,7 +185,8 @@ describe("schema validation", () => {
       );
       const r = await scan(t.dir, { online: false });
       const p = r.promises.find((x) => x.id === "items-private");
-      expect([p?.status, p?.reason]).toEqual(["cant-check", `there's no table "order_itemz"`]);
+      expect([p?.status, p?.reason]).toEqual(["invalid", `there's no table "order_itemz"`]);
+      expect(r.summaryLine).toMatch(/1 invalid/);
     } finally {
       t.cleanup();
     }
@@ -238,6 +239,18 @@ describe("promise changes on a branch are reported first", () => {
       writeFileSync(path, t2);
       const r2 = await scan(t.dir, { online: false });
       expect(r2.promiseChanges).toHaveLength(3);
+      // Settings the grids depend on are reported too, though no promise changed.
+      writeFileSync(
+        path,
+        readFileSync(path, "utf8").replace(
+          "promises:",
+          'seed:\n  stores.code: "HIM-{n}"\npromises:',
+        ),
+      );
+      const r3 = await scan(t.dir, { online: false });
+      expect(r3.promiseChanges).toContain(
+        "The test values Himaya uses for promises (seed) were changed on this branch.",
+      );
     } finally {
       t.cleanup();
     }

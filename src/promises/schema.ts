@@ -102,7 +102,12 @@ export const CODE_KINDS: ReadonlySet<PromiseKind> = new Set([
   "ai-asks-first",
 ]);
 
-export type ParsedPromises = { promises: PromiseSpec[]; errors: string[] };
+export type ParsedPromises = {
+  promises: PromiseSpec[];
+  errors: string[];
+  /** Entries that couldn't be read at all; they still count in the summary line. */
+  invalid: { id: string; reason: string }[];
+};
 
 const ID = /^[a-z0-9][a-z0-9-]{0,59}$/;
 const NAME = /^[a-z_][a-z0-9_]{0,62}$/i;
@@ -321,19 +326,23 @@ function parseOne(raw: Record<string, unknown>, id: string): PromiseSpec {
 export function parsePromises(raw: readonly unknown[]): ParsedPromises {
   const promises: PromiseSpec[] = [];
   const errors: string[] = [];
+  const invalid: { id: string; reason: string }[] = [];
   const seen = new Set<string>();
   raw.forEach((entry, i) => {
     if (!isRecord(entry)) {
       errors.push(`Promise ${i + 1} must be a set of keys.`);
+      invalid.push({ id: `promise-${i + 1}`, reason: "it must be a set of keys" });
       return;
     }
     const id = entry.id;
     if (typeof id !== "string" || !ID.test(id)) {
       errors.push(`Promise ${i + 1} needs an id (lowercase letters, digits and dashes).`);
+      invalid.push({ id: `promise-${i + 1}`, reason: "it needs a valid id" });
       return;
     }
     if (seen.has(id)) {
       errors.push(`Two promises share the id "${id}".`);
+      invalid.push({ id: `${id} (second)`, reason: "another promise has the same id" });
       return;
     }
     seen.add(id);
@@ -344,8 +353,10 @@ export function parsePromises(raw: readonly unknown[]): ParsedPromises {
     try {
       promises.push(parseOne(entry, id));
     } catch (e) {
-      errors.push(`Promise ${id}: ${e instanceof Bad ? e.message : "couldn't be read"}.`);
+      const reason = e instanceof Bad ? e.message : "couldn't be read";
+      errors.push(`Promise ${id}: ${reason}.`);
+      invalid.push({ id, reason });
     }
   });
-  return { promises, errors };
+  return { promises, errors, invalid };
 }

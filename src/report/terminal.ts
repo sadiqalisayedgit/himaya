@@ -67,7 +67,9 @@ export function toTerminal(r: ScanResult, opts: { verbose?: boolean } = {}): str
             ? `Broken · ${p.firstFailure ?? "a case failed"}${p.mergedInto.length ? " (part of a problem above)" : ""}`
             : p.status === "cant-check"
               ? `Can't check · ${p.reason ?? ""}`
-              : `Not checkable yet · ${p.reason ?? "review this yourself"}`;
+              : p.status === "invalid"
+                ? `Invalid · ${p.reason ?? "fix this promise in himaya.md"}`
+                : `Not checkable yet · ${p.reason ?? "review this yourself"}`;
       out.push(`- ${p.id}: ${line}`);
     }
     out.push("");

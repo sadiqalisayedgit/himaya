@@ -12,7 +12,7 @@ import { readBack } from "./readback.js";
 import { checkDatabasePromise } from "./db.js";
 import { checkCodePromise } from "./code.js";
 
-export type PromiseStatus = "kept" | "broken" | "cant-check" | "not-yet";
+export type PromiseStatus = "kept" | "broken" | "cant-check" | "not-yet" | "invalid";
 
 export type PromiseResult = {
   id: string;
@@ -70,9 +70,34 @@ function unknownNames(p: PromiseSpec, schema: Schema | null): string[] {
           column(p.table, x.column);
           if (x.via) column(x.via.table, x.via.column);
         }
+      const ref = (r: { table: string; userColumn: string; otherColumn: string }) => {
+        column(r.table, r.userColumn);
+        column(r.table, r.otherColumn);
+      };
+      if (p.kind === "shared-with") {
+        ref(p.shares);
+        if (p.revoked) column(p.shares.table, p.revoked);
+      }
       if (p.kind === "role-only-column") column(p.table, p.column);
-      if (p.kind === "audience") column(p.table, p.visibility);
-      if (p.kind === "subscribers-only") column(p.entitlement.table, p.status.column);
+      if (p.kind === "audience") {
+        column(p.table, p.visibility);
+        if (p.followers) ref(p.followers);
+        if (p.publishAt) column(p.table, p.publishAt);
+      }
+      if (p.kind === "subscribers-only") {
+        ref(p.entitlement);
+        column(p.entitlement.table, p.status.column);
+        if (p.premium) column(p.table, p.premium);
+        if (p.endsAt) column(p.entitlement.table, p.endsAt);
+      }
+      if (p.kind === "blocks") {
+        ref(p.blocks);
+        if (p.contact) ref(p.contact);
+      }
+      if (p.kind === "tenant-isolation") {
+        column(p.table, p.tenant);
+        ref(p.members);
+      }
     }
   }
   if (p.kind === "hidden-columns") for (const c of p.columns) column(c.table, c.column);
@@ -85,8 +110,17 @@ export async function checkPromises(
   ctx: ScanContext,
   findings: Finding[],
 ): Promise<{ results: PromiseResult[]; items: Finding[]; errors: string[] }> {
-  const { promises, errors } = parsePromises(ctx.profile.promises);
-  const results: PromiseResult[] = [];
+  const { promises, errors, invalid } = parsePromises(ctx.profile.promises);
+  const results: PromiseResult[] = invalid.map((i) => ({
+    id: i.id,
+    kind: "unchecked" as const,
+    status: "invalid" as const,
+    cases: 0,
+    readBack: "Himaya can't read this promise, so it isn't checked.",
+    reason: i.reason,
+    mergedInto: [],
+    ms: 0,
+  }));
   const items: Finding[] = [];
   if (!promises.length) return { results, items, errors };
   const schema = promises.some((p) => DATABASE_KINDS.has(p.kind)) ? await ctx.schema() : null;
@@ -113,9 +147,12 @@ export async function checkPromises(
       });
       continue;
     }
-    const unknown = unknownNames(p, schema);
+    const unknown = [...new Set(unknownNames(p, schema))];
     if (unknown.length) {
-      results.push({ ...base, status: "cant-check", cases: 0, reason: unknown.join("; ") });
+      // Unknown names are errors in the promise, never guesses (PROMISES.md: safety rules).
+      const reason = unknown.join("; ");
+      errors.push(`Promise ${p.id}: ${reason}.`);
+      results.push({ ...base, status: "invalid", cases: 0, reason });
       continue;
     }
     let result: PromiseResult;
@@ -202,5 +239,6 @@ export function promiseSummary(results: readonly PromiseResult[]): string {
   const parts = [`${n("kept")} promise${n("kept") === 1 ? "" : "s"} kept`, `${n("broken")} broken`];
   if (n("cant-check")) parts.push(`${n("cant-check")} can't check`);
   if (n("not-yet")) parts.push(`${n("not-yet")} not checkable yet`);
+  if (n("invalid")) parts.push(`${n("invalid")} invalid`);
   return parts.join(" · ");
 }

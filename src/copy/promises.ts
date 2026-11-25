@@ -89,4 +89,5 @@ export const PROMISE_STATUS = {
   broken: "Broken",
   "cant-check": "Can't check",
   "not-yet": "Not checkable yet",
+  invalid: "Invalid",
 } as const;
