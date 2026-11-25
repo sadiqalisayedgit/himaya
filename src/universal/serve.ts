@@ -27,7 +27,8 @@ export async function startApp(
   argv: readonly string[],
   cwd: string,
   env: Record<string, string>,
-  readyMs = 20_000,
+  // Generous: on a busy machine a small app can take a while to start listening.
+  readyMs = 60_000,
 ): Promise<RunningApp> {
   const [cmd, ...args] = argv;
   if (!cmd) throw new Error("No command to start the app.");

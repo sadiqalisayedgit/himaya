@@ -210,7 +210,9 @@ describe("refused variants never run (live-run finding)", () => {
       );
       const report = await universalRun(fixture("plain-node-api"), d, { acceptDetected: true });
       const p2 = report.results.find((x) => x.lead.id === "P2");
-      expect(p2?.fixed).toBe(true);
+      expect(p2?.fixed, `${p2?.reason} ${JSON.stringify(p2?.attempts.map((a) => a.reason))}`).toBe(
+        true,
+      );
       expect(p2?.refusedVariants).toEqual([
         { file: "p2-z.test.mjs", reason: "names the host example.com" },
       ]);
@@ -382,7 +384,7 @@ describe("M2b/M2c review fixes", () => {
         }),
       );
       const r = await universalRun(d, runDir, { serve: true, deep: false });
-      expect(r.results[0]?.label).toBe("Confirmed by running");
+      expect(r.results[0]?.label, r.results[0]?.reason).toBe("Confirmed by running");
     } finally {
       rmSync(d, { recursive: true, force: true });
       rmSync(runDir, { recursive: true, force: true });
