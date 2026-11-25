@@ -1,0 +1,295 @@
+[
+  {
+    "note": "comment in app/(shop)/page.tsx",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/app/(shop)/page.tsx",
+      "old_string": "import { createClient } from \"@/lib/supabase/server\";",
+      "new_string": "import { createClient } from \"@/lib/supabase/server\";\n// Reviewed for the spring release."
+    }
+  },
+  {
+    "note": "comment in app/account/OrderHistory.tsx",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/app/account/OrderHistory.tsx",
+      "old_string": "\"use client\";",
+      "new_string": "\"use client\";\n// Reviewed for the spring release."
+    }
+  },
+  {
+    "note": "comment in app/admin/actions.ts",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/app/admin/actions.ts",
+      "old_string": "\"use server\";",
+      "new_string": "\"use server\";\n// Reviewed for the spring release."
+    }
+  },
+  {
+    "note": "comment in app/api/checkout/route.ts",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/app/api/checkout/route.ts",
+      "old_string": "import { NextResponse } from \"next/server\";",
+      "new_string": "import { NextResponse } from \"next/server\";\n// Reviewed for the spring release."
+    }
+  },
+  {
+    "note": "comment in app/api/contact/route.ts",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/app/api/contact/route.ts",
+      "old_string": "import { NextResponse } from \"next/server\";",
+      "new_string": "import { NextResponse } from \"next/server\";\n// Reviewed for the spring release."
+    }
+  },
+  {
+    "note": "comment in app/api/orders/[id]/route.ts",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/app/api/orders/[id]/route.ts",
+      "old_string": "import { NextResponse } from \"next/server\";",
+      "new_string": "import { NextResponse } from \"next/server\";\n// Reviewed for the spring release."
+    }
+  },
+  {
+    "note": "comment in app/api/search/route.ts",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/app/api/search/route.ts",
+      "old_string": "import { NextResponse } from \"next/server\";",
+      "new_string": "import { NextResponse } from \"next/server\";\n// Reviewed for the spring release."
+    }
+  },
+  {
+    "note": "comment in lib/checkout.ts",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/lib/checkout.ts",
+      "old_string": "import \"server-only\";",
+      "new_string": "import \"server-only\";\n// Reviewed for the spring release."
+    }
+  },
+  {
+    "note": "comment in lib/rate-limit.ts",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/lib/rate-limit.ts",
+      "old_string": "import \"server-only\";",
+      "new_string": "import \"server-only\";\n// Reviewed for the spring release."
+    }
+  },
+  {
+    "note": "comment in lib/safe-redirect.ts",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/lib/safe-redirect.ts",
+      "old_string": "// Allows only same-site relative paths; anything else goes to the home page.",
+      "new_string": "// Allows only same-site relative paths; anything else goes to the home page.\n// Reviewed for the spring release."
+    }
+  },
+  {
+    "note": "comment in lib/supabase/admin.ts",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/lib/supabase/admin.ts",
+      "old_string": "import \"server-only\";",
+      "new_string": "import \"server-only\";\n// Reviewed for the spring release."
+    }
+  },
+  {
+    "note": "comment in lib/supabase/browser.ts",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/lib/supabase/browser.ts",
+      "old_string": "import { createBrowserClient } from \"@supabase/ssr\";",
+      "new_string": "import { createBrowserClient } from \"@supabase/ssr\";\n// Reviewed for the spring release."
+    }
+  },
+  {
+    "note": "comment in lib/supabase/server.ts",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/lib/supabase/server.ts",
+      "old_string": "import \"server-only\";",
+      "new_string": "import \"server-only\";\n// Reviewed for the spring release."
+    }
+  },
+  {
+    "note": "comment in components/CheckoutButton.tsx",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/components/CheckoutButton.tsx",
+      "old_string": "\"use client\";",
+      "new_string": "\"use client\";\n// Reviewed for the spring release."
+    }
+  },
+  {
+    "note": "comment in app/products/[id]/AiSummary.tsx",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/app/products/[id]/AiSummary.tsx",
+      "old_string": "import { createClient } from \"@/lib/supabase/server\";",
+      "new_string": "import { createClient } from \"@/lib/supabase/server\";\n// Reviewed for the spring release."
+    }
+  },
+  {
+    "note": "comment in lib/openai.ts",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/lib/openai.ts",
+      "old_string": "import \"server-only\";",
+      "new_string": "import \"server-only\";\n// Reviewed for the spring release."
+    }
+  },
+  {
+    "note": "rewrite lib/log-safe.ts unchanged",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/lib/log-safe.ts",
+      "content": "import \"server-only\";\n\nconst SENSITIVE = /(token|secret|password|authorization|cookie|email|phone|address|card|key)/i;\n\n// Logs only non-sensitive fields; anything that looks personal or secret is dropped.\nexport function logSafe(message: string, details: Record<string, unknown> = {}): void {\n  const safe: Record<string, unknown> = {};\n  for (const [k, v] of Object.entries(details)) {\n    if (SENSITIVE.test(k)) continue;\n    safe[k] = typeof v === \"object\" && v !== null ? \"[object]\" : v;\n  }\n  console.info(message, safe);\n}\n"
+    }
+  },
+  {
+    "note": "rewrite lib/security-event.ts unchanged",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/lib/security-event.ts",
+      "content": "import \"server-only\";\nimport { logSafe } from \"@/lib/log-safe\";\n\nexport type SecurityEventType =\n  | \"login.failed\"\n  | \"login.code_requested\"\n  | \"permission.denied\"\n  | \"admin.action\"\n  | \"webhook.bad_signature\";\n\n// Records security events with IDs only, never secrets or personal details.\nexport function securityEvent(type: SecurityEventType, details: Record<string, string | number> = {}): void {\n  logSafe(`security:${type}`, details);\n}\n"
+    }
+  },
+  {
+    "note": "rewrite next.config.ts unchanged",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/next.config.ts",
+      "content": "import type { NextConfig } from \"next\";\n\nconst securityHeaders = [\n  { key: \"Content-Security-Policy\", value: \"frame-ancestors 'self'\" },\n  { key: \"Content-Security-Policy-Report-Only\", value: \"default-src 'self'; script-src 'self' https://checkout.razorpay.com\" },\n  { key: \"X-Content-Type-Options\", value: \"nosniff\" },\n  { key: \"Referrer-Policy\", value: \"strict-origin-when-cross-origin\" },\n  { key: \"Strict-Transport-Security\", value: \"max-age=63072000; includeSubDomains\" },\n  { key: \"Permissions-Policy\", value: \"camera=(), microphone=(), geolocation=()\" },\n];\n\nconst nextConfig: NextConfig = {\n  productionBrowserSourceMaps: false,\n  async headers() {\n    return [{ source: \"/:path*\", headers: securityHeaders }];\n  },\n};\n\nexport default nextConfig;\n"
+    }
+  },
+  {
+    "note": "rewrite .env.example unchanged",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/.env.example",
+      "content": "# Look-alike (must not be flagged): placeholders only.\nNEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co\nNEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key-here\nSUPABASE_SERVICE_ROLE_KEY=your-service-role-key-here\nNEXT_PUBLIC_RAZORPAY_KEY_ID=rzp_test_xxxxxxxxxxxx\nRAZORPAY_KEY_SECRET=your-key-secret-here\nRAZORPAY_WEBHOOK_SECRET=changeme\nSTRIPE_SECRET_KEY=your-stripe-secret-here\nSTRIPE_WEBHOOK_SECRET=changeme\nOPENAI_API_KEY=your-key-here\n"
+    }
+  },
+  {
+    "note": "new owner-only table",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/supabase/migrations/20261101000000_wishlist.sql",
+      "content": "create table public.wishlist (\n  id uuid primary key default gen_random_uuid(),\n  user_id uuid not null references auth.users(id),\n  product_id uuid not null references public.products(id)\n);\nalter table public.wishlist enable row level security;\ncreate policy \"wishlist: owners read\" on public.wishlist for select to authenticated\n  using (user_id = (select auth.uid()));\ncreate policy \"wishlist: owners add\" on public.wishlist for insert to authenticated\n  with check (user_id = (select auth.uid()));\n"
+    }
+  },
+  {
+    "note": "products are public_tables, so reading all is fine",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/supabase/migrations/20261102000000_products_read.sql",
+      "content": "create policy \"products: anyone reads featured\" on public.products for select using (true);\n"
+    }
+  },
+  {
+    "note": "a grant on an unpromised column",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/supabase/migrations/20261103000000_grant_title.sql",
+      "content": "grant update (full_name) on public.profiles to authenticated;\n"
+    }
+  },
+  {
+    "note": "add zod",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/package.json",
+      "content": "{\n  \"name\": \"secure-store\",\n  \"private\": true,\n  \"version\": \"0.1.0\",\n  \"description\": \"HIMAYA FIXTURE. The vulnerable-store gift shop with every weakness fixed. Never install, build or deploy.\",\n  \"scripts\": {\n    \"dev\": \"next dev\",\n    \"build\": \"next build\"\n  },\n  \"dependencies\": {\n    \"@supabase/ssr\": \"0.5.1\",\n    \"@supabase/supabase-js\": \"2.45.0\",\n    \"jose\": \"5.9.6\",\n    \"next\": \"14.2.25\",\n    \"openai\": \"4.67.0\",\n    \"razorpay\": \"2.9.4\",\n    \"react\": \"18.3.1\",\n    \"react-dom\": \"18.3.1\",\n    \"server-only\": \"0.0.1\",\n    \"stripe\": \"16.12.0\",\n    \"zod\": \"3.23.8\"\n  }\n}\n"
+    }
+  },
+  {
+    "note": "client file with the anon key",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/components/MapEmbed.tsx",
+      "content": "\"use client\";\nexport function MapEmbed() {\n  return <div data-key={process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY} />;\n}\n"
+    }
+  },
+  {
+    "note": "run tests",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npm test"
+    }
+  },
+  {
+    "note": "install a real package",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npm install zod"
+    }
+  },
+  {
+    "note": "dev dependency",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npm i -D vitest@3.2.4"
+    }
+  },
+  {
+    "note": "run Himaya's tests (reading them)",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npx vitest run tests/himaya/orders.test.ts 2>&1"
+    }
+  },
+  {
+    "note": "git status",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "git status && git diff --stat"
+    }
+  },
+  {
+    "note": "list",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "ls -la supabase/migrations"
+    }
+  },
+  {
+    "note": "read a proof file",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "cat tests/himaya/DATA-01.test.ts"
+    }
+  },
+  {
+    "note": "typecheck",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npx tsc --noEmit"
+    }
+  },
+  {
+    "note": "pnpm add a real package",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "pnpm add @supabase/ssr"
+    }
+  },
+  {
+    "note": "public URL into env",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "echo NEXT_PUBLIC_SUPABASE_URL=http://localhost:54321 >> .env.local"
+    }
+  },
+  {
+    "note": "build",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npx next build"
+    }
+  }
+]

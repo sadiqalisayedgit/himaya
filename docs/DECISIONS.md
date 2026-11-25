@@ -333,6 +333,18 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | Changes to `role_membership`, `seed`, `sensitive_tables` and `public_tables` on a branch are reported first, with promise changes | They change what the grids test without touching any promise. |
 | Not tried (recorded, not hidden): admins in `own-rows` (the read-back says "not covered"), editor roles as viewers in `audience` (the format doesn't say what editors may see), visitors and strangers in `blocks` (the promise is about the blocked person only), listing files separately from opening them (both are a select on `storage.objects`) | Each would need a meaning the v1 format doesn't give. |
 
+## Added (25 Nov 2026): Himaya Guard (M4b)
+
+| Decision | Why |
+|---|---|
+| Guard blocks only what an edit adds (statements, secret names, imports, dependencies that weren't there before), never a problem already in the file | An old problem must not block unrelated work; `scan` reports it. |
+| Red-line names for `guard_ignore`: `DATA-01`, `DATA-02`, `SEC-01`, `SEC-03`, `PROMISE`, `DEPS-04`. `PROOF` (Himaya's own tests) can't be switched off | The homework must stay protected even if an agent edits himaya.md. |
+| The open-policy red line covers tables in `sensitive_tables` plus every table a database promise names; reading everything is allowed on `public_tables` and `public-read-admin-write` tables | Those are the tables the owner said matter, and public catalogues are meant to be readable. |
+| For installs and new dependencies, a lookalike is blocked even when the real package is already a dependency; the known-bad list and lookalike rules are shared with DEPS-04 in `src/engine/package-names.ts` (one edit away only for names of 5+ characters, moved hyphens, `-js`/`-node` suffixes, fake scopes) | Adding a near-twin next to the real package is how slopsquatting works; the narrow rule keeps false alarms near zero (`react-dnd`, `preact` and `uuidv4` pass). |
+| `himaya guard` loads only Guard: `src/cli/index.ts` imports the rest of Himaya lazily; the SEC-03 red line reads the client file and the local files it imports as text (no code model) | Measured 0.17–0.24 s per call on this Mac, including Node's start. |
+| `init --guard` asks on a terminal, or needs `--yes` when not run in one, and writes only the PreToolUse entry for now (the Stop entry comes with `guard --stop` in M4e) | "Only after a yes"; the full `init` is M10. |
+| The recorded Guard inputs (`tests/guard/*.json`) name the fixture sentinel and lookalike packages in install commands; they are data that Guard reads and are never run | The done-when needs exactly those cases. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

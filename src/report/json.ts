@@ -36,6 +36,10 @@ export function toJson(r: ScanResult): string {
         ...(p.firstFailure !== undefined ? { firstFailure: untrusted(p.firstFailure) } : {}),
       })),
       promiseChanges: r.promiseChanges.map((c) => untrusted(c)),
+      guardIgnored: r.guardIgnored.map((g) => ({
+        rule: untrusted(g.rule),
+        reason: untrusted(g.reason),
+      })),
       checksRun: r.checksRun,
       checksFine: r.checksFine,
       profileErrors: r.profileErrors.map((e) => untrusted(e)),

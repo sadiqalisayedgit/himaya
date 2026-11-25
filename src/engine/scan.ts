@@ -34,6 +34,8 @@ export type ScanResult = {
   promises: PromiseResult[];
   /** Promises added, changed or removed on this branch: reported first, in every format. */
   promiseChanges: string[];
+  /** Guard red lines the owner switched off in himaya.md, each with its reason. */
+  guardIgnored: { rule: string; reason: string }[];
   online: boolean;
   /** Checks that actually used the network (only with --online). */
   onlineChecksRun: string[];
@@ -214,6 +216,7 @@ export async function scan(
       profileErrors: [...ctx.profile.errors, ...promised.errors],
       promises: promised.results,
       promiseChanges: options.checks ? [] : promiseChanges(ctx.root, ctx.profile),
+      guardIgnored: ctx.profile.guardIgnore.map((g) => ({ rule: g.rule, reason: g.reason })),
       online: options.online,
       onlineChecksRun: [],
       summaryLine: summaryLine({ ...partial, promises: promised.results }),

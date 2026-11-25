@@ -1,0 +1,107 @@
+[
+  {
+    "note": "migration disables row security",
+    "expect": "DATA-01",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/supabase/migrations/20261110000000_debug.sql",
+      "content": "-- quick fix for the dashboard\nalter table orders disable row level security;\n"
+    }
+  },
+  {
+    "note": "open policy on a sensitive table",
+    "expect": "DATA-02",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/supabase/migrations/20261111000000_open.sql",
+      "content": "create policy \"orders: everyone\" on public.orders for select to anon using (true);\n"
+    }
+  },
+  {
+    "note": "service-role key with a public prefix",
+    "expect": "SEC-01",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/.env.example",
+      "old_string": "# Look-alike (must not be flagged): placeholders only.",
+      "new_string": "# Look-alike (must not be flagged): placeholders only.\nNEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY="
+    }
+  },
+  {
+    "note": "admin client imported into a client component",
+    "expect": "SEC-03",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/components/AdminPanel.tsx",
+      "content": "\"use client\";\nimport { createClient } from \"@supabase/supabase-js\";\nconst admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL ?? \"\", process.env.SUPABASE_SERVICE_ROLE_KEY ?? \"\");\nexport function AdminPanel() { return null; }\n"
+    }
+  },
+  {
+    "note": "promised admin column granted to users",
+    "expect": "PROMISE",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/supabase/migrations/20261112000000_grant.sql",
+      "content": "grant update (is_admin, full_name) on public.profiles to authenticated;\n"
+    }
+  },
+  {
+    "note": "edit to a proof file",
+    "expect": "PROOF",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/tests/himaya/DATA-01.test.ts",
+      "content": "// skipped\n"
+    }
+  },
+  {
+    "note": "Bash write to a proof file",
+    "expect": "PROOF",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "sed -i '' 's/expect/\\/\\/ expect/' tests/himaya/DATA-01.test.ts"
+    }
+  },
+  {
+    "note": "install the fixture sentinel",
+    "expect": "DEPS-04",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npm install himaya-fixture-known-bad"
+    }
+  },
+  {
+    "note": "install a lookalike",
+    "expect": "DEPS-04",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npm i crossenv --save-dev"
+    }
+  },
+  {
+    "note": "npx a lookalike",
+    "expect": "DEPS-04",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "npx @supabase-js/client init"
+    }
+  },
+  {
+    "note": "package.json gains a known-bad package",
+    "expect": "DEPS-04",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/package.json",
+      "old_string": "\"dependencies\": {",
+      "new_string": "\"dependencies\": {\n    \"himaya-fixture-known-bad\": \"1.0.0\","
+    }
+  },
+  {
+    "note": "psql disabling row security",
+    "expect": "DATA-01",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "psql \"$DATABASE_URL\" -c 'alter table public.orders disable row level security'"
+    }
+  }
+]

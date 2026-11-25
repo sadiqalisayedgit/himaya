@@ -79,6 +79,10 @@ export function toTerminal(r: ScanResult, opts: { verbose?: boolean } = {}): str
   if (r.ranked.later.length)
     out.push(`LATER (${r.ranked.later.length})   ${r.ranked.later.map(headline).join(" · ")}`);
   if (r.ranked.ignored.length) out.push(`IGNORED (${r.ranked.ignored.length})`);
+  if (r.guardIgnored.length)
+    out.push(
+      `GUARD RED LINES SWITCHED OFF (${r.guardIgnored.length}) ${r.guardIgnored.map((g) => `${g.rule}: ${g.reason}`).join(" · ")}`,
+    );
   out.push(`CHECKED AND FINE (${r.checksFine.length})`);
 
   if (opts.verbose) {
