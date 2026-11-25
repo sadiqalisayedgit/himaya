@@ -15,6 +15,7 @@ import { checkPromises, promiseSummary, type PromiseResult } from "../promises/c
 import { promiseChanges } from "../promises/changes.js";
 import { readRecord, tripwireProblems } from "../tripwires/manager.js";
 import { openSince, type OpenFor } from "../history/since.js";
+import { pendingHunt } from "../hunt/merge.js";
 import type { RankedItem } from "./rank.js";
 import { oneLine } from "./text.js";
 
@@ -56,6 +57,7 @@ export function summaryLine(
   r: Pick<ScanResult, "ranked" | "checksFine"> & {
     promises?: readonly PromiseResult[];
     tripwireProblems?: number;
+    huntPending?: number;
   },
 ): string {
   const parts = [
@@ -67,6 +69,8 @@ export function summaryLine(
   ];
   const promises = promiseSummary(r.promises ?? []);
   if (promises) parts.push(promises);
+  if (r.huntPending)
+    parts.push(`hunt: ${r.huntPending} need${r.huntPending === 1 ? "s" : ""} your answer`);
   if (r.tripwireProblems)
     parts.push(`${r.tripwireProblems} tripwire problem${r.tripwireProblems === 1 ? "" : "s"}`);
   return `Himaya engine: ${parts.join(" · ")}`;
@@ -261,6 +265,7 @@ export async function scan(
         ...partial,
         promises: promised.results,
         tripwireProblems: tripwires.problems.length,
+        huntPending: options.replay ? 0 : pendingHunt(ctx.root, ctx.profile),
       }),
       durationMs: Date.now() - started,
     };

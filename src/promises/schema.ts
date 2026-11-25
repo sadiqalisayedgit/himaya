@@ -115,8 +115,8 @@ const ROUTE = /^\/[A-Za-z0-9_\-/[\].:{}]*$/;
 const ACTION =
   /^(refund|send-email|send-message|pay|transfer|delete:[a-z_][a-z0-9_]*|update:[a-z_][a-z0-9_]*|insert:[a-z_][a-z0-9_]*)$/;
 
-const COMMON = ["id", "says", "kind", "format"];
-const PARAMS: Record<string, string[] | undefined> = {
+export const COMMON = ["id", "says", "kind", "format"];
+export const PARAMS: Readonly<Record<string, string[] | undefined>> = {
   "own-rows": ["table", "owner"],
   "parties-only": ["table", "parties"],
   "shared-with": ["table", "owner", "shares", "revoked"],

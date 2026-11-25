@@ -22,6 +22,8 @@ Usage:
   himaya init --guard [folder] [--yes]
   himaya tripwire add|list|test [folder] [--yes] [--lure NAME]
   himaya threats [folder]
+  himaya surfaces [folder] [--json] [--max-surfaces N]
+  himaya hunt check <candidates.json> [folder] [--json] | confirm <id> [folder] | dismiss <id> [folder] [--reason TEXT]
   himaya diff [folder] [--base REF] [--head REF] [--json]
   himaya history [folder] [--json] [--report] [--since YYYY-MM-DD] [--authors]
   himaya guard                (Claude Code calls this as a hook; not for typing)
@@ -62,6 +64,10 @@ export async function main(argv: readonly string[]): Promise<number> {
   if (command === "tripwire" || command === "threats") {
     const { tripwireCommand, threatsCommand } = await import("./tripwire.js");
     return command === "tripwire" ? tripwireCommand(args) : threatsCommand(args);
+  }
+  if (command === "surfaces" || command === "hunt") {
+    const { surfacesCommand, huntCommand } = await import("./hunt.js");
+    return command === "surfaces" ? surfacesCommand(args) : huntCommand(args);
   }
   if (command === "diff") {
     const { diffCommand } = await import("./diff.js");

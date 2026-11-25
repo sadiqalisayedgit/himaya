@@ -434,6 +434,18 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | The diff compares each half only when its files differ (migrations and himaya.md for the database, everything else for code), and the done gate skips the diff when the working tree has the same git content ids as the base | Unchanged halves can't change access; this keeps the gate quick. |
 | Suite time is about 100 s on a quiet machine and up to about 125 s while the Claude app itself is busy (measured on this Mac); the heaviest files are the universal loop, the done gate and the database guard tests | Recorded honestly; kept under watch as later milestones add tests. |
 
+## Added (25 Nov 2026): hunt mode (M4f)
+
+| Decision | Why |
+|---|---|
+| Candidates file format: `{"candidates": [promise objects with an optional "surface"], "ideas": [{"surface", "text"}]}`, at most 1 MB and 200 candidates; each candidate keeps only its id, kind and the kind's parameters (`says` is dropped before anything else sees it) | Untrusted input from AI hunters; the engine never reads `says`. |
+| Candidates are checked by putting them in place of the profile's promises in a fresh scan context, exactly like saved promises; unknown tables or columns drop them (counted), and kinds that can't be checked yet are listed under "Couldn't check" | One code path for promises and suggestions. |
+| `himaya hunt confirm <id>` saves the suggestion into himaya.md with the engine's read-back as its sentence; `himaya hunt dismiss <id> --reason` adds it to `hunt_dismissed`; a rule already saved or dismissed (same kind and parameters) is never suggested again | The owner confirmed the read-back, not the hunter's words; the hunter's sentence never reaches the owner's file. |
+| The scan's summary line counts suggestions from the latest hunt that are still unanswered (`hunt: N need your answer`), read from `.himaya/hunt-<date>.json` (gitignored) | An agent can't hide them. |
+| `hunt check` deletes the candidates file only when it is a plain file inside the project or the temp folder | Deleting is destructive; a path elsewhere is left alone. |
+| A table owned through a parent row (order_items → orders) is offered the owner kinds in `himaya surfaces` | That is how the planted hole works. |
+| "`verify` works on it" for a confirmed hunt promise arrives with promise proofs in M9; until then the done-when is met up to it becoming `PROMISE:items-private` in Fix now | `verify` doesn't exist yet. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

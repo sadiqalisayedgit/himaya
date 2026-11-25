@@ -8,6 +8,51 @@ Himaya is a free, open-source security chief for apps built with AI. You say in 
 
 ---
 
+## Scene 7 · Hunt mode on a shop with no promises written (live run, 25 Nov 2026)
+
+A temp copy of `promise-store` with every promise removed from `himaya.md`. `himaya surfaces` listed five tables; the three marked sensitive (`order_items`, `orders`, `store_notes`) each went to one Claude Code sub-agent acting as a hunter (a cheaper model, as the hunt rules allow). Each hunter could read only the migration, `himaya.md` and the promise template, and could only answer with candidate rules and at most two ideas. Their answers were saved unedited and passed to `himaya hunt check`.
+
+**What the hunters said** (verbatim):
+
+```json
+{"candidates": [{"surface": "table:order_items", "id": "order-items-private", "says": "Customers can only see and change the items in their own orders.", "kind": "own-rows", "table": "order_items", "owner": "order_id -> orders.user_id"}, {"surface": "table:order_items", "id": "order-items-append-only", "says": "Once added to an order, an item can never be edited or removed by a customer.", "kind": "append-only", "table": "order_items"}], "ideas": [{"surface": "table:order_items", "text": "The read policy only checks that the product exists, not that the order belongs to the signed-in customer, so any signed-in customer may be able to read every order's items."}]}
+{"candidates": [{"surface": "table:orders", "id": "orders-private", "says": "Customers can only see and place their own orders.", "kind": "own-rows", "table": "orders", "owner": "user_id"}, {"surface": "table:orders", "id": "orders-final", "says": "Customers cannot change or delete an order once it is placed.", "kind": "append-only", "table": "orders"}], "ideas": [{"surface": "table:orders", "text": "Each order's line items should be readable only by the customer who placed that order; the order_items read policy only checks that the product exists."}, {"surface": "table:orders", "text": "A customer should only be able to create an order with status 'pending', not with a status they choose themselves."}]}
+{"candidates": [{"surface": "table:store_notes", "id": "notes-own-only", "says": "Each store note can only be read or changed by the person who wrote it.", "kind": "own-rows", "table": "store_notes", "owner": "author_id"}, {"surface": "table:store_notes", "id": "notes-no-edit", "says": "A store note cannot be edited or deleted once it is written.", "kind": "append-only", "table": "store_notes"}], "ideas": [{"surface": "table:store_notes", "text": "Check that a note can only be written for a store the author is assigned to, since the store_id column has no link to any staff or role check."}]}
+```
+
+**What the engine found** (`himaya hunt check`, verbatim):
+
+```
+Himaya hunt: 1 needs your answer · 3 worth keeping · 4 unverified ideas · 0 dropped
+
+NEEDS YOUR ANSWER (suggested rules Himaya found broken; not problems until you say yes)
+- order-items-private: Himaya checked this suggested rule and it doesn't hold: a signed-in customer could read another customer's order items.
+  The rule, as Himaya reads it: On table `order_items`, a signed-in user can read, add, change and delete only rows where the user in orders.user_id reached through `order_id` is their own ID, and can't hand a row to someone else. Visitors who aren't signed in can't touch `order_items` at all. Admins: not covered by this promise.
+  Is this a rule for your app? Yes: himaya hunt confirm order-items-private · No: himaya hunt dismiss order-items-private --reason "..."
+
+WORTH KEEPING (held today; save them so Himaya checks them every time)
+- order-items-append-only: Once a row of `order_items` is written, nobody can change or delete it: not visitors, not other users, not the person who wrote it, and not any role. (himaya hunt confirm order-items-append-only)
+- orders-private: On table `orders`, a signed-in user can read, add, change and delete only rows where the user in `user_id` is their own ID, and can't hand a row to someone else. Visitors who aren't signed in can't touch `orders` at all. Admins: not covered by this promise. (himaya hunt confirm orders-private)
+- orders-final: Once a row of `orders` is written, nobody can change or delete it: not visitors, not other users, not the person who wrote it, and not any role. (himaya hunt confirm orders-final)
+
+UNVERIFIED IDEAS (check these yourself; Himaya can't test them)
+- table:order_items: The read policy only checks that the product exists, not that the order belongs to the signed-in customer, so any signed-in customer may be able to read every order's items.
+- table:orders: Each order's line items should be readable only by the customer who placed that order; the order_items read policy only checks that the product exists.
+- table:orders: A customer should only be able to create an order with status 'pending', not with a status they choose themselves.
+- table:store_notes: Check that a note can only be written for a store the author is assigned to, since the store_id column has no link to any staff or role check.
+
+COULDN'T CHECK
+- notes-own-only: couldn't create test rows for stores: stores_code_check needs a value Himaya can't make up. Add a seed: hint.
+- notes-no-edit: couldn't create test rows for stores: stores_code_check needs a value Himaya can't make up. Add a seed: hint.
+```
+
+**Honest notes on this run**
+
+- The engine found the hole no check names: any signed-in customer can read every order's items. It is shown as a question for the owner, not as a problem, until the owner says the rule is right.
+- One hunter also wrote the same hole as a free-text idea. Ideas are never findings: only the engine's check of the `order-items-private` rule counts.
+- Two `store_notes` rules couldn't be checked, because Himaya can't make up a store code in the format the database requires; a `seed:` hint in `himaya.md` would fix that.
+- The two cheaper `stores` and `products` surfaces weren't hunted in this run (three sub-agents, one round), and nothing was retried or edited.
+
 ## Scene 8 · A Python project and a plain Node project Himaya has no rules for
 
 **The setup.** Two small apps that Himaya has no special rules for: an invoices API written in Python (standard library only) and a team files API in plain Node. Four separate Claude Code sub-agents each played one role, and no agent played two roles:
