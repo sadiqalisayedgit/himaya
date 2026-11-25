@@ -14,6 +14,8 @@ export function parseArgs(argv: readonly string[]): Args {
     "max-surfaces",
     "test",
     "run",
+    "replay",
+    "brief",
   ]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] ?? "";

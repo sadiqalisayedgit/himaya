@@ -1,0 +1,8 @@
+{
+  "lead": "L1",
+  "agent": "adversary-1",
+  "framework": "unittest",
+  "file": "test_l1_v_leading_zero.py",
+  "content": "import json\nimport unittest\n\nfrom app.api import handle\nfrom app.db import connect, seed\n\n\ndef call(path, token=None, cookie=None):\n    headers = {}\n    if token:\n        headers[\"Authorization\"] = \"Bearer \" + token\n    if cookie:\n        headers[\"Cookie\"] = cookie\n    status, body = handle(seed(connect()), \"GET\", path, headers)\n    return status, json.loads(body)\n\n\nclass Check(unittest.TestCase):\n    def test_leading_zero_id_is_still_checked(self):\n        status, _ = call(\"/invoices/0101\", token=\"token-ravi\")\n        self.assertNotEqual(status, 200, \"HIMAYA-VARIANT L1b: an ID with a leading zero opened another invoice\")\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+  "failureMarker": "HIMAYA-VARIANT L1b: an ID with a leading zero opened another invoice"
+}

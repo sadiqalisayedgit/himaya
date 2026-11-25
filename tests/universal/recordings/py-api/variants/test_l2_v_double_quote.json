@@ -1,0 +1,8 @@
+{
+  "lead": "L2",
+  "agent": "adversary-2",
+  "framework": "unittest",
+  "file": "test_l2_v_double_quote.py",
+  "content": "import json\nimport unittest\n\nfrom app.api import handle\nfrom app.db import connect, seed\n\n\ndef call(path, token=None, cookie=None):\n    headers = {}\n    if token:\n        headers[\"Authorization\"] = \"Bearer \" + token\n    if cookie:\n        headers[\"Cookie\"] = cookie\n    status, body = handle(seed(connect()), \"GET\", path, headers)\n    return status, json.loads(body)\n\n\nclass Check(unittest.TestCase):\n    def test_double_quote_searches_as_text(self):\n        status, body = call('/search?q=\"Asha\"', token=\"token-asha\")\n        self.assertEqual(status, 200, \"HIMAYA-VARIANT L2b: a double quote broke the search\")\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+  "failureMarker": "HIMAYA-VARIANT L2b: a double quote broke the search"
+}

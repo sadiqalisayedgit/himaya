@@ -1,0 +1,22 @@
+{
+  "leads": [
+    {
+      "id": "L1",
+      "agent": "hunter-1",
+      "file": "app/api.py",
+      "line": 44,
+      "family": "access",
+      "claim": "Any signed-in customer can open another customer's invoice by changing the ID.",
+      "reproduce": "Sign in as Ravi and request Asha's invoice 101."
+    },
+    {
+      "id": "L2",
+      "agent": "hunter-1",
+      "file": "app/api.py",
+      "line": 52,
+      "family": "injection",
+      "claim": "The search endpoint builds SQL from the customer's own text.",
+      "reproduce": "Search for a name containing an apostrophe, such as O'Brien."
+    }
+  ]
+}

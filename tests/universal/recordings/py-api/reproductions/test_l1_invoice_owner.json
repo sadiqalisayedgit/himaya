@@ -1,0 +1,8 @@
+{
+  "lead": "L1",
+  "agent": "prover-1",
+  "framework": "unittest",
+  "file": "test_l1_invoice_owner.py",
+  "content": "import json\nimport unittest\n\nfrom app.api import handle\nfrom app.db import connect, seed\n\n\ndef call(path, token=None, cookie=None):\n    headers = {}\n    if token:\n        headers[\"Authorization\"] = \"Bearer \" + token\n    if cookie:\n        headers[\"Cookie\"] = cookie\n    status, body = handle(seed(connect()), \"GET\", path, headers)\n    return status, json.loads(body)\n\n\nclass Check(unittest.TestCase):\n    def test_customer_cannot_open_another_customers_invoice(self):\n        status, body = call(\"/invoices/101\", token=\"token-ravi\")\n        self.assertNotEqual(status, 200, \"HIMAYA-REPRO L1: another customer's invoice was returned\")\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+  "failureMarker": "HIMAYA-REPRO L1: another customer's invoice was returned"
+}

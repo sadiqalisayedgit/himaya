@@ -1,0 +1,8 @@
+{
+  "lead": "L4",
+  "agent": "prover-1",
+  "framework": "unittest",
+  "file": "test_l4_invoice_list.py",
+  "content": "import json\nimport unittest\n\nfrom app.api import handle\nfrom app.db import connect, seed\n\n\ndef call(path, token=None, cookie=None):\n    headers = {}\n    if token:\n        headers[\"Authorization\"] = \"Bearer \" + token\n    if cookie:\n        headers[\"Cookie\"] = cookie\n    status, body = handle(seed(connect()), \"GET\", path, headers)\n    return status, json.loads(body)\n\n\nclass Check(unittest.TestCase):\n    def test_list_shows_only_own_invoices(self):\n        status, body = call(\"/invoices\", token=\"token-ravi\")\n        self.assertEqual([i[\"id\"] for i in body], [102], \"HIMAYA-REPRO L4: the invoice list showed someone else's invoice\")\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+  "failureMarker": "HIMAYA-REPRO L4: the invoice list showed someone else's invoice"
+}

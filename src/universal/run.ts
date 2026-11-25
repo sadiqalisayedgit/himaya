@@ -26,6 +26,8 @@ import { BudgetTracker, readBudget, type Budget } from "./budget.js";
 import { parseCommand, detectCommands, showCommand } from "./commands.js";
 import { MANIFEST_FILE, readManifest, type Manifest } from "./manifests.js";
 import type { RunResult } from "./runner.js";
+import { egressEnv, egressProblems } from "./egress.js";
+import { checkSettings, ENV_TEST_GUIDANCE } from "./settings.js";
 
 const MAX_INPUT_BYTES = 300_000;
 
@@ -90,6 +92,14 @@ export function loadRunInputs(runDir: string): RunInputs {
       return false;
     }
     seen.add(r.lead);
+    return true;
+  });
+  const reproNames = new Set(inputs.reproductions.map((r) => r.file));
+  inputs.variants = inputs.variants.filter((v) => {
+    if (reproNames.has(v.file)) {
+      reject(`variants (lead ${v.lead})`, ["a variant may not replace the reproduction's file"]);
+      return false;
+    }
     return true;
   });
   const leadIds = new Set(inputs.leads.map((l) => l.id));
@@ -164,6 +174,14 @@ export async function universalRun(
   opts: RunOptions = {},
 ): Promise<RunReport> {
   const root = resolve(projectRoot);
+  // Never production: stop before anything runs if the settings look live.
+  const settings = checkSettings(root);
+  if (settings.problems.length) {
+    const lines = settings.problems.map((p) => `- ${p.file}: ${p.name} looks like ${p.why}`);
+    throw new RunRefused(
+      `Himaya won't run this project with these settings:\n${lines.join("\n")}\n${ENV_TEST_GUIDANCE}`,
+    );
+  }
   const inputs = loadRunInputs(resolve(runDir));
   const suite = suiteCommand(root, opts.acceptDetected ?? false);
   const { files } = walkProject(root);
@@ -179,8 +197,10 @@ export async function universalRun(
       suite: suite.argv,
       budget,
       ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
-      ...(opts.preflight ? { preflight: opts.preflight } : {}),
-      ...(opts.env ? { env: opts.env } : {}),
+      // Every agent-written test is checked for outside hosts before it runs.
+      preflight: (t) => [...egressProblems(t.content), ...(opts.preflight?.(t) ?? [])],
+      // Test settings first, then the proxies that refuse outside connections (they always win).
+      env: { ...settings.testEnv, ...(opts.env ?? {}), ...egressEnv() },
     },
   );
   return {

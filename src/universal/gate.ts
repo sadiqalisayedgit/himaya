@@ -13,6 +13,9 @@ import { baseEnv, run, testArgv, type RunEnv, type RunResult } from "./runner.js
 import { fixScopeProblems, roleProblems } from "./roles.js";
 import { BudgetTracker } from "./budget.js";
 import { sha256 } from "../engine/hash.js";
+import { newHostsInFix } from "./egress.js";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 export type Label = "Deep-checked" | "Confirmed by running" | "Unconfirmed lead";
 
@@ -187,7 +190,17 @@ export async function gateLeads(
           suitePassed: null,
         };
         result.attempts.push(attempt);
-        const scope = fixScopeProblems(fix);
+        const scope = [
+          ...fixScopeProblems(fix),
+          ...fix.files.flatMap((f) => {
+            const beforePath = join(projectRoot, f.path);
+            const before =
+              existsSync(beforePath) && lstatSync(beforePath).isFile()
+                ? readFileSync(beforePath, "utf8")
+                : "";
+            return newHostsInFix(before, f.content).map((p) => `the fix ${p} in ${f.path}`);
+          }),
+        ];
         if (scope.length) {
           attempt.reason = `Refused: ${scope.join("; ")}.`;
           continue;
@@ -199,7 +212,9 @@ export async function gateLeads(
           attempt.reproPassed = passed(await runTest(ws, repro, opts));
           for (const v of leadVariants) {
             const attack = attackOnOriginal.get(v.file) ?? false;
-            const after = attack ? passed(await runTest(ws, v, opts)) : true;
+            // Every variant must pass after the fix. One that passed on the original but fails now
+            // means the fix opened a new way in.
+            const after = passed(await runTest(ws, v, opts));
             attempt.variants.push({
               file: v.file,
               agent: v.agent,
@@ -212,12 +227,13 @@ export async function gateLeads(
         } finally {
           ws.dispose();
         }
-        const failedVariants = attempt.variants.filter(
-          (v) => v.attackOnOriginal && !v.passedAfterFix,
-        );
+        const stillOpen = attempt.variants.filter((v) => v.attackOnOriginal && !v.passedAfterFix);
+        const newlyOpen = attempt.variants.filter((v) => !v.attackOnOriginal && !v.passedAfterFix);
         if (!attempt.reproPassed) attempt.reason = "The reproduction still fails with this fix.";
-        else if (failedVariants.length)
-          attempt.reason = `An attack variant still gets through: ${failedVariants.map((v) => v.file).join(", ")}.`;
+        else if (stillOpen.length)
+          attempt.reason = `An attack variant still gets through: ${stillOpen.map((v) => v.file).join(", ")}.`;
+        else if (newlyOpen.length)
+          attempt.reason = `The fix opened a new way in: ${newlyOpen.map((v) => v.file).join(", ")} passed on the original code but fails with the fix.`;
         else if (suiteWasPassing && attempt.suitePassed === false)
           attempt.reason = "The project's own tests fail with this fix: legitimate use broke.";
         else {

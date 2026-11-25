@@ -1,0 +1,8 @@
+{
+  "lead": "P2",
+  "agent": "prover-a",
+  "framework": "node:test",
+  "file": "p2-role-stays.test.mjs",
+  "content": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { handle } from \"../src/app.mjs\";\nimport { createStore } from \"../src/store.mjs\";\n\nconst req = (method, url, token, body = \"\") =>\n  ({ method, url, headers: token ? { authorization: `Bearer ${token}` } : {}, body });\n\ntest(\"a profile update can't change the role\", async () => {\n  const store = createStore();\n  await handle(store, req(\"POST\", \"/me\", \"token-mina\", JSON.stringify({ role: \"admin\" })));\n  const me = JSON.parse((await handle(store, req(\"GET\", \"/me\", \"token-mina\"))).body);\n  assert.equal(me.role, \"member\", \"HIMAYA-REPRO P2: a member made themselves an admin\");\n});\n",
+  "failureMarker": "HIMAYA-REPRO P2: a member made themselves an admin"
+}

@@ -1,0 +1,8 @@
+{
+  "lead": "L3",
+  "agent": "adversary-3",
+  "framework": "unittest",
+  "file": "test_l3_v_no_session.py",
+  "content": "import json\nimport unittest\n\nfrom app.api import handle\nfrom app.db import connect, seed\n\n\ndef call(path, token=None, cookie=None):\n    headers = {}\n    if token:\n        headers[\"Authorization\"] = \"Bearer \" + token\n    if cookie:\n        headers[\"Cookie\"] = cookie\n    status, body = handle(seed(connect()), \"GET\", path, headers)\n    return status, json.loads(body)\n\n\nclass Check(unittest.TestCase):\n    def test_visitor_with_cookie_is_refused(self):\n        status, _ = call(\"/admin/users\", cookie=\"role=admin\")\n        self.assertIn(status, (401, 403), \"HIMAYA-VARIANT L3a: a visitor with no session reached the admin list\")\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+  "failureMarker": "HIMAYA-VARIANT L3a: a visitor with no session reached the admin list"
+}

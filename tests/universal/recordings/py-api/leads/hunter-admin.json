@@ -1,0 +1,22 @@
+{
+  "leads": [
+    {
+      "id": "L3",
+      "agent": "hunter-2",
+      "file": "app/api.py",
+      "line": 62,
+      "family": "access",
+      "claim": "Admin pages trust a 'role' cookie that any visitor can set.",
+      "reproduce": "Sign in as a member and send the cookie role=admin to /admin/users."
+    },
+    {
+      "id": "L4",
+      "agent": "hunter-2",
+      "file": "app/api.py",
+      "line": 34,
+      "family": "access",
+      "claim": "The invoice list may include other customers' invoices.",
+      "reproduce": "Sign in as Ravi and list invoices."
+    }
+  ]
+}

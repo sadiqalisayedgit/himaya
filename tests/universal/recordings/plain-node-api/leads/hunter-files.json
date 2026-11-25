@@ -1,0 +1,31 @@
+{
+  "leads": [
+    {
+      "id": "P1",
+      "agent": "hunter-a",
+      "file": "src/app.mjs",
+      "line": 30,
+      "family": "injection",
+      "claim": "The download route can read files outside the shared folder.",
+      "reproduce": "Sign in as Mina and download ../secrets.txt."
+    },
+    {
+      "id": "P2",
+      "agent": "hunter-a",
+      "file": "src/app.mjs",
+      "line": 46,
+      "family": "access",
+      "claim": "A member can make themselves an admin by sending role in their profile update.",
+      "reproduce": "Sign in as Mina and POST /me with role admin."
+    },
+    {
+      "id": "P3",
+      "agent": "hunter-b",
+      "file": "src/app.mjs",
+      "line": 51,
+      "family": "access",
+      "claim": "Members may be able to list every user.",
+      "reproduce": "Sign in as Omar and GET /admin/users."
+    }
+  ]
+}

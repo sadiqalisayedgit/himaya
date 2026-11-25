@@ -6,6 +6,8 @@ import { toJson } from "../report/json.js";
 import { toTerminal } from "../report/terminal.js";
 import { buildMap, mapToText, saveCommands } from "../universal/map.js";
 import { parseCommand } from "../universal/commands.js";
+import { RunRefused, runToText, universalRun } from "../universal/run.js";
+import { brief, ROLE_RULES, type Role } from "../universal/roles.js";
 
 export const VERSION = "0.0.0";
 
@@ -14,6 +16,8 @@ const HELP = `Himaya: a security chief for vibe-coded apps.
 Usage:
   himaya scan [folder] [--json] [--checks ID,ID] [--online] [--verbose]
   himaya map [folder] [--json]
+  himaya run [folder] --replay <run-folder> [--json] [--accept-detected]
+  himaya run --brief <hunter|prover|fixer|adversary>
   himaya map [folder] --save --test "<command>" [--run "<command>"]   (after the owner confirms them)
   himaya --version
 `;
@@ -44,6 +48,39 @@ async function main(argv: readonly string[]): Promise<number> {
         : toTerminal(result, { verbose: args.flags.has("verbose") }),
     );
     return 0;
+  }
+  if (command === "run") {
+    const role = flagString(args, "brief");
+    if (role !== undefined) {
+      if (!(role in ROLE_RULES)) {
+        process.stderr.write("Roles: hunter, prover, fixer, adversary.\n");
+        return 1;
+      }
+      process.stdout.write(brief(role as Role, "") + "\n");
+      return 0;
+    }
+    const replay = flagString(args, "replay");
+    if (!replay) {
+      process.stderr.write(
+        "Give the folder of agents' files with --replay <folder> (see docs/UNIVERSAL.md).\n",
+      );
+      return 1;
+    }
+    try {
+      const report = await universalRun(args.positionals[0] ?? ".", replay, {
+        acceptDetected: args.flags.has("accept-detected"),
+      });
+      process.stdout.write(
+        args.flags.has("json") ? JSON.stringify(report, null, 2) + "\n" : runToText(report),
+      );
+      return 0;
+    } catch (e) {
+      if (e instanceof RunRefused) {
+        process.stderr.write(`${e.message}\n`);
+        return 1;
+      }
+      throw e;
+    }
   }
   if (command === "map") {
     const folder = args.positionals[0] ?? ".";

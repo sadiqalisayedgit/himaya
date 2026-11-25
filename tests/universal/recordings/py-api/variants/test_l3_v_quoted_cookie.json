@@ -1,0 +1,8 @@
+{
+  "lead": "L3",
+  "agent": "adversary-3",
+  "framework": "unittest",
+  "file": "test_l3_v_quoted_cookie.py",
+  "content": "import json\nimport unittest\n\nfrom app.api import handle\nfrom app.db import connect, seed\n\n\ndef call(path, token=None, cookie=None):\n    headers = {}\n    if token:\n        headers[\"Authorization\"] = \"Bearer \" + token\n    if cookie:\n        headers[\"Cookie\"] = cookie\n    status, body = handle(seed(connect()), \"GET\", path, headers)\n    return status, json.loads(body)\n\n\nclass Check(unittest.TestCase):\n    def test_quoted_cookie_is_refused(self):\n        status, _ = call(\"/admin/users\", token=\"token-asha\", cookie='role=\"admin\"')\n        self.assertEqual(status, 403, \"HIMAYA-VARIANT L3b: a quoted cookie value reached the admin list\")\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+  "failureMarker": "HIMAYA-VARIANT L3b: a quoted cookie value reached the admin list"
+}

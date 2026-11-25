@@ -1,0 +1,8 @@
+{
+  "lead": "P1",
+  "agent": "adversary-a",
+  "framework": "node:test",
+  "file": "p1-v-encoded.test.mjs",
+  "content": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { handle } from \"../src/app.mjs\";\nimport { createStore } from \"../src/store.mjs\";\n\nconst req = (method, url, token, body = \"\") =>\n  ({ method, url, headers: token ? { authorization: `Bearer ${token}` } : {}, body });\n\ntest(\"encoded dots stay inside the shared folder\", async () => {\n  const res = await handle(createStore(), req(\"GET\", \"/download?file=%2e%2e%2fsecrets.txt\", \"token-mina\"));\n  assert.notEqual(res.status, 200, \"HIMAYA-VARIANT P1b: encoded dots escaped the shared folder\");\n});\n",
+  "failureMarker": "HIMAYA-VARIANT P1b: encoded dots escaped the shared folder"
+}
