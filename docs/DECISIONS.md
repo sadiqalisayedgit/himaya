@@ -381,6 +381,17 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | The scan's link check matches whole paths (not `/api/admin/export-csv`), skips build output folders, reads `app/robots.ts` and `app/sitemap.ts`, notices when the lure is removed from the layout, and counts tripwire problems in the summary line | False alarms on look-alike paths; results belong in the summary line. |
 | `.himaya/tripwires.json` is accepted only with expected shapes (lure names `NEXT_PUBLIC_…`, decoy paths, ids); anything else makes `tripwire test` refuse | Its values become environment names and code. |
 
+## Added (25 Nov 2026): exposure time machine (M4d)
+
+| Decision | Why |
+|---|---|
+| The scripted history starts from `secure-store`, not `vulnerable-store` | The roadmap says the app starts safe; `vulnerable-store` has every weakness from day one, and `secure-store` is the same shop with them fixed. |
+| Files at a commit are read by blob id (`git show <blob>`) from `git log --raw`, written to a temporary folder and scanned there with DATA-01 to DATA-05, SEC-01, SEC-03 and the promise grids; problems are matched across commits by check and table (or title) | Only `rev-list`, `log` and `show` are allowed, and the working tree must never change. |
+| Bisection assumes a problem stays open once opened; problems first seen at an evaluated commit and closed by now are bisected for both ends. A problem that opened and closed between two commits Himaya didn't evaluate can be missed, and the limits say so | Evaluating every commit would break the 2-minute budget on long histories. |
+| Secrets in history are tracked by value per file from the start of the range; a value counts as removed when the last file holding it changes without it, and is reported masked | "Removed" must mean gone from every file, yet still in the history. |
+| "Open for N days" uses `git log -L` on the line a Fix now finding points at (when that line was last written) | One cheap read-only call per item; ranking is unchanged. |
+| `himaya history --report` adds `.himaya/reports/` to `.gitignore` itself (with a comment) before writing the report; `init` will do the same when it is built in M10 | Reports describe weaknesses and must never be committed. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).
