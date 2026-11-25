@@ -291,6 +291,21 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 |---|---|
 | **DATA-02 rule 4 flags UPDATE/ALL policies whose new-row check doesn't keep the owner** (`WITH CHECK (true)`, or no `WITH CHECK` and a `USING` that doesn't pin the owner), not every policy that merely omits `WITH CHECK` | Tested in PGlite: with no `WITH CHECK`, Postgres applies `USING` to the new row as well, so a user could not hand their review to someone else; with `WITH CHECK (true)` they could. Flagging the safe form would be a false alarm and its proof could never show an attack. The vulnerable-store example now uses `WITH CHECK (true)`. |
 
+## Added (25 Nov 2026): after the M4 independent review
+
+| Decision | Why |
+|---|---|
+| Restrictive policies never count as widening access (only DATA-02 rule 5, trusting `user_metadata`, can apply to them); DATA-04 reads only permissive update policies | Restrictive policies can only narrow what permissive ones allow. |
+| DATA-02 rule 2 (no role named) is medium and signed-in-only when the rule already pins the owner; a login-only rule with no role named is reported as rule 3 | Visitors get nothing from `using (auth.uid() = user_id)`, so it isn't a public, Fix-now problem. |
+| A policy "pins the owner" only when no `OR` could let other rows through; casts are allowed | `user_id = auth.uid() OR true` passed the old text check. |
+| DATA-01 points at the statement that left row security off (a later `disable` beats the `create table`), and is low/internal when the table's API privileges are revoked | The reviewer found the wrong line, and critical findings on tables no API role can reach. |
+| DATA-04 guard triggers must be `BEFORE … UPDATE` and compare `NEW.col`/`OLD.col` in code (comments ignored); a write check counts only if it pins the column to a subquery | Mentioning a column in a comment, or `credits >= 0`, doesn't stop a change. |
+| DATA-05 raises an anon-readable view over a sensitive table to critical, like functions | CHECKS.md's raise applies to both. |
+| DATA-06 reads its Detect line literally (a correlated join **and** search **and** no index leading with the tenant column); an uncorrelated `tenant_id IN (select …)` counts as a direct comparison | Users can belong to several teams; the timing leak needs the correlated, post-filter form. |
+| DATA-07 flags realtime as open when any permissive rule lets every signed-in user receive **or send**, and adds triggers that broadcast a sensitive table's changes to an unguarded channel. Detecting which fields a client sends on a channel is left for later | Payload tracking needs data flow across components; the topic and policy rules cover the common hole. |
+| Avatar and profile-picture buckets are public by design; `name` alone no longer marks a table as personal | Both produced false alarms. |
+| DATA wording lives in `src/copy/data.ts` | CLAUDE.md: plain-English strings live in `src/copy/`. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

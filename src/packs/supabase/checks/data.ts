@@ -11,6 +11,7 @@ import { locateStatement, sqlName } from "../../../engine/schema.js";
 import { makeFinding } from "../../../engine/make-finding.js";
 import { supabaseChains } from "../../../engine/code.js";
 import { copyFor } from "../../../copy/checks.js";
+import { DATA02, DATA_EXPLAIN, DATA_SEVERITY } from "../../../copy/data.js";
 import {
   firstLine,
   isSensitive,
@@ -27,6 +28,17 @@ import {
 const PACK = "supabase";
 const publicTables = (s: Schema) => s.tables.filter((t) => t.schema === "public");
 
+/** Whether a role can reach a table through Supabase's API at all (any table privilege). */
+async function apiReachable(
+  schema: Schema,
+  table: string,
+  role: "anon" | "authenticated",
+): Promise<boolean> {
+  for (const priv of ["SELECT", "INSERT", "UPDATE", "DELETE"])
+    if (await schema.tablePrivilege(role, table, priv)) return true;
+  return false;
+}
+
 function readable(table: string): string {
   return table.replace(/_/g, " ");
 }
@@ -39,21 +51,31 @@ export const data01: Check = {
     const schema = await ctx.schema();
     if (!schema) return [];
     const c = copyFor("DATA-01");
-    return publicTables(schema)
-      .filter((t) => !t.rls)
-      .map((t) => {
-        const st = tableStatement(schema, t.name);
-        const userColumns = t.columns.some((col) =>
-          /^(user_id|email|phone|address)$/.test(col.name),
-        );
-        const declaredPublic = ctx.profile.publicTables.includes(t.name) && !userColumns;
-        const sensitive = isSensitive(ctx, t);
-        return makeFinding(ctx, {
+    const out: Finding[] = [];
+    for (const t of publicTables(schema).filter((x) => !x.rls)) {
+      // Point at the statement that left row security off: a later "disable" beats the create.
+      const disabled = locateStatement(
+        schema.statements,
+        new RegExp(
+          `alter\\s+table\\s+(only\\s+)?${sqlName(t.name)}\\s+disable\\s+row\\s+level\\s+security`,
+          "i",
+        ),
+      );
+      const st = disabled ?? tableStatement(schema, t.name);
+      const userColumns = t.columns.some((col) => /^(user_id|email|phone|address)$/.test(col.name));
+      const declaredPublic = ctx.profile.publicTables.includes(t.name) && !userColumns;
+      const sensitive = isSensitive(ctx, t);
+      const anon = await apiReachable(schema, t.name, "anon");
+      const signedIn = await apiReachable(schema, t.name, "authenticated");
+      const reachable = anon || signedIn;
+      out.push(
+        makeFinding(ctx, {
           checkId: "DATA-01",
           pack: PACK,
           tracks: ["TT-02"],
           ...where(st, ctx),
           anchor: `table:${t.name}`,
+          subject: t.name,
           title: c.says(
             sensitive
               ? `every row of ${readable(t.name)}`
@@ -62,21 +84,30 @@ export const data01: Check = {
           explanation: c.explain(t.name),
           evidence: firstLine(st, `create table ${t.name}`),
           ...(declaredPublic
-            ? {
-                severity: "low" as const,
-                severityReason: "Listed as a public table with no user-specific columns.",
-              }
-            : {}),
-          exposure: "public",
+            ? { severity: "low" as const, severityReason: DATA_SEVERITY.publicTableLow }
+            : !reachable
+              ? { severity: "low" as const, severityReason: DATA_SEVERITY.notReachable }
+              : {}),
+          exposure: anon ? "public" : signedIn ? "authenticated" : "internal",
           touches: sensitive ? ["personal-data"] : [],
-        });
-      });
+        }),
+      );
+    }
+    return out;
   },
 };
 
 // ---------- DATA-02 ----------
 
-type Reason = { rule: number; says: string; why: string; critical?: boolean };
+type Reason = {
+  rule: number;
+  says: string;
+  why: string;
+  critical?: boolean;
+  form?: boolean;
+  signedInOnly?: boolean;
+  ownerPinned?: boolean;
+};
 
 function policyReasons(ctx: ScanContext, t: TableInfo, p: PolicyInfo): Reason[] {
   const reasons: Reason[] = [];
@@ -84,9 +115,16 @@ function policyReasons(ctx: ScanContext, t: TableInfo, p: PolicyInfo): Reason[] 
   const owners = ownerColumns(t);
   const name = readable(t.name);
   const visitors = visitorRoles(p);
-  const writes = p.cmd !== "SELECT";
   const qualTrue = norm(p.qual) === "true";
   const checkTrue = norm(p.withCheck) === "true";
+  const metadata = /user_metadata|raw_user_meta_data/.test(`${p.qual ?? ""} ${p.withCheck ?? ""}`);
+
+  // Restrictive policies only narrow what permissive ones allow; only rule 5 can apply to them.
+  if (!p.permissive) {
+    return metadata
+      ? [{ rule: 5, says: DATA02.userMetadata(name), why: DATA02.userMetadataWhy(p.name) }]
+      : [];
+  }
 
   const excusedSelect =
     p.cmd === "SELECT" &&
@@ -94,82 +132,73 @@ function policyReasons(ctx: ScanContext, t: TableInfo, p: PolicyInfo): Reason[] 
       (ctx.profile.sharedTables.includes(t.name) && !visitors));
   const publicWrite = p.cmd === "INSERT" && ctx.profile.publicWriteTables.includes(t.name);
 
-  // Rule 1: everyone allowed.
-  // For inserts the open part is the write check; for everything else it's which rows can be reached.
-  const everyRow = p.cmd === "INSERT" ? checkTrue : qualTrue || (p.cmd === "ALL" && checkTrue);
+  // Rule 1: everyone allowed. For inserts the open part is the write check; otherwise it's which
+  // rows can be reached (an ALL policy with a pinned USING and an open WITH CHECK is rule 4).
+  const everyRow = p.cmd === "INSERT" ? checkTrue : qualTrue;
   if (everyRow && !excusedSelect) {
-    if (publicWrite) {
+    if (publicWrite)
       reasons.push({
         rule: 1,
-        says: `Anyone can add rows to ${name}.`,
-        why: `This is meant to be public (a form), but nothing limits how often: add a rate limit (see HARD-02).`,
+        says: DATA02.publicForm(name),
+        why: DATA02.publicFormWhy(),
+        form: true,
       });
-    } else {
-      const who = visitors ? "Anyone" : "Any logged-in user";
-      const verb =
-        p.cmd === "SELECT"
-          ? "see"
-          : p.cmd === "INSERT"
-            ? "add to"
-            : p.cmd === "DELETE"
-              ? "delete"
-              : "change";
+    else
       reasons.push({
         rule: 1,
-        says: `${who} can ${verb} ${p.cmd === "ALL" ? "anything in" : "every row of"} ${name}.`,
-        why: `The rule "${p.name}" on ${t.name} allows every row (${qualTrue ? "using (true)" : "with check (true)"}).`,
-        critical: visitors && writes && sensitive,
+        says: DATA02.everyRow(visitors ? "Anyone" : "Any logged-in user", p.cmd, name),
+        why: DATA02.everyRowWhy(p.name, t.name, qualTrue ? "using (true)" : "with check (true)"),
+        critical:
+          visitors && sensitive && (p.cmd === "UPDATE" || p.cmd === "DELETE" || p.cmd === "ALL"),
       });
-    }
   }
-  // Rule 2: no role named, on a sensitive table.
-  if (sensitive && p.roles.includes("public") && !reasons.some((r) => r.rule === 1)) {
-    reasons.push({
-      rule: 2,
-      says: `A rule on ${name} also applies to visitors who aren't logged in.`,
-      why: `The rule "${p.name}" names no role, so it applies to everyone, including visitors.`,
-    });
-  }
-  // Rule 3: only checks that someone is logged in, on a sensitive table.
+  // Rule 3: only checks that someone is logged in (with or without a role named), on a sensitive table.
   if (
     sensitive &&
     !ctx.profile.sharedTables.includes(t.name) &&
-    p.roles.includes("authenticated") &&
-    !visitors &&
+    !qualTrue &&
     loginOnly(p.qual) &&
-    !qualTrue
+    !reasons.length
   ) {
     reasons.push({
       rule: 3,
-      says: `Any logged-in customer can see ${p.cmd === "SELECT" ? "every" : "and change every"} ${name} row.`,
-      why: `The rule "${p.name}" only checks that someone is logged in, not that the row is theirs.`,
+      says: DATA02.loginOnly(name, p.cmd),
+      why: DATA02.loginOnlyWhy(p.name),
+      signedInOnly: true,
     });
   }
-  // Rule 4: an owner's update can hand the row to someone else (the row is the owner's when
-  // reached, but the changed row isn't checked to still be theirs).
+  // Rule 2: no role named, on a sensitive table. When the rule already pins the owner, visitors
+  // get nothing, so it's a smaller problem.
+  if (sensitive && p.roles.includes("public") && !reasons.length) {
+    reasons.push({
+      rule: 2,
+      says: DATA02.noRole(name),
+      why: DATA02.noRoleWhy(p.name),
+      ownerPinned: pinsOwner(p.qual, owners),
+    });
+  }
+  // Rule 4: an owner's update can hand the row to someone else.
   if (
     (p.cmd === "UPDATE" || p.cmd === "ALL") &&
     owners.length &&
-    !reasons.some((r) => r.rule === 1) &&
-    pinsOwner(p.qual, owners)
+    pinsOwner(p.qual, owners) &&
+    !reasons.some((r) => r.rule === 1)
   ) {
     const effectiveCheck = p.withCheck ?? p.qual;
     if (!pinsOwner(effectiveCheck, owners)) {
       reasons.push({
         rule: 4,
-        says: `A customer can move their ${name} into someone else's account.`,
-        why: `The rule "${p.name}" doesn't check the changed row still belongs to the user (${p.withCheck === null ? "no write check" : `with check (${norm(p.withCheck)})`}).`,
+        says: DATA02.moveRow(name),
+        why: DATA02.moveRowWhy(
+          p.name,
+          p.withCheck === null ? "no write check" : `with check (${norm(p.withCheck)})`,
+        ),
       });
     }
   }
   // Rule 5: rules based on data users can edit.
-  if (/user_metadata|raw_user_meta_data/.test(`${p.qual ?? ""} ${p.withCheck ?? ""}`)) {
-    reasons.push({
-      rule: 5,
-      says: `Anyone can give themselves access to ${name}.`,
-      why: `The rule "${p.name}" trusts user_metadata, which every user can change themselves.`,
-    });
-  }
+  if (metadata)
+    reasons.push({ rule: 5, says: DATA02.userMetadata(name), why: DATA02.userMetadataWhy(p.name) });
   return reasons;
 }
 
@@ -188,8 +217,18 @@ export const data02: Check = {
       const first = reasons[0];
       if (!first) continue;
       const st = policyStatement(schema, p);
-      const publicWrite =
-        first.rule === 1 && p.cmd === "INSERT" && ctx.profile.publicWriteTables.includes(t.name);
+      const visitorsReach =
+        visitorRoles(p) &&
+        !first.signedInOnly &&
+        !first.ownerPinned &&
+        (await apiReachable(schema, t.name, "anon"));
+      const severity = first.form
+        ? { severity: "medium" as const, severityReason: DATA02.formWhy }
+        : reasons.some((r) => r.critical)
+          ? { severity: "critical" as const, severityReason: DATA02.criticalWhy }
+          : first.ownerPinned
+            ? { severity: "medium" as const, severityReason: DATA_SEVERITY.noRoleButOwner }
+            : {};
       out.push(
         makeFinding(ctx, {
           checkId: "DATA-02",
@@ -197,22 +236,12 @@ export const data02: Check = {
           tracks: ["TT-02"],
           ...where(st, ctx),
           anchor: `policy:${p.table}:${p.name}`,
+          subject: p.table,
           title: c.says(first.says),
-          explanation: c.explain(reasons.map((r) => r.why).join(" ")),
+          explanation: `${reasons.map((r) => r.why).join(" ")} ${first.form ? DATA02.fixRateLimit : DATA02.fixOwner}`,
           evidence: firstLine(st, `policy "${p.name}" on ${p.table}`),
-          ...(publicWrite
-            ? {
-                severity: "medium" as const,
-                severityReason:
-                  "A public form table: the risk is abuse, so rate limiting matters most.",
-              }
-            : reasons.some((r) => r.critical)
-              ? {
-                  severity: "critical" as const,
-                  severityReason: "Visitors can change a sensitive table.",
-                }
-              : {}),
-          exposure: visitorRoles(p) ? "public" : "authenticated",
+          ...severity,
+          exposure: visitorsReach ? "public" : "authenticated",
           touches: isSensitive(ctx, t) ? ["personal-data"] : [],
         }),
       );
@@ -226,7 +255,7 @@ export const data02: Check = {
 const PRIVATE_BUCKET =
   /invoice|receipt|document|docs|kyc|(^|[-_])ids?([-_]|$)|identity|passport|private|user|upload|scan|medical|report|contract|statement|payslip|attachment/i;
 const PUBLIC_BUCKET =
-  /^(products?|public|images?|assets|banners?|static|media|marketing|logos?|thumbnails?)$/i;
+  /^(products?|public|images?|assets|banners?|static|media|marketing|logos?|thumbnails?|(user[-_])?avatars?|profile[-_]?(pictures|photos|images))$/i;
 
 export const data03: Check = {
   id: "DATA-03",
@@ -264,6 +293,7 @@ export const data03: Check = {
           tracks: ["TT-02"],
           ...where(st, ctx),
           anchor: `bucket:${b.id}`,
+          subject: b.id,
           title: c.says(readable(b.id)),
           explanation: c.explain(b.id),
           evidence: firstLine(st, `bucket ${b.id} (public)`),
@@ -303,7 +333,10 @@ export const data04: Check = {
     if (!schema) return [];
     const c = copyFor("DATA-04");
     const out: Finding[] = [];
-    const listed = ctx.profile.protectedColumns.map((pc) => pc.split(".")) as [string, string][];
+    const listed = ctx.profile.protectedColumns.map((pc) => {
+      const [tt = "", cc = ""] = pc.split(".");
+      return [tt, cc] as const;
+    });
     for (const t of publicTables(schema).filter((x) => x.rls)) {
       const cols = t.columns
         .map((col) => col.name)
@@ -320,22 +353,36 @@ export const data04: Check = {
           ? t.primaryKey
           : []),
       ];
-      const ownerUpdates = schema.policies.filter(
-        (p) =>
-          p.schema === "public" &&
-          p.table === t.name &&
-          (p.cmd === "UPDATE" || p.cmd === "ALL") &&
-          (p.roles.includes("authenticated") || p.roles.includes("public")) &&
-          (pinsOwner(p.qual, owners) || norm(p.qual) === "true"),
-      );
+      const ownerUpdates = schema.policies
+        .filter((p) => p.permissive)
+        .filter(
+          (p) =>
+            p.schema === "public" &&
+            p.table === t.name &&
+            (p.cmd === "UPDATE" || p.cmd === "ALL") &&
+            (p.roles.includes("authenticated") || p.roles.includes("public")) &&
+            (pinsOwner(p.qual, owners) || norm(p.qual) === "true"),
+        );
       if (!ownerUpdates.length) continue;
+      // Guard triggers: BEFORE … UPDATE triggers whose function compares NEW.col with OLD.col
+      // (comments stripped), and write checks that pin the column with a subquery on the old row.
       const triggers = schema.triggers.filter(
-        (tr) => tr.table === t.name && /BEFORE UPDATE/i.test(tr.definition),
+        (tr) => tr.table === t.name && /BEFORE\b[^]*\bUPDATE\b/i.test(tr.definition),
       );
+      const sourceOf = (fn: string) =>
+        (schema.functions.find((f) => f.name === fn)?.source ?? "").replace(
+          /--[^\n]*|\/\*[^]*?\*\//g,
+          "",
+        );
       const guarded = (col: string) =>
         triggers.some((tr) =>
-          schema.functions.find((f) => f.name === tr.functionName)?.source.includes(col),
-        ) || ownerUpdates.every((p) => new RegExp(`\\b${col}\\b`).test(p.withCheck ?? ""));
+          new RegExp(`\\b(new|old)\\.${col}\\b`, "i").test(sourceOf(tr.functionName)),
+        ) ||
+        ownerUpdates.every((p) =>
+          new RegExp(`\\b${col}\\s*(=|IS NOT DISTINCT FROM)\\s*\\(\\s*SELECT`, "i").test(
+            p.withCheck ?? "",
+          ),
+        );
       const open: string[] = [];
       for (const col of cols) {
         if (guarded(col)) continue;
@@ -354,12 +401,11 @@ export const data04: Check = {
           tracks: ["TT-02"],
           ...where(st, ctx),
           anchor: `table:${t.name}`,
+          subject: t.name,
           title: open.some((col) => /admin|role|staff/.test(col))
             ? c.says("")
-            : `Any customer can change their own ${open.join(", ")}.`,
-          explanation: c.explain(
-            `Users can update their own ${t.name} row, and nothing stops them changing ${open.join(", ")}.`,
-          ),
+            : DATA_EXPLAIN.selfEditTitle(open),
+          explanation: c.explain(DATA_EXPLAIN.selfEdit(t.name, open)),
           evidence: firstLine(st, `${t.name}: ${open.join(", ")}`),
           exposure: "authenticated",
           touches: money ? ["auth", "payments"] : ["auth"],
@@ -415,13 +461,13 @@ export const data05: Check = {
           anchor: `function:${f.name}(${f.args})`,
           title: c.says(""),
           explanation: c.explain(
-            `The function ${f.name}() runs with its owner's rights (security definer), ${f.executableBy.anon ? "anyone" : "any logged-in user"} can call it${fixedPath ? "" : ", its search path isn't fixed"}${filtersCaller ? "" : ", and it doesn't limit results to the caller"}.`,
+            DATA_EXPLAIN.definer(f.name, f.executableBy.anon, fixedPath, filtersCaller),
           ),
           evidence: firstLine(st, `function ${f.name}`),
           ...(raise
             ? {
                 severity: "critical" as const,
-                severityReason: "Visitors can call it, and it reads or writes a sensitive table.",
+                severityReason: DATA_SEVERITY.definerCritical,
               }
             : {}),
           exposure: f.executableBy.anon ? "public" : "authenticated",
@@ -450,6 +496,7 @@ export const data05: Check = {
           "i",
         ),
       );
+      const anonView = await schema.tablePrivilege("anon", v.name, "SELECT");
       out.push(
         makeFinding(ctx, {
           checkId: "DATA-05",
@@ -458,13 +505,12 @@ export const data05: Check = {
           ...where(st, ctx),
           anchor: `view:${v.name}`,
           title: c.says(""),
-          explanation: c.explain(
-            `The ${v.materialized ? "materialized view" : "view"} ${v.name} reads ${over.join(", ")} with its owner's rights, so row security on ${over.length === 1 ? "that table" : "those tables"} doesn't apply.`,
-          ),
+          explanation: c.explain(DATA_EXPLAIN.view(v.name, v.materialized, over)),
           evidence: firstLine(st, `view ${v.name}`),
-          exposure: (await schema.tablePrivilege("anon", v.name, "SELECT"))
-            ? "public"
-            : "authenticated",
+          exposure: anonView ? "public" : "authenticated",
+          ...(anonView && over.some((n) => sensitiveNames.includes(n))
+            ? { severity: "critical" as const, severityReason: DATA_SEVERITY.viewCritical }
+            : {}),
           touches: over.some((n) => sensitiveNames.includes(n)) ? ["personal-data"] : [],
         }),
       );
@@ -537,6 +583,7 @@ export const data06: Check = {
           tracks: ["TT-07"],
           ...where(st, ctx),
           anchor: `table:${t.name}`,
+          subject: t.name,
           title: c.says(""),
           explanation: c.explain(t.name),
           evidence: firstLine(st, `${t.name} policy`),
@@ -551,6 +598,23 @@ export const data06: Check = {
 };
 
 // ---------- DATA-07 ----------
+
+/**
+ * Realtime is open when there's no rule on realtime.messages, or when any permissive rule lets
+ * every signed-in user receive (select) or send (insert) without checking the topic.
+ */
+function realtimeOpen(policies: readonly PolicyInfo[], only?: "read"): boolean {
+  if (!policies.length) return true;
+  const open = (e: string | null) => e !== null && (norm(e) === "true" || loginOnly(e));
+  return policies.some(
+    (p) =>
+      p.permissive &&
+      (((p.cmd === "SELECT" || p.cmd === "ALL") && open(p.qual)) ||
+        (only !== "read" &&
+          (p.cmd === "INSERT" || p.cmd === "ALL") &&
+          open(p.withCheck ?? (p.cmd === "ALL" ? p.qual : null)))),
+  );
+}
 
 const ID_TOPIC =
   /^(room|chat|game|user|doc|document|channel|thread|conversation|match|lobby|board|team|org)[:._-]/i;
@@ -578,6 +642,13 @@ export const data07: Check = {
       for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
         const callee = call.getExpression();
         if (!Node.isPropertyAccessExpression(callee) || callee.getName() !== "channel") continue;
+        // Supabase clients only: supabase.channel(…), client.channel(…), createClient().channel(…).
+        if (
+          !/supabase|client|realtime|db|sb\b/i.test(callee.getExpression().getText()) &&
+          !code.packageImports.get(path)?.has("@supabase/supabase-js") &&
+          !code.packageImports.get(path)?.has("@supabase/ssr")
+        )
+          continue;
         const [topicArg, opts] = call.getArguments();
         if (!topicArg) continue;
         // The topic as written: a literal, or a template's fixed start ("room:" in `room:${id}`).
@@ -597,14 +668,9 @@ export const data07: Check = {
         const isPrivate = !!opts && /private\s*:\s*true/.test(opts.getText());
         const fromId = Node.isTemplateExpression(topicArg) && ID_TOPIC.test(topicText);
         let problem: string | null = null;
-        if (!isPrivate && (fromId || ID_TOPIC.test(topicText)))
-          problem = "opened without private: true";
-        else if (
-          isPrivate &&
-          (!messagePolicies.length ||
-            messagePolicies.every((p) => norm(p.qual) === "true" || loginOnly(p.qual)))
-        ) {
-          problem = "private, but no rule on realtime.messages checks who may join";
+        if (!isPrivate && (fromId || ID_TOPIC.test(topicText))) problem = DATA_EXPLAIN.channelOpen;
+        else if (isPrivate && realtimeOpen(messagePolicies)) {
+          problem = DATA_EXPLAIN.channelNoRule;
         }
         if (!problem) continue;
         const line = call.getStartLineNumber();
@@ -623,10 +689,44 @@ export const data07: Check = {
                   ? "games"
                   : "rooms",
             ),
-            explanation: c.explain(
-              `The live channel "${topicText.replace(/\*$/, "…")}" is ${problem}.`,
-            ),
+            explanation: c.explain(DATA_EXPLAIN.channel(topicText.replace(/\*$/, "…"), problem)),
             evidence: (ctx.text(path) ?? "").split("\n")[line - 1] ?? "",
+            exposure: "authenticated",
+            touches: ["personal-data"],
+            humanStep: c.humanStep?.("") ?? "",
+          }),
+        );
+      }
+    }
+    // Triggers on sensitive tables that broadcast row changes to a channel no rule guards.
+    if (schema) {
+      const unguarded = realtimeOpen(messagePolicies, "read");
+      for (const tr of schema.triggers.filter((x) => x.schema === "public")) {
+        const fn = schema.functions.find((f) => f.name === tr.functionName);
+        const t = schema.tables.find((x) => x.schema === "public" && x.name === tr.table);
+        if (
+          !fn ||
+          !t ||
+          !/realtime\.(broadcast_changes|send)\s*\(/i.test(fn.source) ||
+          !isSensitive(ctx, t) ||
+          !unguarded
+        )
+          continue;
+        const st = locateStatement(
+          schema.statements,
+          new RegExp(`create\\s+(or\\s+replace\\s+)?trigger\\s+"?${tr.name}"?`, "i"),
+        );
+        out.push(
+          makeFinding(ctx, {
+            checkId: "DATA-07",
+            pack: PACK,
+            tracks: ["TT-02"],
+            ...where(st, ctx),
+            anchor: `trigger:${tr.table}:${tr.name}`,
+            subject: tr.table,
+            title: c.says("updates"),
+            explanation: c.explain(DATA_EXPLAIN.broadcastTrigger(tr.table, fn.name)),
+            evidence: firstLine(st, `trigger ${tr.name} on ${tr.table}`),
             exposure: "authenticated",
             touches: ["personal-data"],
             humanStep: c.humanStep?.("") ?? "",

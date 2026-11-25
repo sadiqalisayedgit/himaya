@@ -13,7 +13,8 @@ export const OWNER_COLUMNS = [
   "customer_id",
   "uid",
 ];
-const PERSONAL_COLUMNS = /^(user_id|email|phone|address|line1|full_name|name|dob|date_of_birth)$/;
+const PERSONAL_COLUMNS =
+  /^(user_id|email|phone|phone_number|address|address_line1|line1|full_name|first_name|last_name|dob|date_of_birth)$/;
 
 /** pg_policies prints `( SELECT auth.uid() AS uid)`; normalise that to `auth.uid()`. */
 export function norm(expr: string | null): string {
@@ -43,12 +44,18 @@ export function isSensitive(ctx: ScanContext, t: TableInfo): boolean {
   return t.columns.some((c) => PERSONAL_COLUMNS.test(c.name)) || ownerColumns(t).length > 0;
 }
 
-/** True when the expression ties some owner column to the caller. */
+/**
+ * True when the expression ties some owner column to the caller, and nothing ORed beside it can
+ * let other rows through (`user_id = auth.uid() OR true` doesn't count). Casts are allowed.
+ */
 export function pinsOwner(expr: string | null, owners: readonly string[]): boolean {
-  const e = norm(expr);
+  const e = norm(expr)
+    .replace(/::(text|uuid|character varying)/g, "")
+    .replace(/\(([a-z_.]+)\)/gi, "$1");
+  if (/\bOR\b/i.test(e)) return false;
   return owners.some((o) =>
     new RegExp(
-      `\\b${o}\\s*=\\s*auth\\.uid\\(\\)|auth\\.uid\\(\\)\\s*=\\s*\\(?\\w*\\.?${o}\\b`,
+      `\\b(\\w+\\.)?${o}\\s*=\\s*auth\\.uid\\(\\)|auth\\.uid\\(\\)\\s*=\\s*(\\w+\\.)?${o}\\b`,
     ).test(e),
   );
 }

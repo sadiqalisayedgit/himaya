@@ -28,6 +28,7 @@ export type FindingInput = {
   touches: Touch[];
   humanStep?: string;
   fixAvailable?: boolean;
+  subject?: string;
 };
 
 export function makeFinding(ctx: ScanContext, i: FindingInput): Finding {
@@ -50,6 +51,7 @@ export function makeFinding(ctx: ScanContext, i: FindingInput): Finding {
     evidence: untrusted(i.evidence, ctx.knownSecrets),
     explanation: i.explanation,
     fix: { available: i.fixAvailable ?? true, ...(i.humanStep ? { humanStep: i.humanStep } : {}) },
+    ...(i.subject ? { subject: i.subject } : {}),
   };
 }
 

@@ -27,6 +27,8 @@ export type Finding = {
   /** Plain-English explanation from src/copy. */
   explanation: string;
   fix: { available: boolean; humanStep?: string };
+  /** The table, bucket or route the finding is about, when there is one (used to merge promises). */
+  subject?: string;
   /** Promise IDs this finding also breaks (filled in when promises are merged). */
   breaksPromises?: string[];
 };
