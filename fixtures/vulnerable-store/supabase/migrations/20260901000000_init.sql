@@ -95,9 +95,9 @@ create policy "reviews: anyone can read" on public.reviews
   for select to anon, authenticated using (true);
 create policy "reviews: write own" on public.reviews
   for insert to authenticated with check (user_id = (select auth.uid()));
--- HIMAYA-FIXTURE: DATA-02 (update without a write check: a review can be handed to someone else)
+-- HIMAYA-FIXTURE: DATA-02 (the write check allows anything: a review can be handed to someone else)
 create policy "reviews: update own" on public.reviews
-  for update to authenticated using (user_id = (select auth.uid()));
+  for update to authenticated using (user_id = (select auth.uid())) with check (true);
 
 create table public.coupons (
   id uuid primary key default gen_random_uuid(),
