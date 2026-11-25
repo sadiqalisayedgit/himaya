@@ -8,3 +8,6 @@ package-lock.json
 .claude/
 .himaya/
 .scratch/
+
+# Raw records of live runs: kept byte for byte as they were produced.
+tests/hunt/live-run-*/

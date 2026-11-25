@@ -184,7 +184,8 @@ function parseOne(raw: Record<string, unknown>, id: string): PromiseSpec {
   const kind = raw.kind;
   if (typeof kind !== "string") throw new Bad("kind is missing");
   if (kind === "unchecked") return { id, kind: "unchecked", reason: "kind: unchecked" };
-  const allowed = PARAMS[kind];
+  // Own keys only: "constructor" or "__proto__" must not find an inherited value.
+  const allowed = Object.hasOwn(PARAMS, kind) ? PARAMS[kind] : undefined;
   // Kinds Himaya doesn't know are kept, never reported as kept (PROMISES.md: versioning).
   if (!allowed)
     return { id, kind: "unchecked", reason: `Himaya doesn't know the kind "${kind}" yet` };
@@ -264,6 +265,13 @@ function parseOne(raw: Record<string, unknown>, id: string): PromiseSpec {
       const st = raw.status;
       if (!isRecord(st) || typeof st.active !== "string")
         throw new Bad("status must name the column and its active value");
+      for (const [k, v] of Object.entries(st))
+        if (
+          !["column", "active", "expired", "cancelled"].includes(k) ||
+          typeof v !== "string" ||
+          v.length > 60
+        )
+          throw new Bad(`status.${k} isn't allowed`);
       const opt = (k: string) => (typeof st[k] === "string" ? { [k]: st[k] } : {});
       return {
         id,

@@ -1,0 +1,21 @@
+Himaya hunt: 1 needs your answer · 3 worth keeping · 4 unverified ideas · 0 dropped
+
+NEEDS YOUR ANSWER (suggested rules Himaya found broken; not problems until you say yes)
+- order-items-private: Himaya checked this suggested rule and it doesn't hold: a signed-in customer could read another customer's order items.
+  The rule, as Himaya reads it: On table `order_items`, a signed-in user can read, add, change and delete only rows where the user in orders.user_id reached through `order_id` is their own ID, and can't hand a row to someone else. Visitors who aren't signed in can't touch `order_items` at all. Admins: not covered by this promise.
+  Is this a rule for your app? Yes: himaya hunt confirm order-items-private · No: himaya hunt dismiss order-items-private --reason "..."
+
+WORTH KEEPING (held today; save them so Himaya checks them every time)
+- order-items-append-only: Once a row of `order_items` is written, nobody can change or delete it: not visitors, not other users, not the person who wrote it, and not any role. (himaya hunt confirm order-items-append-only)
+- orders-private: On table `orders`, a signed-in user can read, add, change and delete only rows where the user in `user_id` is their own ID, and can't hand a row to someone else. Visitors who aren't signed in can't touch `orders` at all. Admins: not covered by this promise. (himaya hunt confirm orders-private)
+- orders-final: Once a row of `orders` is written, nobody can change or delete it: not visitors, not other users, not the person who wrote it, and not any role. (himaya hunt confirm orders-final)
+
+UNVERIFIED IDEAS (check these yourself; Himaya can't test them)
+- table:order_items: The read policy only checks that the product exists, not that the order belongs to the signed-in customer, so any signed-in customer may be able to read every order's items.
+- table:orders: Each order's line items should be readable only by the customer who placed that order; the order_items read policy only checks that the product exists.
+- table:orders: A customer should only be able to create an order with status 'pending', not with a status they choose themselves.
+- table:store_notes: Check that a note can only be written for a store the author is assigned to, since the store_id column has no link to any staff or role check.
+
+COULDN'T CHECK
+- notes-own-only: couldn't create test rows for stores: stores_code_check needs a value Himaya can't make up. Add a seed: hint.
+- notes-no-edit: couldn't create test rows for stores: stores_code_check needs a value Himaya can't make up. Add a seed: hint.

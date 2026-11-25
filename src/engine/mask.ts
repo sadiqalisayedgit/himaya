@@ -47,13 +47,16 @@ const SECRET_PATTERNS: RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
 ];
 
-/** Assignments whose right-hand side is a secret by name (KEY_SECRET=..., "password": "..."). */
+/**
+ * Assignments whose right-hand side is a secret by name (KEY_SECRET=..., "password": "...").
+ * The name can't start right after a hyphen: `orders-private: Broken` is a promise id, not a key.
+ */
 const SECRET_ASSIGNMENT =
-  /\b([A-Z0-9_]*(?:SECRET|PASSWORD|PASSWD|PRIVATE|TOKEN|SERVICE_ROLE|API_KEY|ACCESS_KEY)[A-Z0-9_]*)(\s*[=:]\s*["']?)([^\s"'`,;]{6,})/gi;
+  /(?<![\w-])([A-Z0-9_]*(?:SECRET|PASSWORD|PASSWD|PRIVATE|TOKEN|SERVICE_ROLE|API_KEY|ACCESS_KEY)[A-Z0-9_]*)(\s*[=:]\s*["']?)([^\s"'`,;]{6,})/gi;
 
 /** Quoted secret values that contain spaces: SECRET="two words here". */
 const QUOTED_SECRET =
-  /\b([A-Z0-9_]*(?:SECRET|PASSWORD|PASSWD|PRIVATE|TOKEN|API_KEY)[A-Z0-9_]*)(\s*[=:]\s*)(["'])([^"'\n]{6,})\3/gi;
+  /(?<![\w-])([A-Z0-9_]*(?:SECRET|PASSWORD|PASSWD|PRIVATE|TOKEN|API_KEY)[A-Z0-9_]*)(\s*[=:]\s*)(["'])([^"'\n]{6,})\3/gi;
 
 export function maskSecrets(text: string, knownValues: readonly string[] = []): string {
   let out = text;

@@ -21,10 +21,23 @@ export type ParsedCandidates = { candidates: Candidate[]; ideas: Idea[]; dropped
 
 export class CandidatesRefused extends Error {}
 
-/** Only the keys the kind allows, never `says` or anything unknown. */
-function sanitise(entry: Record<string, unknown>): Record<string, unknown> | null {
+const MAX_STRING = 200;
+const MAX_RAW_JSON = 4000;
+const MAX_IDEAS_TOTAL = 20;
+const ID = /^[a-z0-9][a-z0-9-]{0,59}$/;
+
+/** Every string in a value is short (hunter text must not ride along in parameters). */
+function shortStrings(v: unknown): boolean {
+  if (typeof v === "string") return v.length <= MAX_STRING;
+  if (Array.isArray(v)) return v.every(shortStrings);
+  if (isRecord(v)) return Object.values(v).every(shortStrings);
+  return true;
+}
+
+/** Only the keys the kind allows, never `says` or anything unknown; short values only. */
+export function sanitise(entry: Record<string, unknown>): Record<string, unknown> | null {
   const kind = entry.kind;
-  if (typeof kind !== "string") return null;
+  if (typeof kind !== "string" || !Object.hasOwn(PARAMS, kind)) return null;
   const allowed = PARAMS[kind];
   if (!allowed) return null;
   const out: Record<string, unknown> = { id: entry.id, kind };
@@ -33,6 +46,7 @@ function sanitise(entry: Record<string, unknown>): Record<string, unknown> | nul
     if (!allowed.includes(k)) return null;
     out[k] = entry[k];
   }
+  if (!shortStrings(out) || JSON.stringify(out).length > MAX_RAW_JSON) return null;
   return out;
 }
 
@@ -45,6 +59,10 @@ export function parseCandidates(text: string): ParsedCandidates {
   if (!parsed.ok || !isRecord(parsed.value))
     throw new CandidatesRefused("The candidates file isn't a JSON object.");
   const v = parsed.value;
+  if (!Array.isArray(v.candidates) && !Array.isArray(v.ideas))
+    throw new CandidatesRefused(
+      'This isn\'t a candidates file: it has no "candidates" or "ideas" list.',
+    );
   const dropped: Dropped[] = [];
   const candidates: Candidate[] = [];
   const seen = new Set<string>();
@@ -64,8 +82,9 @@ export function parseCandidates(text: string): ParsedCandidates {
     const { promises } = parsePromises([raw]);
     const spec = promises[0];
     if (!spec || spec.kind === "unchecked") {
+      // Hunter text is echoed only when it is a well-formed id.
       dropped.push({
-        reason: `${typeof raw.id === "string" ? raw.id : "an entry"} isn't a valid promise`,
+        reason: `${typeof raw.id === "string" && ID.test(raw.id) ? raw.id : "an entry"} isn't a valid promise`,
       });
       continue;
     }
@@ -88,6 +107,10 @@ export function parseCandidates(text: string): ParsedCandidates {
     const text = isRecord(idea) && typeof idea.text === "string" ? idea.text : null;
     if (!text) continue;
     const n = perSurface.get(surface ?? "") ?? 0;
+    if (ideas.length >= MAX_IDEAS_TOTAL) {
+      dropped.push({ reason: `more than ${MAX_IDEAS_TOTAL} ideas in one file` });
+      continue;
+    }
     if (n >= MAX_IDEAS_PER_SURFACE) {
       dropped.push({ reason: `more than ${MAX_IDEAS_PER_SURFACE} ideas for one surface` });
       continue;

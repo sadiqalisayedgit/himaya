@@ -9,6 +9,7 @@ import { stripControl } from "../engine/text.js";
 import { surfaces } from "../hunt/surfaces.js";
 import { CandidatesRefused, MAX_CANDIDATE_BYTES } from "../hunt/candidates.js";
 import {
+  CANDIDATES_DIR,
   HuntRefused,
   confirmSuggestion,
   deleteCandidates,
@@ -60,6 +61,7 @@ export function huntToText(r: HuntResult): string {
   if (r.ideas.length) {
     lines.push("UNVERIFIED IDEAS (check these yourself; Himaya can't test them)");
     for (const i of r.ideas) lines.push(`- ${i.surface ? `${i.surface}: ` : ""}${i.text}`);
+    if (r.hidden.ideas) lines.push(`  …and ${r.hidden.ideas} more not shown.`);
     lines.push("");
   }
   if (r.notChecked.length) {
@@ -77,7 +79,12 @@ export async function huntCommand(args: Args): Promise<number> {
   const [sub, target, folder = "."] = args.positionals;
   try {
     if (sub === "check" && target) {
-      const st = lstatSync(target);
+      let st;
+      try {
+        st = lstatSync(target);
+      } catch {
+        throw new CandidatesRefused(`There's no candidates file at ${target}.`);
+      }
       if (!st.isFile() || st.isSymbolicLink())
         throw new CandidatesRefused("The candidates file must be a plain file.");
       if (st.size > MAX_CANDIDATE_BYTES)
@@ -85,18 +92,29 @@ export async function huntCommand(args: Args): Promise<number> {
           `The candidates file is larger than ${MAX_CANDIDATE_BYTES / 1_000_000} MB, so Himaya didn't read it.`,
         );
       const r = await huntCheck(folder, readFileSync(target, "utf8"));
-      deleteCandidates(folder, target);
+      const deleted = deleteCandidates(folder, target);
       out(args.flags.has("json") ? JSON.stringify(r, null, 2) + "\n" : huntToText(r));
+      if (!deleted && !args.flags.has("json"))
+        out(
+          `(Himaya deletes candidates files only from ${CANDIDATES_DIR}/; ${target} was left as it is.)\n`,
+        );
       return 0;
     }
     if (sub === "confirm" && target) {
       const reading = confirmSuggestion(folder, target);
-      out(`Saved ${target} as a promise in himaya.md. Himaya will check: ${reading}\n`);
+      out(
+        stripControl(`Saved ${target} as a promise in himaya.md. Himaya will check: ${reading}`) +
+          "\n",
+      );
       return 0;
     }
     if (sub === "dismiss" && target) {
       dismissSuggestion(folder, target, flagString(args, "reason") ?? "");
-      out(`Recorded under hunt_dismissed in himaya.md; ${target} won't be suggested again.\n`);
+      out(
+        stripControl(
+          `Recorded under hunt_dismissed in himaya.md; ${target} won't be suggested again.`,
+        ) + "\n",
+      );
       return 0;
     }
   } catch (e) {

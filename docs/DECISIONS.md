@@ -440,11 +440,20 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 |---|---|
 | Candidates file format: `{"candidates": [promise objects with an optional "surface"], "ideas": [{"surface", "text"}]}`, at most 1 MB and 200 candidates; each candidate keeps only its id, kind and the kind's parameters (`says` is dropped before anything else sees it) | Untrusted input from AI hunters; the engine never reads `says`. |
 | Candidates are checked by putting them in place of the profile's promises in a fresh scan context, exactly like saved promises; unknown tables or columns drop them (counted), and kinds that can't be checked yet are listed under "Couldn't check" | One code path for promises and suggestions. |
-| `himaya hunt confirm <id>` saves the suggestion into himaya.md with the engine's read-back as its sentence; `himaya hunt dismiss <id> --reason` adds it to `hunt_dismissed`; a rule already saved or dismissed (same kind and parameters) is never suggested again | The owner confirmed the read-back, not the hunter's words; the hunter's sentence never reaches the owner's file. |
-| The scan's summary line counts suggestions from the latest hunt that are still unanswered (`hunt: N need your answer`), read from `.himaya/hunt-<date>.json` (gitignored) | An agent can't hide them. |
-| `hunt check` deletes the candidates file only when it is a plain file inside the project or the temp folder | Deleting is destructive; a path elsewhere is left alone. |
+| `himaya hunt confirm <id>` saves the suggestion into himaya.md with the engine's read-back as its sentence, rebuilt from the re-checked rule (never text stored in the summary file); answering a rule already saved or dismissed, or reusing a promise id, is refused; `himaya hunt dismiss <id> --reason` adds it to `hunt_dismissed`; a rule already saved or dismissed (same kind and parameters) is never suggested again | The owner confirmed the read-back, not the hunter's words; the hunter's sentence never reaches the owner's file. |
+| The scan's summary line counts every unanswered suggestion from all hunt summaries dated up to today (`hunt: N need your answer`); a second hunt on the same day adds to that day's file | A later or same-day file must not hide earlier answers. These files are gitignored, so an agent that deletes them can still hide pending answers, and CI can't see them: the count is a reminder, not a guarantee. |
+| `hunt check` deletes a candidates file only from `.himaya/hunt-candidates/` (where AGENT.md rule 26 now says to write it), and refuses any JSON file without a `candidates` or `ideas` list | The first version deleted any JSON file it was pointed at, `package.json` included. |
 | A table owned through a parent row (order_items → orders) is offered the owner kinds in `himaya surfaces` | That is how the planted hole works. |
 | "`verify` works on it" for a confirmed hunt promise arrives with promise proofs in M9; until then the done-when is met up to it becoming `PROMISE:items-private` in Fix now | `verify` doesn't exist yet. |
+
+## Added (25 Nov 2026): after the M4f independent review
+
+| Decision | Why |
+|---|---|
+| Kind lookups use own keys only (`Object.hasOwn`), in the candidates parser and the promise schema | `kind: "constructor"` crashed the whole hunt. |
+| Candidate parameter strings are at most 200 characters, a candidate's parameters at most 4,000 characters, `subscribers-only` `status` accepts only its four keys, a dropped entry is named only by a well-formed id, and ideas are capped at 20 per file with what was cut counted | Hunter text rode along in nested values and ids into himaya.md and the terminal. |
+| Writing to himaya.md keeps the fence (`yml` or `yaml`) and doesn't re-flow long lines | Owners' formatting should survive a confirm. |
+| The live run's raw hunter answers and `hunt check` output are kept in `tests/hunt/live-run-2026-11-25/`, and the preview says how they were combined | "Verbatim" needs records to check against. |
 
 ## Sadiq decides (Claude Code stops and asks)
 

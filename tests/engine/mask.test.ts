@@ -92,4 +92,13 @@ describe("secret masking (M2)", () => {
     const out = toJson(r) + toTerminal(r, { verbose: true });
     for (const s of SECRETS) expect(out).not.toContain(s);
   });
+
+  it("doesn't mask words after hyphenated promise ids (orders-private: Broken)", () => {
+    expect(maskSecrets("- orders-private: Broken · a visitor could read orders")).toBe(
+      "- orders-private: Broken · a visitor could read orders",
+    );
+    expect(maskSecrets("- no-secrets: Broken · a key reaches the browser")).toContain("Broken");
+    expect(maskSecrets('PRIVATE_KEY="abcdef123456"')).not.toContain("abcdef123456");
+    expect(maskSecrets("db_password: hunter2hunter2")).not.toContain("hunter2hunter2");
+  });
 });
