@@ -1,188 +1,204 @@
 /**
  * `himaya guard --stop`: Claude Code's Stop hook, the done gate (docs/ARCHITECTURE.md: Himaya
- * Guard). Compares the working tree with the last commit through the consequence diff:
+ * Guard). Compares the project now with the commit the agent's session started from (so
+ * committing first doesn't get past it), through the consequence diff:
  *   - a broken promise: exit 2 with one sentence, so the agent keeps working;
- *   - wider access without a broken promise: sent back once per distinct change, to show the
- *     owner the 🔓 lines before finishing;
- *   - never a trap: after three blocks in a row on the same change it lets the agent stop and
- *     shows the owner a visible warning;
+ *   - wider access, a promise Himaya can no longer check, or a table it couldn't check: sent back
+ *     once per distinct change, to show the owner before finishing;
+ *   - never a trap: after three blocks in a row it lets the agent stop and shows the owner a
+ *     visible warning, and doesn't block that change again;
  *   - fails open: an internal error or a run over 30 seconds exits 1, which never blocks.
- * Its memory is `.himaya/guard-state.json`, kept out of git.
+ * Its memory lives in the temp folder, outside the project (so nothing in the repo changes). It
+ * is a convenience for the gate, not a security boundary: the CI gate is the wall.
  */
 import {
-  appendFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isRecord, parseJson } from "../engine/configs.js";
 import { sha256 } from "../engine/hash.js";
+import { walkProject } from "../engine/files.js";
 import { hasHistory } from "../history/git.js";
 import { consequenceDiff } from "../diff/run.js";
 import type { Change } from "../diff/compare.js";
-import { SNAPSHOT_FILES, resolveCommit } from "../diff/snapshot.js";
-import { walkProject } from "../engine/files.js";
+import { SNAPSHOT_FILES, resolveCommit, sameAsCommit } from "../diff/snapshot.js";
 import { GUARD_COPY } from "../copy/guard.js";
 
-export const STATE_FILE = ".himaya/guard-state.json";
 const LIMIT_MS = 30_000;
 const MAX_BLOCKS = 3;
 
 export type StopOutcome = { code: 0 | 1 | 2; stderr: string; stdout: string };
 
 type State = {
+  /** Session id → the commit the session started from ("none" when there was no history). */
+  sessions: Record<string, string>;
+  /** Changes already shown to the owner, or given up on after three blocks. */
   shown: string[];
-  blocks: { change: string; count: number } | null;
-  /** The last diff, for an unchanged working tree (the agent often tries to stop repeatedly). */
-  last?: { key: string; changes: Change[] };
+  gaveUp: string[];
+  /** Blocks in a row, whatever changed in between. */
+  blocks: number;
+  last?: { key: string; changes: Change[]; unknown: string[] };
 };
 
-/** No part of `rel` under `root` may be a link. */
-function noLinks(root: string, rel: string): boolean {
-  let at = root;
-  for (const part of rel.split("/")) {
-    at = join(at, part);
-    try {
-      if (lstatSync(at).isSymbolicLink()) return false;
-    } catch {
-      return true;
-    }
-  }
-  return true;
+const empty = (): State => ({ sessions: {}, shown: [], gaveUp: [], blocks: 0 });
+
+/** The state file for this project: in the temp folder, never inside the project. */
+export function statePath(root: string): string {
+  return join(tmpdir(), "himaya-guard", `${sha256(realpathSync(root)).slice(0, 24)}.json`);
 }
+
+const strings = (x: unknown) =>
+  Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : [];
 
 function readState(root: string): State {
-  const path = join(root, STATE_FILE);
-  if (!noLinks(root, STATE_FILE) || !existsSync(path)) return { shown: [], blocks: null };
-  const parsed = parseJson(readFileSync(path, "utf8"));
-  const v = parsed.ok && isRecord(parsed.value) ? parsed.value : {};
-  const shown = Array.isArray(v.shown)
-    ? v.shown.filter((x): x is string => typeof x === "string")
-    : [];
-  const b = isRecord(v.blocks) ? v.blocks : null;
-  const last =
-    isRecord(v.last) && typeof v.last.key === "string" && Array.isArray(v.last.changes)
-      ? {
-          key: v.last.key,
-          changes: v.last.changes.filter(
-            (c): c is Change =>
-              isRecord(c) &&
-              typeof c.key === "string" &&
-              typeof c.sentence === "string" &&
-              ["wider", "narrower", "broken-promise", "promise-kept"].includes(String(c.kind)),
-          ),
-        }
-      : undefined;
-  return {
-    ...(last ? { last } : {}),
-    shown: shown.slice(-200),
-    blocks:
-      b && typeof b.change === "string" && typeof b.count === "number"
-        ? { change: b.change, count: b.count }
-        : null,
-  };
+  const path = statePath(root);
+  try {
+    if (!existsSync(path) || lstatSync(path).isSymbolicLink()) return empty();
+    const parsed = parseJson(readFileSync(path, "utf8"));
+    if (!parsed.ok || !isRecord(parsed.value)) return empty();
+    const v = parsed.value;
+    const sessions = isRecord(v.sessions)
+      ? Object.fromEntries(
+          Object.entries(v.sessions).filter((e): e is [string, string] => typeof e[1] === "string"),
+        )
+      : {};
+    const last =
+      isRecord(v.last) && typeof v.last.key === "string" && Array.isArray(v.last.changes)
+        ? {
+            key: v.last.key,
+            changes: v.last.changes.filter(
+              (c): c is Change =>
+                isRecord(c) &&
+                typeof c.key === "string" &&
+                typeof c.sentence === "string" &&
+                typeof c.kind === "string",
+            ),
+            unknown: strings(v.last.unknown),
+          }
+        : undefined;
+    return {
+      sessions,
+      shown: strings(v.shown).slice(-200),
+      gaveUp: strings(v.gaveUp).slice(-200),
+      blocks: typeof v.blocks === "number" ? v.blocks : 0,
+      ...(last ? { last } : {}),
+    };
+  } catch {
+    return empty();
+  }
 }
 
-/** Saves the state, and keeps it out of git; never writes through a link. */
 function writeState(root: string, state: State): void {
-  if (!noLinks(root, STATE_FILE) || !noLinks(root, ".gitignore")) return;
-  const ignore = join(root, ".gitignore");
-  const text = existsSync(ignore) ? readFileSync(ignore, "utf8") : "";
-  if (!/^\/?\.himaya\/guard-state\.json$/m.test(text))
-    appendFileSync(ignore, `${text && !text.endsWith("\n") ? "\n" : ""}.himaya/guard-state.json\n`);
-  mkdirSync(join(root, ".himaya"), { recursive: true });
-  writeFileSync(join(root, STATE_FILE), JSON.stringify(state, null, 2) + "\n");
+  const path = statePath(root);
+  try {
+    mkdirSync(join(tmpdir(), "himaya-guard"), { recursive: true, mode: 0o700 });
+    if (existsSync(path) && lstatSync(path).isSymbolicLink()) return;
+    const sessions = Object.fromEntries(Object.entries(state.sessions).slice(-50));
+    writeFileSync(path, JSON.stringify({ ...state, sessions }) + "\n", { mode: 0o600 });
+  } catch {
+    // Without memory the gate still works; it just recomputes.
+  }
 }
 
-/** The last commit plus the content of every file the diff reads in the working tree. */
-function treeKey(root: string): string {
-  const head = resolveCommit(root, "HEAD") ?? "";
+/** The compared commits plus the content of every file the diff reads in the working tree. */
+function treeKey(root: string, commits: string): string {
   const parts = walkProject(root)
-    .files.filter(
-      (f) =>
-        SNAPSHOT_FILES.test(f.path) &&
-        !f.tooLarge &&
-        f.path !== STATE_FILE &&
-        f.path !== ".gitignore",
-    )
+    .files.filter((f) => SNAPSHOT_FILES.test(f.path) && !f.tooLarge)
     .map((f) => `${f.path}\u0000${sha256(readFileSync(f.abs))}`)
     .sort();
-  return sha256([head, ...parts].join("\n"));
+  return sha256([commits, ...parts].join("\n"));
 }
 
-const changeId = (changes: readonly Change[]) =>
-  sha256(
-    changes
-      .map((c) => `${c.kind}:${c.key}`)
-      .sort()
-      .join("\n"),
-  ).slice(0, 16);
+const changeId = (changes: readonly Change[], unknown: readonly string[]) =>
+  sha256([...changes.map((c) => `${c.kind}:${c.key}`), ...unknown].sort().join("\n")).slice(0, 16);
+
+const pass = (): StopOutcome => ({ code: 0, stderr: "", stdout: "" });
+const tell = (message: string): StopOutcome => ({
+  code: 0,
+  stderr: "",
+  stdout: JSON.stringify({ systemMessage: message }) + "\n",
+});
 
 export async function stopCheck(raw: string, limitMs = LIMIT_MS): Promise<StopOutcome> {
   let timer: NodeJS.Timeout | undefined;
   try {
     const input: unknown = JSON.parse(raw);
-    const root = resolve(
-      isRecord(input) && typeof input.cwd === "string" ? input.cwd : process.cwd(),
-    );
-    if (!hasHistory(root)) return { code: 0, stderr: "", stdout: "" };
-    const timeout = new Promise<"timeout">((res) => {
-      timer = setTimeout(() => res("timeout"), limitMs);
-      timer.unref();
-    });
-    const key = treeKey(root);
-    const remembered = readState(root).last;
+    if (!isRecord(input)) throw new Error("bad input");
+    const root = resolve(typeof input.cwd === "string" ? input.cwd : process.cwd());
+    const session =
+      typeof input.session_id === "string" ? input.session_id.slice(0, 100) : "unknown";
+    const state = readState(root);
+    if (!hasHistory(root)) {
+      // Visible once per session: the gate can't compare without a commit.
+      if (state.sessions[session] === "none") return pass();
+      writeState(root, { ...state, sessions: { ...state.sessions, [session]: "none" } });
+      return tell(GUARD_COPY.stopNoHistory);
+    }
+    const head = resolveCommit(root, "HEAD");
+    if (!head) return pass();
+    const started = state.sessions[session];
+    const base = started && started !== "none" ? started : head;
+    state.sessions[session] = base;
+
+    // Nothing the diff reads differs from where the session started: nothing to show.
+    if (sameAsCommit(root, base)) {
+      writeState(root, { ...state, blocks: 0 });
+      return pass();
+    }
+    const key = treeKey(root, `${base}:${head}`);
     let changes: Change[];
-    if (remembered && remembered.key === key) changes = remembered.changes;
+    let unknown: string[];
+    if (state.last?.key === key) ({ changes, unknown } = state.last);
     else {
-      const diff = await Promise.race([consequenceDiff(root, "HEAD"), timeout]);
+      const timeout = new Promise<"timeout">((res) => {
+        timer = setTimeout(() => res("timeout"), limitMs);
+        timer.unref();
+      });
+      const diff = await Promise.race([consequenceDiff(root, base), timeout]);
       if (diff === "timeout")
         return {
           code: 1,
           stderr: GUARD_COPY.failedOpen("the done check took too long") + "\n",
           stdout: "",
         };
-      changes = diff.changes;
-      writeState(root, { ...readState(root), last: { key, changes } });
+      ({ changes, unknown } = diff);
+      state.last = { key, changes, unknown };
     }
+
     const broken = changes.filter((c) => c.kind === "broken-promise");
-    const wider = changes.filter((c) => c.kind === "wider");
-    if (!broken.length && !wider.length) {
-      const state = readState(root);
-      if (state.blocks) writeState(root, { ...state, blocks: null });
-      return { code: 0, stderr: "", stdout: "" };
+    const wider = changes.filter((c) => c.kind === "wider" || c.kind === "promise-unchecked");
+    const id = changeId([...broken, ...wider], unknown);
+    if ((!broken.length && !wider.length && !unknown.length) || state.gaveUp.includes(id)) {
+      writeState(root, { ...state, blocks: 0 });
+      return pass();
     }
-    const state = readState(root);
-    const id = changeId([...broken, ...wider]);
-    const count = state.blocks?.change === id ? state.blocks.count : 0;
     if (broken.length) {
-      if (count >= MAX_BLOCKS) {
-        writeState(root, { ...state, blocks: null });
+      if (state.blocks >= MAX_BLOCKS) {
         // Never a trap: the agent may stop, and the owner sees the broken promise.
-        return {
-          code: 0,
-          stderr: "",
-          stdout:
-            JSON.stringify({
-              systemMessage: GUARD_COPY.stopGaveUp(broken.map((b) => b.sentence)),
-            }) + "\n",
-        };
+        writeState(root, { ...state, blocks: 0, gaveUp: [...state.gaveUp, id] });
+        return tell(GUARD_COPY.stopGaveUp(broken.map((b) => b.sentence)));
       }
-      writeState(root, { ...state, blocks: { change: id, count: count + 1 } });
+      writeState(root, { ...state, blocks: state.blocks + 1 });
       return {
         code: 2,
         stderr: GUARD_COPY.stopBroken(broken[0]?.sentence ?? "") + "\n",
         stdout: "",
       };
     }
-    if (state.shown.includes(id)) return { code: 0, stderr: "", stdout: "" };
-    writeState(root, { ...state, shown: [...state.shown, id], blocks: null });
+    if (state.shown.includes(id)) {
+      writeState(root, { ...state, blocks: 0 });
+      return pass();
+    }
+    writeState(root, { ...state, shown: [...state.shown, id], blocks: 0 });
     return {
       code: 2,
-      stderr: GUARD_COPY.stopWider(wider.map((w) => w.sentence)) + "\n",
+      stderr: GUARD_COPY.stopWider([...wider.map((w) => w.sentence), ...unknown]) + "\n",
       stdout: "",
     };
   } catch {

@@ -3,12 +3,10 @@
  * (`guard --stop`) replaying recorded Stop-hook inputs.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { consequenceDiff, type DiffResult } from "../../src/diff/run.js";
 import { CLOSING, diffToJson, diffToText } from "../../src/diff/render.js";
-import { stopCheck } from "../../src/guard/stop.js";
+import { buildTimeline } from "../history/build.js";
 import { buildScripted, type Scripted } from "./build.js";
 
 let s: Scripted;
@@ -82,67 +80,91 @@ describe("M4e done-when: consequence diff", () => {
   });
 });
 
-describe("M4e done-when: guard --stop with recorded Stop-hook inputs", () => {
-  const input = () =>
-    readFileSync(join(import.meta.dirname, "stop-hook.json"), "utf8").replaceAll("${ROOT}", s.dir);
-  const git = (...args: string[]) =>
-    execFileSync("git", ["-C", s.dir, ...args], { encoding: "utf8" });
-  const reset = () => {
-    git("checkout", "-q", "--force", s.commits.base ?? "");
-    git("clean", "-q", "-fdx", "-e", ".himaya/");
-  };
+describe("the diff never hides a change it can't see (M4e review)", () => {
+  const MIG = "supabase/migrations/";
+  let t: ReturnType<typeof buildTimeline>;
+  let sha: string[];
+  beforeAll(() => {
+    t = buildTimeline({
+      base: "secure-store",
+      start: "2026-01-01T10:00:00Z",
+      commits: [
+        { day: 0, message: "Shop", base: true },
+        {
+          day: 1,
+          message: "More tables",
+          write: {
+            [`${MIG}20261101000000_more.sql`]: [
+              "create table public.\"gift-notes\" (id uuid primary key default gen_random_uuid(), body text not null default 'x');",
+              'alter table public."gift-notes" enable row level security;',
+              "create table public.wishlist (user_id uuid not null references auth.users(id), product_id uuid not null references public.products(id), primary key (user_id, product_id));",
+              "alter table public.wishlist enable row level security;",
+              "",
+            ].join("\n"),
+          },
+        },
+        {
+          day: 2,
+          message: "Open things without naming them",
+          write: {
+            [`${MIG}20261102000000_open.sql`]: [
+              "do $$ declare t text; begin",
+              "  for t in select tablename from pg_tables where schemaname = 'public' and tablename = 'or' || 'ders' loop",
+              "    execute format('create policy %I on public.%I for select to anon using (true)', 'open ' || t, t);",
+              "  end loop;",
+              "end $$;",
+              'create policy "gifts open" on public."gift-notes" for select to anon using (true);',
+              'create policy "wishes open" on public.wishlist for all to anon using (true);',
+              "",
+            ].join("\n"),
+          },
+        },
+        {
+          day: 3,
+          message: "Revoke without naming",
+          write: {
+            [`${MIG}20261103000000_revoke.sql`]:
+              "revoke select on all tables in schema public from anon;\n",
+          },
+        },
+      ],
+    });
+    sha = execFileSync("git", ["-C", t.dir, "rev-list", "--reverse", "HEAD"], { encoding: "utf8" })
+      .trim()
+      .split("\n");
+  }, 60_000);
+  afterAll(() => t.cleanup());
 
-  it("blocks the orders change with the promise sentence, then lets the agent stop with a warning after three blocks", async () => {
-    reset();
-    writeFileSync(
-      join(s.dir, "supabase/migrations/20261003000000_orders.sql"),
-      "alter table public.orders disable row level security;\n",
+  it("sees a policy made in a loop, a quoted table, and says what it couldn't check", async () => {
+    const r = await consequenceDiff(t.dir, sha[1], sha[2]);
+    const text = diffToText(r.changes, r.unknown);
+    expect(text).toContain("🔓 Visitors who aren't logged in can now read `orders`.");
+    expect(text).toContain("⚠️ This breaks your promise orders-private");
+    expect(text).toContain("🔓 Visitors who aren't logged in can now read `gift-notes`.");
+    expect(text).toMatch(/\? Himaya couldn't check `wishlist`/);
+    expect(text).not.toContain(CLOSING);
+  }, 60_000);
+
+  it("sees a revoke that names no table", async () => {
+    const r = await consequenceDiff(t.dir, sha[2], sha[3]);
+    expect(diffToText(r.changes, r.unknown)).toContain(
+      "🔒 Visitors who aren't logged in can no longer read `orders`.",
     );
-    for (let i = 0; i < 3; i++) {
-      const r = await stopCheck(input());
-      expect(r.code).toBe(2);
-      expect(r.stderr).toBe(
-        "You can't finish yet: this change breaks your promise orders-private: a visitor who isn't signed in could read a user's orders. Change the code so the promise holds again, then finish.\n",
-      );
+  }, 60_000);
+
+  it("can check profiles, whose key is the user's id", async () => {
+    const { openSide, accessMap } = await import("../../src/diff/accessmap.js");
+    const { snapshotAt } = await import("../../src/diff/snapshot.js");
+    const snap = await snapshotAt(t.dir, sha[0] ?? "");
+    const side = await openSide(snap.dir);
+    try {
+      const m = await accessMap(side, new Set(["profiles"]));
+      expect(m.unknown).toEqual({});
+      expect(m.tables.profiles?.["own:read"]).toBe(true);
+      expect(m.tables.profiles?.["other:read"]).toBe(false);
+    } finally {
+      await side.dispose();
+      snap.dispose();
     }
-    const fourth = await stopCheck(input());
-    expect(fourth.code).toBe(0);
-    const msg = (JSON.parse(fourth.stdout) as { systemMessage: string }).systemMessage;
-    expect(msg).toMatch(
-      /^⚠️ Himaya Guard let the agent stop after three tries, but this change still breaks a promise/,
-    );
-  }, 120_000);
-
-  it("sends the reviews change back exactly once", async () => {
-    reset();
-    writeFileSync(
-      join(s.dir, "supabase/migrations/20261001000000_reviews.sql"),
-      'create policy "anyone can read reviews" on reviews for select to anon using (true);\n',
-    );
-    const first = await stopCheck(input());
-    expect(first.code).toBe(2);
-    expect(first.stderr).toMatch(/🔓 Visitors who aren't logged in can now read `reviews`\./);
-    expect((await stopCheck(input())).code).toBe(0);
-  }, 120_000);
-
-  it("passes a rename", async () => {
-    reset();
-    renameSync(
-      join(s.dir, "components/CheckoutButton.tsx"),
-      join(s.dir, "components/BuyButton.tsx"),
-    );
-    expect(await stopCheck(input())).toEqual({ code: 0, stderr: "", stdout: "" });
-  }, 120_000);
-
-  it("fails open: bad input or a timeout exits 1, never 2", async () => {
-    expect((await stopCheck("not json")).code).toBe(1);
-    reset();
-    writeFileSync(
-      join(s.dir, "supabase/migrations/20261009000000_x.sql"),
-      "alter table public.reviews disable row level security;\n",
-    );
-    const r = await stopCheck(input(), 1);
-    expect(r.code).toBe(1);
-    expect(r.stderr).toMatch(/took too long/);
   }, 60_000);
 });

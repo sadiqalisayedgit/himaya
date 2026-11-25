@@ -21,7 +21,9 @@ export const GUARD_COPY = {
   stopBroken: (line: string) =>
     `You can't finish yet: ${line.replace(/^This breaks/, "this change breaks").replace(/\.$/, "")}. Change the code so the promise holds again, then finish.`,
   stopWider: (lines: readonly string[]) =>
-    `Before you finish, show the owner what this change opens up and ask them to approve it:\n${lines.map((l) => `🔓 ${l}`).join("\n")}`,
+    `Before you finish, show the owner what this change opens up (or what Himaya couldn't check) and ask them to approve it:\n${lines.map((l) => `🔓 ${l}`).join("\n")}`,
+  stopNoHistory:
+    "Himaya Guard's done check needs at least one git commit to compare with, so it didn't check this work. Run npx himaya scan before you ship.",
   stopGaveUp: (lines: readonly string[]) =>
     `⚠️ Himaya Guard let the agent stop after three tries, but this change still breaks a promise: ${lines.join(" ")} Review it before merging.`,
   failedOpen: (why: string) =>

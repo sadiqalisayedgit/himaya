@@ -173,6 +173,10 @@ export async function gateLeads(
     hashes: {},
     refusedVariants: [],
   }));
+  // Leads that start the app run one at a time: each app gets a port, and the readiness check
+  // must only ever see its own lead's app. A lead's unexpected error is raised after the others
+  // finish, so no lead is left running.
+  let failure: unknown = null;
   await pooled(
     results.map((result) => async () => {
       try {
@@ -187,12 +191,13 @@ export async function gateLeads(
           suiteWasPassing,
         );
       } catch (e) {
-        if (!(e instanceof BudgetExceeded)) throw e;
-        result.reason = `Stopped: ${e.message}.`;
+        if (e instanceof BudgetExceeded) result.reason = `Stopped: ${e.message}.`;
+        else failure ??= e;
       }
     }),
-    3,
+    opts.app ? 1 : 3,
   );
+  if (failure) throw failure instanceof Error ? failure : new Error("A lead check failed.");
   return { results, baseSuite };
 }
 

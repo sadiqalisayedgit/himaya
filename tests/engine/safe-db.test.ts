@@ -25,4 +25,28 @@ describe("SafeDb reuse", () => {
     expect((err as DbError).code).toBe("23514");
     await db.close();
   }, 60_000);
+
+  it("databases started from the same setup copy share nothing, and a restart keeps the setup", async () => {
+    const setup =
+      "create schema himaya_setup; create table himaya_setup.marker (n int); insert into himaya_setup.marker values (1);";
+    const a = new SafeDb();
+    await a.useBase(setup);
+    await a.exec("insert into himaya_setup.marker values (2); create table public.leak (x int);");
+    await a.close();
+    const b = new SafeDb();
+    await b.useBase(setup);
+    const rows = await b.query<{ n: number }>("select n from himaya_setup.marker order by n");
+    expect(rows.map((r) => r.n)).toEqual([1]);
+    expect(
+      (await b.query<{ t: string | null }>("select to_regclass('public.leak')::text as t"))[0]?.t,
+    ).toBeNull();
+    // A statement that never ends is stopped; the rebuilt database still has the setup.
+    await b.exec("create table public.kept (x int);", { remember: true });
+    await expect(b.query("select pg_sleep(30)", [], 300)).rejects.toThrow();
+    const after = await b.query<{ s: string | null; k: string | null }>(
+      "select to_regclass('himaya_setup.marker')::text as s, to_regclass('public.kept')::text as k",
+    );
+    expect(after[0]).toEqual({ s: "himaya_setup.marker", k: "kept" });
+    await b.close();
+  }, 120_000);
 });

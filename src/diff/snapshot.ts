@@ -3,7 +3,16 @@
  * (`show <commit>:<path>` only), or as it is now in the working tree. Only the files Himaya's
  * access map reads are copied: migrations, himaya.md, package.json, env and config, and code.
  */
-import { cpSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  cpSync,
+  readFileSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { historyGit, historyShowAsync } from "../history/git.js";
@@ -17,7 +26,40 @@ const SKIP = /(^|\/)(node_modules|\.next|dist|build|out|coverage|\.git)(\/|$)/;
 const REF = /^[0-9A-Za-z._/-]{1,200}$/;
 const MAX_FILES = 3000;
 
-export type Snapshot = { dir: string; dispose: () => void };
+export type Snapshot = { dir: string; dispose: () => void; truncated?: boolean };
+
+/**
+ * The files a snapshot keeps, in the same order on both sides: migrations and himaya.md first,
+ * then everything else by path; at most MAX_FILES.
+ */
+function choose<T extends { path: string }>(all: readonly T[]): { files: T[]; truncated: boolean } {
+  const rank = (p: string) => (/^supabase\/migrations\/|(^|\/)himaya\.md$/.test(p) ? 0 : 1);
+  const sorted = all
+    .filter((f) => SNAPSHOT_FILES.test(f.path) && !SKIP.test(f.path))
+    .sort(
+      (a, b) => rank(a.path) - rank(b.path) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
+    );
+  return { files: sorted.slice(0, MAX_FILES), truncated: sorted.length > MAX_FILES };
+}
+
+/**
+ * Snapshot folders still on disk. They can hold copies of env files, so any left when the process
+ * ends (a timeout that exits early) are removed then.
+ */
+const live = new Set<string>();
+process.once("exit", () => {
+  for (const d of live) rmSync(d, { recursive: true, force: true });
+});
+function track(dir: string): Snapshot {
+  live.add(dir);
+  return {
+    dir,
+    dispose: () => {
+      rmSync(dir, { recursive: true, force: true });
+      live.delete(dir);
+    },
+  };
+}
 
 /** Resolves a ref (branch, tag, HEAD, sha) to a commit id with read-only git. */
 export function resolveCommit(root: string, ref: string): string | null {
@@ -37,7 +79,7 @@ export function mergeBase(root: string, baseRef: string): string | null {
 }
 
 /** The files at `commit` (path → blob id) when it is on HEAD's first-parent line, else null. */
-function treeFromLog(root: string, commit: string): Map<string, string> | null {
+export function treeFromLog(root: string, commit: string): Map<string, string> | null {
   const tree = new Map<string, string>();
   for (const c of readLog(root)) {
     for (const ch of c.changes) {
@@ -55,12 +97,10 @@ export async function snapshotAt(root: string, commit: string): Promise<Snapshot
   const dir = mkdtempSync(join(tmpdir(), "himaya-snapshot-"));
   // The file list comes from one read of the history (path → blob id along HEAD's first-parent
   // line); a commit off that line falls back to listing its folders.
-  const files: { path: string; spec: string }[] = [];
+  const found: { path: string; spec: string }[] = [];
   const tree = treeFromLog(root, commit);
   if (tree) {
-    for (const [path, blobId] of tree)
-      if (!SKIP.test(path) && SNAPSHOT_FILES.test(path) && files.length < MAX_FILES)
-        files.push({ path, spec: blobId });
+    for (const [path, blobId] of tree) found.push({ path, spec: blobId });
   } else {
     const walk = (prefix: string) => {
       const listing = historyGit(root, "show", [`${commit}:${prefix}`]);
@@ -70,12 +110,12 @@ export async function snapshotAt(root: string, commit: string): Promise<Snapshot
         const path = prefix + name;
         if (SKIP.test(path)) continue;
         if (name.endsWith("/")) walk(path);
-        else if (SNAPSHOT_FILES.test(path) && files.length < MAX_FILES)
-          files.push({ path, spec: `${commit}:${path}` });
+        else found.push({ path, spec: `${commit}:${path}` });
       }
     };
     walk("");
   }
+  const { files, truncated } = choose(found);
   await pooled(
     files.map(({ path, spec }) => async () => {
       const text = await historyShowAsync(root, spec);
@@ -85,20 +125,39 @@ export async function snapshotAt(root: string, commit: string): Promise<Snapshot
       writeFileSync(dest, text);
     }),
   );
-  return { dir, dispose: () => rmSync(dir, { recursive: true, force: true }) };
+  return { ...track(dir), truncated };
 }
 
 /** Copies the relevant files of the working tree (read only; links are never followed). */
 export function snapshotWorkingTree(root: string): Snapshot {
   const dir = mkdtempSync(join(tmpdir(), "himaya-snapshot-"));
-  let n = 0;
-  for (const f of walkProject(root).files) {
-    if (!SNAPSHOT_FILES.test(f.path) || SKIP.test(f.path) || f.tooLarge || n++ >= MAX_FILES)
-      continue;
+  const { files, truncated } = choose(walkProject(root).files.filter((f) => !f.tooLarge));
+  for (const f of files) {
     if (lstatSync(f.abs).isSymbolicLink()) continue;
     const dest = join(dir, f.path);
     mkdirSync(dirname(dest), { recursive: true });
     cpSync(f.abs, dest);
   }
-  return { dir, dispose: () => rmSync(dir, { recursive: true, force: true }) };
+  return { ...track(dir), truncated };
+}
+
+/** Git's id for a file's content ("blob <size>\\0" + bytes, SHA-1), without running git. */
+function blobId(content: Buffer): string {
+  return createHash("sha1")
+    .update(Buffer.concat([Buffer.from(`blob ${content.length}\0`), content]))
+    .digest("hex");
+}
+
+/**
+ * Whether every file the diff reads is the same in the working tree as at `commit` (compared by
+ * git's own content ids, read-only). When it is, nothing Himaya compares can have changed.
+ */
+export function sameAsCommit(root: string, commit: string): boolean {
+  const tree = treeFromLog(root, commit);
+  if (!tree) return false;
+  const atCommit = choose([...tree].map(([path, id]) => ({ path, id }))).files;
+  const now = choose(walkProject(root).files.filter((f) => !f.tooLarge)).files;
+  if (atCommit.length !== now.length) return false;
+  const ids = new Map(atCommit.map((f) => [f.path, f.id]));
+  return now.every((f) => ids.get(f.path) === blobId(readFileSync(f.abs)));
 }

@@ -413,10 +413,26 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | Only tables whose inputs changed are tried on either side: a table's fingerprint is its catalog entry, every migration statement naming it, every function body and himaya.md; database promise grids run only for those tables | Unchanged inputs give unchanged access; this keeps both sides inside the 30-second budget and the done gate fast. |
 | A broken promise line names the promise id and the engine's own first failing case, never the owner's `says` sentence | The engine never reads `says`; the agent still gets one plain sentence. |
 | The scripted M4e repository starts with reviews readable by signed-in users only | In `secure-store` reviews are already public, so the done-when's "public reviews" commit would change nothing. |
-| `guard --stop` remembers its last result for an unchanged working tree in `.himaya/guard-state.json` (gitignored), counts blocks per distinct change, and after three blocks lets the agent stop with a `systemMessage` warning the owner sees | The agent retries stopping; repeating a 10-second diff each time would stall it, and the gate must never trap. |
+| `guard --stop` remembers its last result for an unchanged working tree (see the review block below for where), counts blocks per distinct change, and after three blocks lets the agent stop with a `systemMessage` warning the owner sees | The agent retries stopping; repeating a 10-second diff each time would stall it, and the gate must never trap. |
 | Snapshots of a commit read files by blob id from one `git log --raw` pass, several `git show` processes at a time (same read-only, safe settings) | Listing folders and reading files one by one took 2.5 s per side. |
 | The universal gate checks up to three leads at once (each already has its own fresh copies); the budget is still taken in lead order | Same results, less waiting on test runs. |
 | Test speed: a copy of the database with the Supabase setup applied is kept per process (as with the empty copy, made in-process, never from disk), and test files share worker processes (`isolate: false`) | The suite had grown past two minutes; it now takes about 100 s. |
+
+## Added (25 Nov 2026): after the M4e independent review
+
+| Decision | Why |
+|---|---|
+| A table's fingerprint is read from the database the migrations leave behind: the table, its policies, table and column grants, triggers, the tables its policies mention, every function in every schema with its security settings and grants, default privileges, and himaya.md | Statement text missed policies made in loops, `grant`/`revoke … on all tables`, quoted names and helper functions in other schemas, so the diff said "Nothing else changed" when access had changed. |
+| Every changed table Himaya couldn't check, on either side, gets a "?" line, and the closing line then says only what Himaya could check; a table it couldn't check before is never reported as "can now"; a code detector that fails on one side stops code lines being compared | Hiding uncheckable tables, or inventing "can now" lines from a missing base, breaks rule 5. |
+| When the owner column is the key (`profiles.id` = the user's id), each "add" attempt uses a new user; code exposures are keyed by place (check, file and anchor) | `profiles` couldn't be checked at all, and a second leak of the same kind showed no line. |
+| A promise Himaya could check before and can't now gets a ⚠️ line | Nobody would otherwise see that it stopped being checked. |
+| The done gate compares with the commit the agent's session started from (by `session_id`), treats "?" lines and unchecked promises like wider access (shown once), counts blocks in a row whatever changed, remembers changes it gave up on, and says once per session when there is no commit to compare with | Committing before stopping, alternating changes and empty repositories got past it silently. |
+| The done gate's memory lives in the temp folder (`himaya-guard/<project hash>.json`), not `.himaya/guard-state.json` | Writing inside the project changed the owner's `.gitignore`, which the agent could then commit. The memory is a convenience, not a boundary: an agent able to edit files could edit it anywhere, and the CI gate stays the wall (rule 13). |
+| Snapshot folders left by an early exit are removed when the process ends; both sides keep the same files in the same order (migrations and himaya.md first) and say when the 3,000-file cap was reached | They can hold copies of env files; different caps on each side gave false lines. |
+| The universal gate runs leads that start the app one at a time; an unexpected error is raised after the other leads finish | Apps on random ports could answer another lead's readiness check. |
+| AGENT-01 recognising the exact `guard --stop` entry is in CHECKS.md now; the check itself is built in M7c | AGENT-01 doesn't exist yet. |
+| The diff compares each half only when its files differ (migrations and himaya.md for the database, everything else for code), and the done gate skips the diff when the working tree has the same git content ids as the base | Unchanged halves can't change access; this keeps the gate quick. |
+| Suite time is about 100 s on a quiet machine and up to about 125 s while the Claude app itself is busy (measured on this Mac); the heaviest files are the universal loop, the done gate and the database guard tests | Recorded honestly; kept under watch as later milestones add tests. |
 
 ## Sadiq decides (Claude Code stops and asks)
 

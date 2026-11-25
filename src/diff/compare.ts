@@ -5,7 +5,7 @@
 import type { AccessMap, Action, Who } from "./accessmap.js";
 
 export type Change = {
-  kind: "wider" | "narrower" | "broken-promise" | "promise-kept";
+  kind: "wider" | "narrower" | "broken-promise" | "promise-kept" | "promise-unchecked";
   key: string;
   sentence: string;
 };
@@ -56,8 +56,10 @@ function sentence(table: string, key: string, now: boolean, isNew: boolean): str
 export function compareMaps(base: AccessMap, head: AccessMap): Change[] {
   const out: Change[] = [];
   for (const [table, entries] of Object.entries(head.tables)) {
+    // A table Himaya couldn't check before can't be compared: run.ts reports it instead.
+    if (table in base.unknown) continue;
     const before = base.tables[table];
-    const isNew = !(table in base.tables) && !(table in base.unknown);
+    const isNew = !(table in base.tables);
     for (const [key, allowed] of Object.entries(entries)) {
       const was = before?.[key] ?? false;
       if (allowed && !was)
@@ -83,12 +85,14 @@ export function compareMaps(base: AccessMap, head: AccessMap): Change[] {
         sentence: `The table \`${table}\` is gone, with everything anyone could do to it.`,
       });
   }
-  for (const [key, text] of Object.entries(head.code))
-    if (!(key in base.code))
-      out.push({ kind: "wider", key: `code|${key}`, sentence: `New: ${text}` });
-  for (const [key, text] of Object.entries(base.code))
-    if (!(key in head.code))
-      out.push({ kind: "narrower", key: `code|${key}`, sentence: `Fixed: ${text}` });
+  if (!base.codeError && !head.codeError) {
+    for (const [key, text] of Object.entries(head.code))
+      if (!(key in base.code))
+        out.push({ kind: "wider", key: `code|${key}`, sentence: `New: ${text}` });
+    for (const [key, text] of Object.entries(base.code))
+      if (!(key in head.code))
+        out.push({ kind: "narrower", key: `code|${key}`, sentence: `Fixed: ${text}` });
+  }
   for (const [id, status] of Object.entries(head.promises)) {
     const was = base.promises[id];
     if (status === "broken" && was !== "broken")
@@ -96,6 +100,13 @@ export function compareMaps(base: AccessMap, head: AccessMap): Change[] {
         kind: "broken-promise",
         key: `promise|${id}`,
         sentence: `This breaks your promise ${id}: ${head.failures[id] ?? "a case failed"}.`,
+      });
+    // A promise Himaya could check before and can't now: nobody can see whether it still holds.
+    if (was === "kept" && (status === "cant-check" || status === "not-yet" || status === "invalid"))
+      out.push({
+        kind: "promise-unchecked",
+        key: `promise|${id}`,
+        sentence: `Himaya can no longer check your promise ${id}, so it can't say whether it still holds.`,
       });
     if (status === "kept" && was === "broken")
       out.push({
