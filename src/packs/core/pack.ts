@@ -1,4 +1,5 @@
 import type { Pack } from "../../engine/packs.js";
+import { sec02 } from "./checks/sec02.js";
 
 /** Stack-independent checks: SEC-02, HARD-08, HARD-09, AI, AGENT and DEPS. Always runs. */
 export const corePack: Pack = {
@@ -7,6 +8,6 @@ export const corePack: Pack = {
   label: "Core",
   appliesTo: () => true,
   skipReason: "",
-  checks: [],
+  checks: [sec02],
   tracks: ["TT-01", "TT-02", "TT-03", "TT-04", "TT-05", "TT-06"],
 };
