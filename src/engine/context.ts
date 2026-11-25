@@ -11,6 +11,8 @@ export type ScanOptions = {
   checks?: readonly string[];
   /** Check promises even when `checks` limits the scan (the time machine needs both). */
   promises?: boolean;
+  /** Which promise kinds to check (the time machine checks database and code halves apart). */
+  promiseKinds?: "database" | "code";
   /** A replay of an old commit: skip everything that reads this folder's own git history. */
   replay?: boolean;
 };

@@ -7,8 +7,8 @@ export default defineConfig({
     testTimeout: 30_000,
     hookTimeout: 30_000,
     pool: "forks",
-    // Four cores on the build machine: three test processes leave room for the PGlite workers and
-    // the child processes the tests start, so timing-sensitive tests aren't starved.
-    maxWorkers: 3,
+    // Four cores on the build machine. Four test processes measured fastest (112 s against 122 s
+    // with three); timing-sensitive tests allow for the load.
+    maxWorkers: 4,
   },
 });

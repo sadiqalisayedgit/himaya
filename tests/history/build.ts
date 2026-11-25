@@ -4,22 +4,23 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tempFixture, type TempFixture } from "../helpers/fixture.js";
 
-type Step = {
+export type Step = {
   day: number;
   message: string;
   base?: boolean;
   write?: Record<string, string>;
   delete?: string[];
 };
-type Timeline = { base: string; start: string; commits: Step[] };
+export type Timeline = { base: string; start: string; commits: Step[] };
 
 /** An obviously fake key in the shape Himaya recognises, made here so it is never stored in the repo. */
 export const FAKE_STRIPE_KEY = ["sk", "live", "HimayaFakeKey0000000000"].join("_");
 
-export function buildTimeline(): TempFixture & { start: Date; days: (d: number) => Date } {
-  const t = JSON.parse(
+export function buildTimeline(
+  t: Timeline = JSON.parse(
     readFileSync(join(import.meta.dirname, "timeline.json"), "utf8"),
-  ) as Timeline;
+  ) as Timeline,
+): TempFixture & { start: Date; days: (d: number) => Date } {
   const fx = tempFixture(t.base, { git: false });
   const start = new Date(t.start);
   const days = (d: number) => new Date(start.getTime() + d * 86_400_000);

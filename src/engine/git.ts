@@ -18,6 +18,10 @@ const SAFE_CONFIG = [
   "diff.external=",
   "-c",
   "core.pager=cat",
+  "-c",
+  "core.quotePath=false",
+  "-c",
+  "log.showSignature=false",
 ];
 
 export type GitCommand = "ls-files" | "rev-list" | "log" | "show";
@@ -44,6 +48,7 @@ export function git(
         GIT_CONFIG_NOSYSTEM: "1",
         GIT_TERMINAL_PROMPT: "0",
         GIT_OPTIONAL_LOCKS: "0",
+        GIT_NO_REPLACE_OBJECTS: "1",
         LANG: "C",
       },
     });

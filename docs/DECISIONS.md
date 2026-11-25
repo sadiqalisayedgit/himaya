@@ -392,6 +392,19 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | "Open for N days" uses `git log -L` on the line a Fix now finding points at (when that line was last written) | One cheap read-only call per item; ranking is unchanged. |
 | `himaya history --report` adds `.himaya/reports/` to `.gitignore` itself (with a comment) before writing the report; `init` will do the same when it is built in M10 | Reports describe weaknesses and must never be committed. |
 
+## Added (25 Nov 2026): after the M4d independent review
+
+| Decision | Why |
+|---|---|
+| The time machine replays every commit that changed a file it checks (up to 40); only beyond that does it sample evenly and bisect wherever two neighbouring samples disagree, and then a limit line says how many it replayed | Bisecting only from the first and last commit missed holes that had already been closed (the main question an owner asks) and gave a reopened hole one long, overstated window. |
+| Windows are built from runs of presence across the replayed commits, so a hole that closed and reopened gives two windows; a problem present at the first commit Himaya read is "before <date>" ("at least N days") unless that commit is where the project began and the clone isn't shallow | Each window must be a time it really could have happened. |
+| "Open for N days" uses the line's most recent change, and is left out when the file has uncommitted edits | An edit in place (`enable` → `disable`) is the usual way a hole opens; the line number comes from the working tree. |
+| A secret moved between files in one commit is still "in the files"; removal is judged after each whole commit, keeping the latest removal | A move was reported as removed on the day it moved. |
+| History reads pass `--root --no-show-signature --no-color`, with `core.quotePath=false`, `log.showSignature=false` and no replace objects | The owner's own git settings could hide the first commit, whole commits or non-ASCII paths. |
+| Exposure reports are never written through links, and only after `.himaya/reports/` is really in `.gitignore`; `init` adds that line too | A hostile repository could redirect the write; the CLI claimed protection it didn't have. |
+| Limits say when only part of the history was read (range or `--since`) or the clone is shallow; `--since` after the newest commit reads nothing | Older secrets and problems would otherwise be silently missing. |
+| Not changed: secrets are still read one `git show` per changed text blob (fine for the typical app the 2-minute budget is for; a faster batch reader needs `cat-file`, which the time machine doesn't allow) | Recorded so it isn't mistaken for an oversight. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

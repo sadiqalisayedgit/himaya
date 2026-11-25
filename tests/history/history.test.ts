@@ -1,13 +1,27 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createContext } from "../../src/engine/scan.js";
-import { history, NoHistory, readLog, type HistoryResult } from "../../src/history/replay.js";
+import {
+  history,
+  NoHistory,
+  readLog,
+  type HistoryResult,
+  type Window,
+} from "../../src/history/replay.js";
 import { historyGit } from "../../src/history/git.js";
 import { historyToJson, historyToText, writeExposureReport } from "../../src/history/report.js";
-import { buildTimeline, FAKE_STRIPE_KEY } from "./build.js";
+import { buildTimeline, FAKE_STRIPE_KEY, type Step } from "./build.js";
 
 let tl: ReturnType<typeof buildTimeline>;
 let r: HistoryResult;
@@ -83,8 +97,9 @@ describe("M4d done-when: the scripted history", () => {
     expect(r.open.map((w) => w.problem.checkId)).toEqual(["DATA-01"]);
   });
 
-  it("evaluates fewer commits than the history holds (bisection)", () => {
+  it("replays only commits that changed files Himaya checks", () => {
     expect(r.commitsInRange).toBe(5);
+    expect(r.relevantCommits).toBe(4);
     expect(r.evaluated).toBeLessThan(r.commitsInRange);
   });
 
@@ -147,4 +162,155 @@ describe("Open for N days on Fix now items", () => {
     expect(s.openFor[id]?.since).toBe("11 Sep");
     expect(toTerminal(s)).toMatch(/Open for \d+ days \(since 11 Sep\)\./);
   }, 60_000);
+});
+
+const RLS_OFF = "alter table public.orders disable row level security;\n";
+const RLS_ON = "alter table public.orders enable row level security;\n";
+const code = (n: number) => ({ [`lib/note-${n}.ts`]: `export const n${n} = ${n};\n` });
+
+describe("windows that closed, and reopened (M4d review)", () => {
+  async function run(steps: Step[], opts: { maxEvaluations?: number; now: number }) {
+    const t = buildTimeline({
+      base: "secure-store",
+      start: "2026-01-01T10:00:00Z",
+      commits: steps,
+    });
+    try {
+      const { ctx, dispose } = createContext(t.dir, { online: false });
+      try {
+        return await history(ctx.root, ctx.profile, {
+          now: t.days(opts.now),
+          ...(opts.maxEvaluations ? { maxEvaluations: opts.maxEvaluations } : {}),
+        });
+      } finally {
+        await dispose();
+      }
+    } finally {
+      t.cleanup();
+    }
+  }
+  const steps: Step[] = [
+    { day: 0, message: "Shop", base: true },
+    {
+      day: 10,
+      message: "Open orders",
+      write: { "supabase/migrations/20261111000000_a.sql": RLS_OFF },
+    },
+    { day: 12, message: "Notes 1", write: code(1) },
+    {
+      day: 20,
+      message: "Close orders",
+      write: { "supabase/migrations/20261121000000_b.sql": RLS_ON },
+    },
+    { day: 30, message: "Notes 2", write: code(2) },
+    {
+      day: 60,
+      message: "Reopen orders",
+      write: { "supabase/migrations/20261201000000_c.sql": RLS_OFF },
+    },
+    { day: 70, message: "Notes 3", write: code(3) },
+    { day: 80, message: "Notes 4", write: code(4) },
+  ];
+
+  it("reports a hole that was fixed, and the reopening as a separate window", async () => {
+    const h = await run(steps, { now: 90 });
+    const orders = (ws: Window[]) => ws.filter((w) => w.problem.checkId === "DATA-01");
+    expect(orders(h.closed).map((w) => [w.start?.subject, w.end?.subject, w.days])).toEqual([
+      ["Open orders", "Close orders", 10],
+    ]);
+    expect(orders(h.open).map((w) => [w.start?.subject, w.days])).toEqual([["Reopen orders", 30]]);
+  }, 120_000);
+
+  it("with fewer replays allowed, samples and bisects to the same windows", async () => {
+    const h = await run(steps, { now: 90, maxEvaluations: 4 });
+    expect(h.evaluated).toBeLessThan(h.relevantCommits);
+    expect(h.limits.join(" ")).toMatch(/bisected the rest/);
+    const orders = (ws: Window[]) => ws.filter((w) => w.problem.checkId === "DATA-01");
+    expect(orders(h.open)[0]?.start?.subject).toBe("Reopen orders");
+  }, 120_000);
+
+  it("a secret moved to another file counts as removed only when it leaves the last one", async () => {
+    const key = (p: string) => ({ [p]: `export const k = "${FAKE_STRIPE_KEY}";\n` });
+    const h = await run(
+      [
+        { day: 0, message: "Shop", base: true },
+        { day: 10, message: "Add key", write: key("lib/a.ts") },
+        { day: 15, message: "Move key", write: key("lib/b.ts"), delete: ["lib/a.ts"] },
+        { day: 30, message: "Drop key", delete: ["lib/b.ts"] },
+      ],
+      { now: 40 },
+    );
+    expect(h.secrets.map((x) => [x.committed?.subject, x.removed.subject])).toEqual([
+      ["Add key", "Drop key"],
+    ]);
+  }, 120_000);
+});
+
+describe("Open for N days uses the line's latest change", () => {
+  it("an edit in place dates from the edit, not from when the line first existed", async () => {
+    const steps: Step[] = [
+      { day: 0, message: "Shop", base: true },
+      {
+        day: 5,
+        message: "Lock orders",
+        write: { "supabase/migrations/20261106000000_a.sql": RLS_ON },
+      },
+      {
+        day: 30,
+        message: "Unlock orders",
+        write: { "supabase/migrations/20261106000000_a.sql": RLS_OFF },
+      },
+    ];
+    const t = buildTimeline({
+      base: "secure-store",
+      start: "2026-01-01T10:00:00Z",
+      commits: steps,
+    });
+    try {
+      const { openSince } = await import("../../src/history/since.js");
+      const o = openSince(t.dir, "supabase/migrations/20261106000000_a.sql", 1, t.days(40));
+      expect(o).toEqual({ since: "31 Jan", days: 10 });
+      appendFileSync(join(t.dir, "supabase/migrations/20261106000000_a.sql"), "-- local edit\n");
+      expect(
+        openSince(t.dir, "supabase/migrations/20261106000000_a.sql", 1, t.days(40)),
+      ).toBeNull();
+    } finally {
+      t.cleanup();
+    }
+  });
+});
+
+describe("reports never leave the project or reach git", () => {
+  it("init adds .himaya/reports/ to .gitignore", async () => {
+    const { initGuard } = await import("../../src/cli/init.js");
+    const { parseArgs } = await import("../../src/cli/args.js");
+    const d = mkdtempSync(join(tmpdir(), "himaya-init-"));
+    const write = process.stdout.write.bind(process.stdout);
+    process.stdout.write = () => true;
+    try {
+      await initGuard(parseArgs(["--guard", d, "--yes"]));
+    } finally {
+      process.stdout.write = write;
+    }
+    expect(readFileSync(join(d, ".gitignore"), "utf8")).toMatch(/^\.himaya\/reports\/$/m);
+  });
+
+  it("refuses to write through a linked .himaya folder", () => {
+    const d = mkdtempSync(join(tmpdir(), "himaya-rep-"));
+    const outside = mkdtempSync(join(tmpdir(), "himaya-outside-"));
+    symlinkSync(outside, join(d, ".himaya"));
+    expect(() => writeExposureReport(d, r, { now: tl.days(50) })).toThrow(/goes through a link/);
+    expect(readdirSync(outside)).toEqual([]);
+  });
+
+  it("--since after the newest commit reads nothing", async () => {
+    const { ctx, dispose } = createContext(tl.dir, { online: false });
+    try {
+      await expect(history(ctx.root, ctx.profile, { since: tl.days(400) })).rejects.toThrow(
+        /no commits since/,
+      );
+    } finally {
+      await dispose();
+    }
+  });
 });

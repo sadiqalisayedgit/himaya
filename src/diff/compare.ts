@@ -1,0 +1,92 @@
+/**
+ * Compares two access maps and says only what changed: wider (🔓), narrower (🔒) or a broken
+ * promise (⚠️). Deterministic: the same two maps always give the same lines.
+ */
+import type { AccessMap, Action, Who } from "./accessmap.js";
+
+export type Change = {
+  kind: "wider" | "narrower" | "broken-promise" | "promise-kept";
+  key: string;
+  sentence: string;
+};
+
+const WHO: Record<Who, string> = {
+  visitor: "Visitors who aren't logged in",
+  own: "Signed-in users, on their own rows,",
+  other: "Signed-in users",
+  "signed-in": "Signed-in users",
+  admin: "Admins",
+};
+
+const ACTION: Record<Action, (t: string, who: Who) => string> = {
+  read: (t, who) => (who === "other" ? `read other users' rows in \`${t}\`` : `read \`${t}\``),
+  add: (t, who) =>
+    who === "other" ? `add rows to \`${t}\` in other users' names` : `add rows to \`${t}\``,
+  change: (t, who) =>
+    who === "other" ? `change other users' rows in \`${t}\`` : `change rows in \`${t}\``,
+  delete: (t, who) =>
+    who === "other" ? `delete other users' rows in \`${t}\`` : `delete rows in \`${t}\``,
+  "give-away": (t) => `hand their rows in \`${t}\` to someone else`,
+};
+
+function sentence(table: string, key: string, now: boolean, isNew: boolean): string {
+  const [who = "visitor", action = "read"] = key.split(":") as [Who, Action];
+  const subject = WHO[who] ?? "Someone";
+  const what = (ACTION[action] ?? ACTION.read)(table, who);
+  return `${subject} can ${now ? "now" : "no longer"} ${what}${isNew ? " (new table)" : ""}.`;
+}
+
+export function compareMaps(base: AccessMap, head: AccessMap): Change[] {
+  const out: Change[] = [];
+  for (const [table, entries] of Object.entries(head.tables)) {
+    const before = base.tables[table];
+    const isNew = !(table in base.tables) && !(table in base.unknown);
+    for (const [key, allowed] of Object.entries(entries)) {
+      const was = before?.[key] ?? false;
+      if (allowed && !was)
+        out.push({
+          kind: "wider",
+          key: `${table}|${key}`,
+          sentence: sentence(table, key, true, isNew),
+        });
+      if (!allowed && was)
+        out.push({
+          kind: "narrower",
+          key: `${table}|${key}`,
+          sentence: sentence(table, key, false, false),
+        });
+    }
+  }
+  for (const [table, entries] of Object.entries(base.tables)) {
+    if (table in head.tables || table in head.unknown) continue;
+    if (Object.values(entries).some(Boolean))
+      out.push({
+        kind: "narrower",
+        key: `${table}|removed`,
+        sentence: `The table \`${table}\` is gone, with everything anyone could do to it.`,
+      });
+  }
+  for (const [key, text] of Object.entries(head.code))
+    if (!(key in base.code))
+      out.push({ kind: "wider", key: `code|${key}`, sentence: `New: ${text}` });
+  for (const [key, text] of Object.entries(base.code))
+    if (!(key in head.code))
+      out.push({ kind: "narrower", key: `code|${key}`, sentence: `Fixed: ${text}` });
+  for (const [id, status] of Object.entries(head.promises)) {
+    const was = base.promises[id];
+    if (status === "broken" && was !== "broken")
+      out.push({
+        kind: "broken-promise",
+        key: `promise|${id}`,
+        sentence:
+          `This breaks your promise ${id}. Himaya checks it as: ${head.readBacks[id] ?? ""}`.trim(),
+      });
+    if (status === "kept" && was === "broken")
+      out.push({
+        kind: "promise-kept",
+        key: `promise|${id}`,
+        sentence: `Your promise ${id} holds again.`,
+      });
+  }
+  return out;
+}

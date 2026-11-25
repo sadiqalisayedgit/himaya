@@ -7,6 +7,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { join } from "node:path";
 import type { Args } from "./args.js";
 import { isRecord, parseJson, parseJsonc } from "../engine/configs.js";
+import { ensureReportsIgnored } from "../history/report.js";
 
 export const GUARD_MATCHER = "Edit|Write|MultiEdit|Bash";
 export const GUARD_COMMAND = "npx --no-install himaya guard";
@@ -99,6 +100,8 @@ export async function initGuard(args: Args): Promise<number> {
   addGuardEntry(settings);
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   writeFileSync(path, JSON.stringify(settings, null, 2) + "\n");
+  // Exposure reports describe weaknesses: init keeps them out of git (ARCHITECTURE).
+  if (ensureReportsIgnored(folder)) process.stdout.write("Added .himaya/reports/ to .gitignore.\n");
   process.stdout.write(
     `Added Himaya Guard to .claude/settings.json (PreToolUse, ${GUARD_MATCHER}: ${GUARD_COMMAND}).\n`,
   );

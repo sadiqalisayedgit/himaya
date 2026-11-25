@@ -5,7 +5,7 @@
  * touched. Only commits that changed relevant files are evaluated, and problem boundaries are
  * found by bisection rather than replaying every commit.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { scan } from "../engine/scan.js";
@@ -82,7 +82,6 @@ export const LIMITS = [
   "Commit dates show when a change was written, not when it was deployed. Check deploy dates in your hosting dashboard.",
   "This shows what could have been read or changed, never that anyone did. Only your database and hosting logs can tell that.",
   "Changes made directly in the database dashboard, outside migrations, are invisible here.",
-  "A problem that opened and closed between two commits Himaya didn't evaluate can be missed.",
 ];
 
 /** The project's first-parent history, oldest first, with each commit's file changes. */
@@ -90,6 +89,9 @@ export function readLog(root: string): Commit[] {
   const out = historyGit(root, "log", [
     "--first-parent",
     "-m",
+    "--root",
+    "--no-show-signature",
+    "--no-color",
     "--reverse",
     "--raw",
     "--no-abbrev",
@@ -118,17 +120,36 @@ export function readLog(root: string): Commit[] {
   return commits;
 }
 
-/** Problems Himaya finds in the project as it was at one commit (files given as path → blob). */
-async function evaluate(
+type Found = Map<string, Problem & { breaks: string[] }>;
+
+/**
+ * The two halves of a replay. Each reads only the files its checks depend on, so a commit that
+ * changed only code reuses the database half from an earlier commit, and the other way round.
+ */
+const HALVES = {
+  database: {
+    files: /((^|\/)(himaya\.md|package\.json)|^supabase\/migrations\/[^/]+\.sql)$/,
+    checks: ["DATA-01", "DATA-02", "DATA-03", "DATA-04", "DATA-05"],
+  },
+  code: {
+    files:
+      /((^|\/)(himaya\.md|package\.json|\.env[^/]*|next\.config\.[a-z]+|\.gitignore|tsconfig\.json)|^\.himaya\/tripwires\.json|\.(tsx?|jsx?|mjs|cjs))$/,
+    checks: ["SEC-01", "SEC-03"],
+  },
+} as const;
+
+/** Problems Himaya finds in one half of the project as it was at one commit (path → blob). */
+async function evaluateHalf(
   root: string,
   tree: ReadonlyMap<string, string>,
   blobs: Map<string, string | null>,
-): Promise<Map<string, Problem & { breaks: string[] }>> {
+  half: keyof typeof HALVES,
+): Promise<Found> {
   const dir = mkdtempSync(join(tmpdir(), "himaya-history-"));
   try {
     let n = 0;
     for (const [path, sha] of tree) {
-      if (!relevant(path) || n++ > 3000) continue;
+      if (!relevant(path) || !HALVES[half].files.test(path) || n++ > 3000) continue;
       if (!blobs.has(sha)) blobs.set(sha, blob(root, sha));
       const text = blobs.get(sha);
       if (text === null || text === undefined) continue;
@@ -139,11 +160,12 @@ async function evaluate(
     }
     const r = await scan(dir, {
       online: false,
-      checks: HISTORY_CHECKS,
+      checks: HALVES[half].checks,
       promises: true,
+      promiseKinds: half,
       replay: true,
     });
-    const out = new Map<string, Problem & { breaks: string[] }>();
+    const out: Found = new Map();
     for (const f of r.findings) {
       const key = `${f.checkId}|${f.subject ?? f.title}`;
       out.set(key, {
@@ -169,9 +191,43 @@ async function evaluate(
   }
 }
 
+/** Both halves at one commit, reusing a half whose files are the same as at an earlier commit. */
+async function evaluate(
+  root: string,
+  tree: ReadonlyMap<string, string>,
+  blobs: Map<string, string | null>,
+  cache: Map<string, Found>,
+): Promise<Found> {
+  const out: Found = new Map();
+  for (const half of ["database", "code"] as const) {
+    const key = `${half}:${sha256(
+      [...tree]
+        .filter(([p]) => relevant(p) && HALVES[half].files.test(p))
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([p, s]) => `${p}\u0000${s}`)
+        .join("\n"),
+    )}`;
+    let found = cache.get(key);
+    if (!found) {
+      found = await evaluateHalf(root, tree, blobs, half);
+      cache.set(key, found);
+    }
+    for (const [k, v] of found) out.set(k, v);
+  }
+  return out;
+}
+
 const DAY = 86_400;
 
-export type HistoryOptions = { since?: Date; now?: Date; maxCommits?: number };
+export type HistoryOptions = {
+  since?: Date;
+  now?: Date;
+  maxCommits?: number;
+  /** Replays every relevant commit up to this many; beyond it, samples and bisects. */
+  maxEvaluations?: number;
+};
+
+const MAX_EVALUATIONS = 40;
 
 export async function history(
   root: string,
@@ -185,16 +241,19 @@ export async function history(
   const all = readLog(root);
   const now = (opts.now ?? new Date()).getTime() / 1000;
   const since = (opts.since?.getTime() ?? (now - 365 * DAY) * 1000) / 1000;
-  const firstInRange = Math.max(
-    all.findIndex((c) => c.time >= since),
-    all.length - (opts.maxCommits ?? 1000),
-  );
-  const startIndex = firstInRange < 0 ? all.length - 1 : firstInRange;
+  const firstSince = all.findIndex((c) => c.time >= since);
+  if (firstSince < 0)
+    throw new NoHistory(
+      `There are no commits since ${new Date(since * 1000).toISOString().slice(0, 10)}.`,
+    );
+  const startIndex = Math.max(firstSince, all.length - (opts.maxCommits ?? 1000));
   const head = all[all.length - 1];
   const rangeStart = all[startIndex];
   if (!head || !rangeStart) throw new NoHistory("The time machine found no commits to read.");
+  // In a shallow clone the oldest commit Himaya can see isn't where the project began.
+  const shallow = existsSync(join(root, ".git", "shallow"));
 
-  // Tree state at each commit, built forward from the first commit.
+  // Tree state at each relevant commit, built forward from the first commit.
   const tree = new Map<string, string>();
   const snapshots: { index: number; tree: Map<string, string> }[] = [];
   all.forEach((c, i) => {
@@ -207,82 +266,103 @@ export async function history(
   });
 
   const blobs = new Map<string, string | null>();
-  const found = new Map<number, Map<string, Problem & { breaks: string[] }>>();
+  const halves = new Map<string, Found>();
+  const found = new Map<number, Found>();
   const at = async (k: number) => {
     let r = found.get(k);
     if (!r) {
       const snap = snapshots[k];
-      r = snap ? await evaluate(root, snap.tree, blobs) : new Map();
+      r = snap ? await evaluate(root, snap.tree, blobs, halves) : new Map();
       found.set(k, r);
     }
     return r;
   };
   const last = snapshots.length - 1;
-  const present = async (k: number, key: string) => (await at(k)).has(key);
-
-  // First and last relevant commits, then bisection for each problem's boundaries.
-  await at(last);
-  await at(0);
-  const boundary = async (lo: number, hi: number, key: string, presentAtHi: boolean) => {
-    // Smallest k in (lo, hi] whose presence equals presentAtHi, given the opposite at lo.
-    while (hi - lo > 1) {
-      const mid = Math.floor((lo + hi) / 2);
-      if ((await present(mid, key)) === presentAtHi) hi = mid;
-      else lo = mid;
+  const cap = opts.maxEvaluations ?? MAX_EVALUATIONS;
+  const sampled = snapshots.length > cap;
+  if (!sampled) {
+    // Every relevant commit is replayed: windows are exact, including ones that closed and reopened.
+    for (let k = 0; k <= last; k++) await at(k);
+  } else {
+    // Too many to replay: evenly spaced samples, then bisection wherever two neighbouring
+    // samples disagree about any problem, until every change sits between adjacent commits.
+    const step = last / Math.max(1, Math.floor(cap / 2) - 1);
+    for (let i = 0; i * step < last; i++) await at(Math.round(i * step));
+    await at(last);
+    const same = (a: Map<string, unknown>, b: Map<string, unknown>) =>
+      a.size === b.size && [...a.keys()].every((k) => b.has(k));
+    for (;;) {
+      const ks = [...found.keys()].sort((x, y) => x - y);
+      const gap = ks.findIndex((k, i) => {
+        const next = ks[i + 1];
+        const a = found.get(k);
+        const b = next === undefined ? undefined : found.get(next);
+        return (
+          next !== undefined && next - k > 1 && a !== undefined && b !== undefined && !same(a, b)
+        );
+      });
+      const lo = ks[gap];
+      const hi = ks[gap + 1];
+      if (gap < 0 || lo === undefined || hi === undefined) break;
+      await at(Math.floor((lo + hi) / 2));
     }
-    return hi;
-  };
+  }
 
   const commitAt = (k: number) => all[snapshots[k]?.index ?? 0] ?? rangeStart;
   const sensitive = new Set(profile.sensitiveTables);
+  const ks = [...found.keys()].sort((x, y) => x - y);
+  const keys = new Map<string, Problem & { breaks: string[] }>();
+  for (const k of ks) for (const [key, p] of found.get(k) ?? []) keys.set(key, p);
   const windows: Window[] = [];
-  const done = new Set<string>();
-  const describe = (
-    p: Problem & { breaks: string[] },
-    startK: number | null,
-    endK: number | null,
-  ): Window => {
-    const start = startK === null ? null : commitAt(startK);
-    const end = endK === null ? null : commitAt(endK);
-    const from = (start ?? rangeStart).time;
-    const to = end ? end.time : now;
-    return {
-      problem: {
-        key: p.key,
-        title: p.title,
-        checkId: p.checkId,
-        ...(p.subject ? { subject: p.subject } : {}),
-      },
-      start,
-      end,
-      rangeStart,
-      days: Math.max(0, Math.round((to - from) / DAY)),
-      data: p.subject && sensitive.has(p.subject) ? [p.subject] : [],
-      breaksPromises: p.breaks,
-    };
-  };
-
-  // Problems open now.
-  for (const [key, p] of await at(last)) {
-    const startK = (await present(0, key)) ? null : await boundary(0, last, key, true);
-    windows.push(describe(p, startK === null && snapshots[0]?.index === 0 ? 0 : startK, null));
-    done.add(key);
-  }
-  // Problems seen at any evaluated commit that are closed now: find where each began and ended.
-  for (;;) {
-    const seen = [...found.entries()].sort((a, b) => a[0] - b[0]);
-    const next = seen
-      .flatMap(([k, m]) => [...m.entries()].map(([key, p]) => ({ k, key, p })))
-      .find((x) => !done.has(x.key));
-    if (!next) break;
-    done.add(next.key);
-    const before = seen.filter(([k, m]) => k < next.k && !m.has(next.key)).pop()?.[0];
-    const after = seen.find(([k, m]) => k > next.k && !m.has(next.key))?.[0] ?? last;
-    const startK = before === undefined ? null : await boundary(before, next.k, next.key, true);
-    const endK = await boundary(next.k, after, next.key, false);
-    windows.push(describe(next.p, startK, endK));
+  for (const [key, p] of keys) {
+    let i = 0;
+    while (i < ks.length) {
+      if (!found.get(ks[i] ?? -1)?.has(key)) {
+        i++;
+        continue;
+      }
+      let j = i;
+      while (j + 1 < ks.length && found.get(ks[j + 1] ?? -1)?.has(key)) j++;
+      const startK = ks[i] ?? 0;
+      // Present at the first commit Himaya read: it began there only if that is where the
+      // project itself began (and the clone isn't shallow).
+      const start =
+        i === 0 && !(snapshots[0]?.index === 0 && startIndex === 0 && !shallow)
+          ? null
+          : commitAt(startK);
+      const endK = ks[j + 1];
+      const end = endK === undefined ? null : commitAt(endK);
+      const from = (start ?? rangeStart).time;
+      const to = end ? end.time : now;
+      windows.push({
+        problem: {
+          key: p.key,
+          title: p.title,
+          checkId: p.checkId,
+          ...(p.subject ? { subject: p.subject } : {}),
+        },
+        start,
+        end,
+        rangeStart,
+        days: Math.max(0, Math.floor((to - from) / DAY)),
+        data: p.subject && sensitive.has(p.subject) ? [p.subject] : [],
+        breaksPromises: p.breaks,
+      });
+      i = j + 1;
+    }
   }
 
+  const limits = [...LIMITS];
+  if (startIndex > 0)
+    limits.push(
+      `Only history since ${new Date(rangeStart.time * 1000).toISOString().slice(0, 10)} was read (the last 12 months or 1,000 commits, or --since); older problems and secrets aren't listed.`,
+    );
+  if (shallow)
+    limits.push("This is a shallow clone, so history before its oldest commit is missing.");
+  if (sampled)
+    limits.push(
+      `There were ${snapshots.length} commits that changed files Himaya checks; it replayed ${found.size} of them and bisected the rest, so a problem that opened and closed between two of those commits can be missed.`,
+    );
   return {
     commitsInRange: all.length - startIndex,
     relevantCommits: snapshots.length,
@@ -292,7 +372,7 @@ export async function history(
     secrets: historySecrets(root, all, startIndex, blobs, lureHashes(tree, blobs, root)),
     rangeStart,
     head,
-    limits: LIMITS,
+    limits,
   };
 }
 
@@ -348,23 +428,17 @@ function historySecrets(
   const info = new Map<string, { label: string; path: string; committed: Commit | null }>();
   const tree = new Map<string, string>();
   const apply = (c: Commit, inRange: boolean, removed: HistorySecret[]) => {
+    // All of a commit's changes first, then removals: a value moved to another file in the same
+    // commit is still in the files.
+    const touched = new Set<string>();
     for (const ch of c.changes) {
       const before = inRange ? valuesOf(ch.oldBlob, ch.path) : new Map<string, string>();
       const after = inRange ? valuesOf(ch.blob, ch.path) : new Map<string, string>();
-      for (const v of before.keys()) {
-        if (after.has(v)) continue;
-        const set = holders.get(v);
-        set?.delete(ch.path);
-        const i = info.get(v);
-        if (set && set.size === 0 && i)
-          removed.push({
-            label: i.label,
-            masked: maskValue(v),
-            path: i.path,
-            committed: i.committed,
-            removed: c,
-          });
-      }
+      for (const v of before.keys())
+        if (!after.has(v)) {
+          holders.get(v)?.delete(ch.path);
+          touched.add(v);
+        }
       for (const [v, label] of after) {
         if (!holders.has(v)) {
           holders.set(v, new Set());
@@ -374,6 +448,17 @@ function historySecrets(
       }
       if (ch.blob) tree.set(ch.path, ch.blob);
       else tree.delete(ch.path);
+    }
+    for (const v of touched) {
+      const i = info.get(v);
+      if (i && holders.get(v)?.size === 0)
+        removed.push({
+          label: i.label,
+          masked: maskValue(v),
+          path: i.path,
+          committed: i.committed,
+          removed: c,
+        });
     }
   };
   const removed: HistorySecret[] = [];
@@ -393,7 +478,9 @@ function historySecrets(
   });
   // A value removed and later re-added is still in the files now: not "removed".
   return removed
-    .filter((s, i, list) => list.findIndex((x) => x.masked === s.masked && x.path === s.path) === i)
+    .filter(
+      (s, i, list) => list.findLastIndex((x) => x.masked === s.masked && x.path === s.path) === i,
+    )
     .filter(
       (s) => ![...holders.entries()].some(([v, set]) => set.size > 0 && maskValue(v) === s.masked),
     );

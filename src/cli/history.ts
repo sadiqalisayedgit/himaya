@@ -3,7 +3,12 @@ import { relative } from "node:path";
 import { flagString, type Args } from "./args.js";
 import { createContext } from "../engine/scan.js";
 import { NoHistory, history } from "../history/replay.js";
-import { historyToJson, historyToText, writeExposureReport } from "../history/report.js";
+import {
+  ReportRefused,
+  historyToJson,
+  historyToText,
+  writeExposureReport,
+} from "../history/report.js";
 
 export async function historyCommand(args: Args): Promise<number> {
   const folder = args.positionals[0] ?? ".";
@@ -28,7 +33,7 @@ export async function historyCommand(args: Args): Promise<number> {
     }
     return 0;
   } catch (e) {
-    if (e instanceof NoHistory) {
+    if (e instanceof NoHistory || e instanceof ReportRefused) {
       process.stdout.write(`${e.message}\n`);
       return 1;
     }

@@ -30,7 +30,7 @@ function windowLines(w: Window, authors: boolean): string[] {
   lines.push(
     w.end
       ? `  Possible from ${when(w.start, w, authors)} until ${when(w.end, w, authors)}: ${plural(w.days, "day")}.`
-      : `  Possible since ${when(w.start, w, authors)}, still open: ${plural(w.days, "day")} so far.`,
+      : `  Possible since ${when(w.start, w, authors)}, still open: ${w.start ? "" : "at least "}${plural(w.days, "day")} so far.`,
   );
   if (w.data.length)
     lines.push(`  Data involved: ${w.data.join(", ")} (listed as sensitive in himaya.md).`);
@@ -42,7 +42,7 @@ function windowLines(w: Window, authors: boolean): string[] {
 export function historyToText(r: HistoryResult, opts: { authors?: boolean } = {}): string {
   const authors = opts.authors ?? false;
   const out: string[] = [
-    `Himaya history: ${plural(r.commitsInRange, "commit")} since ${date(r.rangeStart)}, ${r.relevantCommits} changed files Himaya checks, ${r.evaluated} replayed.`,
+    `Himaya history: ${plural(r.commitsInRange, "commit")} since ${date(r.rangeStart)}, ${r.relevantCommits} of them changed files Himaya checks, ${r.evaluated} replayed.`,
     "",
   ];
   if (r.open.length) {
@@ -110,12 +110,31 @@ export function historyToJson(r: HistoryResult, opts: { authors?: boolean } = {}
 
 export const REPORTS_DIR = ".himaya/reports";
 
-/** Makes sure exposure reports are never committed: they describe weaknesses. */
+export class ReportRefused extends Error {}
+
+/** No part of `rel` under `root` may be a link (a hostile repo could point it anywhere). */
+function noLinks(root: string, rel: string): boolean {
+  let at = root;
+  for (const part of rel.split("/")) {
+    at = join(at, part);
+    try {
+      if (lstatSync(at).isSymbolicLink()) return false;
+    } catch {
+      return true;
+    }
+  }
+  return true;
+}
+
+/**
+ * Makes sure exposure reports are never committed (they describe weaknesses). Returns whether
+ * `.gitignore` now holds the line; a linked `.gitignore` is never written through.
+ */
 export function ensureReportsIgnored(root: string): boolean {
   const path = join(root, ".gitignore");
-  if (existsSync(path) && lstatSync(path).isSymbolicLink()) return false;
+  if (!noLinks(root, ".gitignore")) return false;
   const text = existsSync(path) ? readFileSync(path, "utf8") : "";
-  if (/^\/?\.himaya\/reports\/?$/m.test(text)) return false;
+  if (/^\/?\.himaya\/reports\/?$/m.test(text)) return true;
   appendFileSync(
     path,
     `${text && !text.endsWith("\n") ? "\n" : ""}# Himaya exposure reports describe weaknesses: never commit them.\n.himaya/reports/\n`,
@@ -129,11 +148,17 @@ export function writeExposureReport(
   r: HistoryResult,
   opts: { authors?: boolean; now?: Date } = {},
 ): string {
-  ensureReportsIgnored(root);
+  if (!ensureReportsIgnored(root))
+    throw new ReportRefused(
+      "Himaya couldn't add .himaya/reports/ to .gitignore, so it didn't write the report (it describes weaknesses and must never be committed).",
+    );
   const day = (opts.now ?? new Date()).toISOString().slice(0, 10);
+  const rel = `${REPORTS_DIR}/exposure-${day}.md`;
+  if (!noLinks(root, rel))
+    throw new ReportRefused(`${rel} goes through a link, so Himaya won't write it.`);
   const dir = join(root, REPORTS_DIR);
   mkdirSync(dir, { recursive: true });
-  const path = join(dir, `exposure-${day}.md`);
+  const path = join(root, rel);
   const body = [
     `# Exposure report (${day})`,
     "",

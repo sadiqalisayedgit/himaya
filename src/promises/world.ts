@@ -33,12 +33,38 @@ export function checkListValues(table: TableInfo, column: string): string[] {
 }
 
 /** A value for a column that isn't given: from a CHECK list when there is one, else by type. */
+/** Bounds a CHECK constraint puts on a number column (`rating between 1 and 5` reads as >= 1, <= 5). */
+export function numberRange(
+  table: TableInfo,
+  column: string,
+): { low: number | null; high: number | null } {
+  let low: number | null = null;
+  let high: number | null = null;
+  const c = escapeRe(column);
+  for (const check of table.checks) {
+    for (const m of check.matchAll(
+      new RegExp(`\\b${c}\\b\\)?\\s*(>=|>|<=|<)\\s*\\(?(-?\\d+(?:\\.\\d+)?)`, "g"),
+    )) {
+      const n = Number(m[2]);
+      if (m[1] === ">=") low = Math.max(low ?? n, n);
+      if (m[1] === ">") low = Math.max(low ?? n + 1, n + 1);
+      if (m[1] === "<=") high = Math.min(high ?? n, n);
+      if (m[1] === "<") high = Math.min(high ?? n - 1, n - 1);
+    }
+  }
+  return { low, high };
+}
+
 function valueFor(table: TableInfo, col: Column, salt: number): unknown {
   const listed = checkListValues(table, col.name)[0];
   if (listed !== undefined) return listed;
   const t = col.type.toLowerCase();
   if (t === "uuid") return randomUUID();
-  if (/^(integer|bigint|smallint|numeric|real|double precision)/.test(t)) return 1 + salt;
+  if (/^(integer|bigint|smallint|numeric|real|double precision)/.test(t)) {
+    const { low, high } = numberRange(table, col.name);
+    const v = low !== null ? low : 1 + salt;
+    return high !== null && v > high ? high : v;
+  }
   if (t === "boolean") return false;
   if (/^timestamp/.test(t)) return new Date().toISOString();
   if (t === "date") return new Date().toISOString().slice(0, 10);
