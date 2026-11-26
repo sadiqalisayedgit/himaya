@@ -78,6 +78,51 @@ export const CHECK_COPY: Record<string, CheckCopy> = {
     explain: (what) =>
       `${what}, so someone can buy, collect the reward, get their money back and keep it. The fix links each reward to its order and reverses it when the order is refunded or disputed.`,
   },
+  "HARD-01": {
+    says: () => "Your site is missing standard browser protections.",
+    explain: (what) =>
+      `${what}. These headers tell browsers not to let other sites frame your pages, guess file types, leak your addresses or downgrade to plain HTTP. The fix adds a \`headers()\` block to next.config with a conservative set; the full content policy starts in report-only mode so it can't break the site on day one.`,
+  },
+  "HARD-02": {
+    says: (what) => `Someone can ${what} automatically.`,
+    explain: (what) =>
+      `${what} has no limit on how often it can be called, so a script can hammer it thousands of times a minute. The fix adds a small limiter per IP address and per account, and answers "too many attempts" once the limit is reached.`,
+  },
+  "HARD-03": {
+    says: () => "Your server accepts whatever data it's sent without checking it.",
+    explain: (what) =>
+      `${what}, so wrong types, huge values or unexpected fields go straight into your code and database. The fix checks the input against a schema (zod) first and answers 400 when it doesn't fit.`,
+  },
+  "HARD-04": {
+    says: () => "Your app's original source code can be downloaded by visitors.",
+    explain: (file) =>
+      `${file} publishes source maps in production, so anyone can read your original code, comments included, from the browser. The fix turns them off (or uploads them privately to your error tracker).`,
+  },
+  "HARD-05": {
+    says: () => "Passwords, tokens or customer details are being written to your logs.",
+    explain: (what) =>
+      `${what}. Logs are kept for a long time and read by more people and tools than your database. The fix logs through a small \`logSafe()\` helper that drops tokens, emails, phone numbers and other sensitive fields.`,
+  },
+  "HARD-06": {
+    says: () => "Error messages reveal how your app works inside.",
+    explain: (file) =>
+      `${file} sends the raw error to the visitor, which can show table names, columns or code paths that help someone plan an attack. The fix returns a plain message with an error ID and records the details on the server.`,
+  },
+  "HARD-07": {
+    says: () => "If someone hammers your login or admin pages, nothing records it.",
+    explain: (what) =>
+      `${what}, so a burst of failed logins or refused requests leaves no trace you could see or be alerted to. The fix calls a \`securityEvent()\` helper on those paths, with IDs only and never secrets or personal details.`,
+  },
+  "HARD-08": {
+    says: (what) => what,
+    explain: (what) =>
+      `${what}. The fix uses the platform's secure tools: \`crypto.randomBytes\` or \`randomUUID()\` for tokens, Supabase Auth or argon2id for passwords, \`jwt.verify\` with fixed algorithms, secrets from environment variables, and \`timingSafeEqual\` for comparisons.`,
+  },
+  "HARD-09": {
+    says: (what) => `Anyone can download your ${what} from your website.`,
+    explain: (what) =>
+      `${what}, and everything in that folder is published as it is. The fix moves the file out of the served folder and adds its pattern to .gitignore; if a secret was inside, it has to be replaced as well.`,
+  },
   "SEC-03": {
     says: () => "Code that bypasses all your database protections can be loaded in the browser.",
     explain: (file) =>
@@ -151,6 +196,98 @@ export const PAY_TEXT = {
       ? `${file} gives ${what} on payment, and the refund handler doesn't take it back`
       : `${file} gives ${what} on payment, and nothing handles refunds or disputes`,
   cashLike: "the reward is cash-like: money the customer can spend or withdraw",
+} as const;
+
+/** The pieces of the hardening checks' explanations (CHECKS.md: Hardening). */
+export const HARD_TEXT = {
+  missingHeaders: (names: readonly string[]) =>
+    `No configuration sets ${names.length === 1 ? "this header" : "these headers"}: ${names.join(", ")}`,
+  rateWhat: {
+    codes: "send thousands of login codes",
+    login: "try login codes or passwords over and over",
+    checkout: "spam your checkout",
+    form: "flood your form",
+  },
+  rateWhere: (method: string, file: string) => `${method} in ${file}`,
+  serverAction: (name: string) => `server action ${name}`,
+  supabaseAuthNote:
+    "Login codes or passwords go to Supabase Auth straight from the browser, so Supabase's own limits apply. Check them in the Supabase dashboard (Authentication, Rate Limits).",
+  unvalidated: (file: string, fields: string, many: boolean) =>
+    `${file} uses ${fields} from the request without checking ${many ? "them" : "it"} first`,
+  fieldList: (names: readonly string[]) =>
+    names.length > 1
+      ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1] ?? ""}`
+      : (names[0] ?? ""),
+  itsFields: "its fields",
+  itsArguments: "its arguments",
+  logs: (file: string, what: string) => `${file} writes ${what} to the logs`,
+  logWhat: {
+    request: "the request or its body",
+    headers: "request headers",
+    secret: "a secret from the environment",
+    person: "user or customer details",
+    token: "a token or session",
+    payload: "a whole payment or webhook payload",
+  },
+  unrecorded: {
+    loginFailed: (file: string) => `${file} turns away a failed login without recording it`,
+    codeRequested: (file: string) => `${file} sends login codes without recording the request`,
+    denied: (file: string) =>
+      `${file} refuses a request (not signed in or not allowed) without recording it`,
+    adminAction: (file: string) =>
+      `${file} carries out an admin action without recording who did it`,
+    badSignature: (file: string) =>
+      `${file} rejects a message with a bad signature without recording it`,
+  },
+  crypto: {
+    guessable: {
+      says: "Login codes or links can be guessed.",
+      explain: (file: string, name: string) =>
+        `${file} makes ${name} with Math.random() or the clock, which can be predicted`,
+    },
+    passwordHash: {
+      says: "Passwords are stored in a way that's easy to crack.",
+      explain: (file: string, alg: string) =>
+        `${file} hashes passwords with ${alg}, which can be cracked quickly with ordinary hardware`,
+    },
+    jwtDecode: {
+      says: "Your app trusts login tokens without checking their signature.",
+      explain: (file: string) =>
+        `${file} reads a login token with jwt.decode, which doesn't check the signature, and nothing in the app verifies tokens`,
+    },
+    jwtAlgorithms: {
+      says: "Login tokens are checked without fixing which signing methods are allowed.",
+      explain: (file: string) =>
+        `${file} checks login tokens without listing the signing algorithms it accepts, so a library default or a key mix-up can let a forged token through`,
+    },
+    hardcodedSecret: {
+      says: "A signing secret is written in your code.",
+      explain: (file: string) =>
+        `${file} signs or checks tokens with a secret written in the code (or as a fallback when the environment variable is missing), which anyone with the code can use`,
+    },
+    plainCompare: {
+      says: "Secret values are compared in a way that can leak them.",
+      explain: (file: string) =>
+        `${file} compares a secret or signature with ===, which can leak it through how long the check takes`,
+    },
+  },
+  served: (file: string, folder: string) => `${file} is inside ${folder}`,
+  projectRoot: "the project folder your server publishes",
+  fastHash: "a fast hash",
+  servedKinds: {
+    env: ".env file",
+    git: "code history (.git folder)",
+    database: "database file",
+    backup: "backup or archive",
+    key: "private key",
+    npmrc: "package registry token",
+    compose: "server setup file with passwords",
+  },
+  sensitiveContent: "the file contains a secret or personal details",
+  rotateStep: "Replace every secret that was in this file: anyone may already have downloaded it.",
+  accessToken: "it grants access, so guessing it lets someone in",
+  passwordsAtRisk: "it protects passwords",
+  unverifiedToken: "it lets someone forge a login",
 } as const;
 
 export function copyFor(checkId: string): CheckCopy {
