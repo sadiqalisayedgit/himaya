@@ -60,26 +60,27 @@ describe("M4a done-when: promises on the fixtures", () => {
     );
   });
 
-  it("vulnerable-store: two promises broken and merged into DATA-01 and SEC-03, one pending (PAY-01 lands in M6)", () => {
+  it("vulnerable-store: three promises broken and merged into DATA-01, SEC-03 and PAY-01", () => {
     const r = run("vulnerable-store");
     expect(statuses(r)).toEqual({
       "orders-private": "broken",
       "no-secrets": "broken",
-      "fair-price": "not-yet",
+      "fair-price": "broken",
     });
     const merged = (id: string) =>
       r.findings.filter((f) => f.breaksPromises?.includes(id)).map((f) => f.checkId);
     expect(merged("orders-private")).toContain("DATA-01");
     expect(merged("no-secrets")).toContain("SEC-03");
+    expect(merged("fair-price")).toEqual(["PAY-01"]);
     const all = [...r.ranked.fixNow, ...r.ranked.nextUp, ...r.ranked.later];
     expect(all.some((i) => i.checkId.startsWith("PROMISE:"))).toBe(false);
   });
 
-  it("secure-store: every database and secrets promise kept; the rest pending their milestones", () => {
+  it("secure-store: every database, secrets, price and admin promise kept; the AI one pending M7b", () => {
     expect(statuses(run("secure-store"))).toEqual({
       "orders-private": "kept",
       "no-secrets": "kept",
-      "fair-price": "not-yet",
+      "fair-price": "kept",
       "admin-flag": "kept",
       "assistant-asks-first": "not-yet",
     });

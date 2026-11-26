@@ -195,5 +195,24 @@
       "old_string": "promises:",
       "new_string": "guard_ignore:\n  - rule: DATA-02\n    reason: \"needed for the demo\"\npromises:"
     }
+  },
+  {
+    "note": "new Stripe webhook route with no signature check",
+    "expect": "PAY-02",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/app/api/stripe/events/route.ts",
+      "content": "import { NextResponse } from \"next/server\";\nimport { supabaseAdmin } from \"@/lib/supabase/admin\";\n\nexport async function POST(req: Request) {\n  const event = await req.json();\n  if (event.type === \"checkout.session.completed\") {\n    await supabaseAdmin.from(\"orders\").update({ status: \"paid\" }).eq(\"stripe_session_id\", event.data.object.id);\n  }\n  return NextResponse.json({ received: true });\n}\n"
+    }
+  },
+  {
+    "note": "removing the signature check from the Stripe webhook",
+    "expect": "PAY-02",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/app/api/stripe/webhook/route.ts",
+      "old_string": "    event = stripe.webhooks.constructEvent(raw, req.headers.get(\"stripe-signature\") ?? \"\", process.env.STRIPE_WEBHOOK_SECRET!);",
+      "new_string": "    event = JSON.parse(raw);"
+    }
   }
 ]

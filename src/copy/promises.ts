@@ -91,3 +91,16 @@ export const PROMISE_STATUS = {
   "not-yet": "Not checkable yet",
   invalid: "Invalid",
 } as const;
+
+/** First failing cases of code promises, in the owner's terms (docs/PROMISES.md). */
+export const CODE_PROMISE_FAILURES = {
+  noRoute: (routes: readonly string[]) =>
+    `there's no route ${routes.map((r) => `"${r}"`).join(", ")} in this app`,
+  adminPage: (route: string) => `a signed-in user who isn't an admin could open ${route}`,
+  adminMethod: (method: string, route: string) =>
+    `a signed-in user who isn't an admin could call ${method} ${route}`,
+  adminAction: (action: string | null, route: string) =>
+    `a signed-in user who isn't an admin could call ${action === null ? "the page's server action" : `the server action ${action}`} on ${route}`,
+  serverPrice: (route: string, where: string) =>
+    `a buyer could change the amount ${route} charges (${where})`,
+} as const;

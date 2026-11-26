@@ -188,6 +188,7 @@ export async function scan(
     const findings: Finding[] = [];
     const checksRun: string[] = [];
     const checksFine: string[] = [];
+    const attempted = new Set<string>();
     const wanted = options.checks ? new Set(options.checks) : null;
 
     for (const pack of PACKS) {
@@ -205,6 +206,9 @@ export async function scan(
       packs.push(run);
       for (const check of pack.checks) {
         if (wanted && !wanted.has(check.id)) continue;
+        // Packs can share a check (the payment checks serve Razorpay and Stripe): run it once.
+        if (attempted.has(check.id)) continue;
+        attempted.add(check.id);
         if (Date.now() - started > SCAN_TIME_LIMIT_MS) {
           ctx.notes.push({
             kind: "time-limit",

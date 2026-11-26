@@ -1,7 +1,7 @@
 /**
  * Code promises, checked statically (docs/PROMISES.md). `no-secrets-in-browser` reuses the SEC-01
  * and SEC-03 detectors; `admin-only-action` reuses ACCESS-02's server-side admin check (M5);
- * `server-price` and `ai-asks-first` plug in when M6 and M7b land their detectors. Every route a
+ * `server-price` reuses PAY-01's price tracing (M6); `ai-asks-first` plugs in with M7b. Every route a
  * promise names must exist. Nothing here runs project code.
  */
 import type { ScanContext } from "../engine/context.js";
@@ -10,6 +10,8 @@ import { sec01 } from "../packs/nextjs/checks/sec01.js";
 import { sec03 } from "../packs/supabase/checks/sec03.js";
 import type { CodeModel } from "../engine/project.js";
 import { adminGaps } from "../packs/nextjs/checks/access.js";
+import { pay01 } from "../packs/payments/checks.js";
+import { CODE_PROMISE_FAILURES } from "../copy/promises.js";
 
 export type CodeResult =
   | { status: "kept"; cases: number }
@@ -18,7 +20,6 @@ export type CodeResult =
   | { status: "invalid"; reason: string };
 
 const NOT_YET: Partial<Record<PromiseSpec["kind"], string>> = {
-  "server-price": "Himaya checks this kind with its payments checks (milestone M6).",
   "ai-asks-first": "Himaya checks this kind with its AI checks (milestone M7b).",
 };
 
@@ -37,17 +38,34 @@ export async function checkCodePromise(ctx: ScanContext, p: PromiseSpec): Promis
     if (unknown.length)
       return {
         status: "invalid",
-        reason: `there's no route ${unknown.map((r) => `"${r}"`).join(", ")} in this app`,
+        reason: CODE_PROMISE_FAILURES.noRoute(unknown),
       };
+  }
+  if (p.kind === "server-price") {
+    const code = ctx.code();
+    const found = await pay01.run(ctx);
+    let cases = 0;
+    for (const route of p.routes) {
+      const files = routeFiles(code, route);
+      cases += files.size;
+      const hit = found.find((f) => files.has(f.location.file));
+      if (hit)
+        return {
+          status: "broken",
+          cases,
+          firstFailure: CODE_PROMISE_FAILURES.serverPrice(
+            route,
+            `${hit.location.file}:${hit.location.line}`,
+          ),
+        };
+    }
+    return { status: "kept", cases };
   }
   if (p.kind === "admin-only-action") {
     const code = ctx.code();
     let cases = 0;
     for (const route of p.routes) {
-      const files = new Set(filesForRoute(code, route));
-      // Server actions the route's pages import run on the same screen: they must check too.
-      for (const e of code.imports)
-        if (files.has(e.from) && code.directives.get(e.to)?.has("use server")) files.add(e.to);
+      const files = routeFiles(code, route);
       const gaps = adminGaps(code, files);
       cases += files.size;
       const gap = gaps[0];
@@ -57,15 +75,26 @@ export async function checkCodePromise(ctx: ScanContext, p: PromiseSpec): Promis
           cases,
           firstFailure:
             gap.name === "page"
-              ? `a signed-in user who isn't an admin could open ${route}`
+              ? CODE_PROMISE_FAILURES.adminPage(route)
               : gap.name.startsWith("action:")
-                ? `a signed-in user who isn't an admin could call ${gap.name.startsWith("action:inline@") ? "the page's server action" : `the server action ${gap.name.slice(7)}`} on ${route}`
-                : `a signed-in user who isn't an admin could call ${gap.name} ${route}`,
+                ? CODE_PROMISE_FAILURES.adminAction(
+                    gap.name.startsWith("action:inline@") ? null : gap.name.slice(7),
+                    route,
+                  )
+                : CODE_PROMISE_FAILURES.adminMethod(gap.name, route),
         };
     }
     return { status: "kept", cases };
   }
   return { status: "not-yet", reason: NOT_YET[p.kind] ?? "Not checkable by Himaya yet." };
+}
+
+/** The files serving a route, plus the server-action files its pages import (they run on the same screen). */
+function routeFiles(code: CodeModel, route: string): Set<string> {
+  const files = new Set(filesForRoute(code, route));
+  for (const e of code.imports)
+    if (files.has(e.from) && code.directives.get(e.to)?.has("use server")) files.add(e.to);
+  return files;
 }
 
 /**

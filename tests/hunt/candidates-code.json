@@ -1,0 +1,20 @@
+{
+  "note": "Recorded hunter output for code surfaces (ROADMAP M5 and M6): one payment flow and one admin route, checked against vulnerable-store and secure-store.",
+  "candidates": [
+    {
+      "surface": "payment:/api/checkout#POST",
+      "id": "checkout-price",
+      "says": "Buyers always pay the price the shop sets.",
+      "kind": "server-price",
+      "routes": ["/api/checkout"]
+    },
+    {
+      "surface": "route:/admin",
+      "id": "admin-area",
+      "says": "Only admins can use the admin area.",
+      "kind": "admin-only-action",
+      "routes": ["/admin"]
+    }
+  ],
+  "ideas": []
+}

@@ -7,10 +7,11 @@
 import type { ScanContext } from "../engine/context.js";
 import type { Schema, TableInfo } from "../engine/schema.js";
 import { routeHandlers, serverActions, WRITE_METHODS } from "../engine/code.js";
+import { paymentFlows } from "../packs/payments/checks.js";
 
 export type Surface = {
   id: string;
-  kind: "table" | "function" | "route" | "action";
+  kind: "table" | "function" | "payment" | "route" | "action";
   name: string;
   sensitive: boolean;
   files: string[];
@@ -122,6 +123,19 @@ export function codeSurfaces(ctx: ScanContext): Surface[] {
           promiseKinds: ["admin-only-action"],
         });
   }
+  // Payment flows (M6): where a payment is created, so hunters can propose `server-price`.
+  for (const h of paymentFlows(code)) {
+    const url = urlOf(h.file);
+    const name = h.method.replace(/^action:/, "");
+    out.push({
+      id: `payment:${url ?? h.file}#${name}`,
+      kind: "payment",
+      name: `${name} ${url ?? h.file} (creates a payment)`,
+      sensitive: true,
+      files: [h.file],
+      promiseKinds: ["server-price"],
+    });
+  }
   return out;
 }
 
@@ -129,6 +143,7 @@ export async function surfaces(ctx: ScanContext, max = 20): Promise<Surface[]> {
   const schema = await ctx.schema();
   const all = [...(schema ? databaseSurfaces(ctx, schema) : []), ...codeSurfaces(ctx)];
   const rank = (s: Surface) =>
-    (s.sensitive ? 0 : 1) * 10 + ["table", "route", "action", "function"].indexOf(s.kind);
+    (s.sensitive ? 0 : 1) * 10 +
+    ["table", "payment", "route", "action", "function"].indexOf(s.kind);
   return all.sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id)).slice(0, max);
 }

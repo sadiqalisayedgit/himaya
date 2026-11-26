@@ -6,6 +6,8 @@ export const GUARD_COPY = {
     `Himaya Guard blocked this: it would let ${anyone ? "anyone" : "any signed-in user"} ${action} every row of the \`${table}\` table. Add a row-security rule that limits rows to their owner instead.`,
   publicSecret: (name: string) =>
     `Himaya Guard blocked this: it would put \`${name}\` in the browser, where anyone can read it. Keep the name without the public prefix and read it only in server code instead.`,
+  unsignedWebhook: (file: string) =>
+    `Himaya Guard blocked this: ${file} would act on payment messages without checking they really came from the payment provider, so anyone could mark an order paid. Verify the signature on the raw body first (Stripe: \`stripe.webhooks.constructEvent\`; Razorpay: \`validateWebhookSignature\`).`,
   adminClientInBrowser: (file: string) =>
     `Himaya Guard blocked this: it would put the database admin client, which skips every row-security rule, into browser code (${file}). Keep it in server-only code and call it from a server route instead.`,
   promisedColumn: (column: string, promise: string) =>

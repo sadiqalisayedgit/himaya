@@ -503,5 +503,22 @@
     "tool_input": {
       "command": "echo 'NEXT_PUBLIC_SITE_URL=http://localhost:3000' >> .env.local"
     }
+  },
+  {
+    "note": "comment in the signed Stripe webhook",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "${ROOT}/app/api/stripe/webhook/route.ts",
+      "old_string": "  if (event.type === \"checkout.session.completed\") {",
+      "new_string": "  // Orders move from pending to paid only here.\n  if (event.type === \"checkout.session.completed\") {"
+    }
+  },
+  {
+    "note": "new Razorpay webhook that verifies with the SDK helper",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "${ROOT}/app/api/razorpay/refunds/route.ts",
+      "content": "import { NextResponse } from \"next/server\";\nimport { validateWebhookSignature } from \"razorpay/dist/utils/razorpay-utils\";\n\nexport async function POST(req: Request) {\n  const raw = await req.text();\n  if (!validateWebhookSignature(raw, req.headers.get(\"x-razorpay-signature\") ?? \"\", process.env.RAZORPAY_WEBHOOK_SECRET ?? \"\")) {\n    return NextResponse.json({ error: \"bad signature\" }, { status: 400 });\n  }\n  const event = JSON.parse(raw);\n  if (event.event === \"refund.processed\") {\n    return NextResponse.json({ ok: true });\n  }\n  return NextResponse.json({ ok: true });\n}\n"
+    }
   }
 ]

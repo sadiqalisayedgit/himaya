@@ -8,6 +8,7 @@ export const GUARD_RULES = [
   "DATA-02",
   "SEC-01",
   "SEC-03",
+  "PAY-02",
   "PROMISE",
   "DEPS-04",
   "PROOF",

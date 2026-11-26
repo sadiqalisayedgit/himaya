@@ -315,6 +315,24 @@ function newGuardIgnores(before: string | null, after: string): string[] {
     .filter((r) => !old.has(r));
 }
 
+// ---------- PAY-02: payment webhooks ----------
+
+const SERVER_FILE =
+  /(^|\/)(app\/(.*\/)?route|pages\/api\/.*|supabase\/functions\/[^/]+\/index)\.(tsx?|jsx?|mjs)$/;
+const PAYMENT_EVENT =
+  /["'`](payment\.(captured|authorized)|order\.paid|checkout\.session\.completed|payment_intent\.succeeded|invoice\.paid|charge\.(succeeded|refunded)|refund\.(processed|created))["'`]/;
+/** A signature check: the provider SDK, an HMAC compared in constant time, or a helper named for it. */
+const SIGNATURE_CHECK =
+  /constructEvent(Async)?\s*\(|validateWebhookSignature\s*\(|\bwebhooks?\.verify\s*\(|\bWebhook\([^)]*\)\.verify\s*\(|createHmac\s*\([\s\S]*(timingSafeEqual|safeCompare)|\bverify\w*(Signature|Webhook)\w*\s*\(/i;
+
+/** A server route that acts on payment-provider events with no signature check anywhere in it. */
+export function unsignedPaymentWebhook(path: string, text: string): boolean {
+  if (!SERVER_FILE.test(path)) return false;
+  const payments =
+    PAYMENT_EVENT.test(text) || (/webhook/i.test(path) && /\b(stripe|razorpay)\b/i.test(text));
+  return payments && !SIGNATURE_CHECK.test(text);
+}
+
 // ---------- file changes ----------
 
 export function fileBlocks(c: FileChange, profile: Profile): Block[] {
@@ -333,6 +351,12 @@ export function fileBlocks(c: FileChange, profile: Profile): Block[] {
     !(c.before !== null && adminClientIn(c.root, c.path, c.before))
   )
     out.push({ rule: "SEC-03", message: GUARD_COPY.adminClientInBrowser(c.path) });
+  // Only when this edit makes the webhook unsigned: an old one is the scan's to report.
+  if (
+    unsignedPaymentWebhook(c.path, c.after) &&
+    !(c.before !== null && unsignedPaymentWebhook(c.path, c.before))
+  )
+    out.push({ rule: "PAY-02", message: GUARD_COPY.unsignedWebhook(c.path) });
   if (/(^|\/)package\.json$/.test(c.path)) {
     const before = depNames(c.before);
     for (const n of depNames(c.after)) {

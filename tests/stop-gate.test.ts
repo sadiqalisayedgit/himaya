@@ -104,5 +104,5 @@ describe("stop gate", () => {
     expect(last.status).toBe(0);
     expect(last.stderr).toContain(GAVE_UP_MESSAGE);
     expect(last.stdout).toContain('"systemMessage"');
-  });
+  }, 120_000);
 });

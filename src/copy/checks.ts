@@ -53,6 +53,31 @@ export const CHECK_COPY: Record<string, CheckCopy> = {
     explain: (what) =>
       `${what}, without checking or escaping it, so a visitor can change what it does. The fix validates the input and uses safe forms (query values instead of built strings, plain text instead of HTML, an allow-list of hosts, paths kept inside one folder).`,
   },
+  "PAY-01": {
+    says: () => "A buyer can change the price before paying.",
+    explain: (what) =>
+      `${what}, so a buyer can edit the request and pay a tiny amount for anything. The fix recomputes the total on the server from product IDs and quantities, and ignores amounts sent by the browser.`,
+  },
+  "PAY-02": {
+    says: () => "Anyone can tell your shop an order was paid when it wasn't.",
+    explain: (what) =>
+      `${what}, so anyone who finds the address can send a fake "payment succeeded" message. The fix checks the provider's signature on the raw request before doing anything.`,
+  },
+  "PAY-03": {
+    says: () => "An order can be marked paid after paying less than its price.",
+    explain: (what) =>
+      `${what}, so a real but smaller payment (or one in another currency) can complete an expensive order. The fix compares both with the stored order and sends mismatches for review.`,
+  },
+  "PAY-04": {
+    says: () => "If the payment provider retries a message, the order may be processed twice.",
+    explain: (file) =>
+      `${file} doesn't remember which payment events it has already handled, and providers resend events. The fix records each event ID first and does nothing for one it has seen.`,
+  },
+  "PAY-05": {
+    says: (what) => `A customer can get a full refund and keep the ${what}.`,
+    explain: (what) =>
+      `${what}, so someone can buy, collect the reward, get their money back and keep it. The fix links each reward to its order and reverses it when the order is refunded or disputed.`,
+  },
   "SEC-03": {
     says: () => "Code that bypasses all your database protections can be loaded in the browser.",
     explain: (file) =>
@@ -102,6 +127,31 @@ Object.assign(CHECK_COPY, {
       "Also switch off 'Allow public access' in your Supabase Realtime settings. Himaya can't see that setting from your code.",
   },
 } satisfies Record<string, CheckCopy>);
+
+/** The pieces of the payment checks' explanations (CHECKS.md: Payments). */
+export const PAY_TEXT = {
+  pay01: (file: string, key: string) =>
+    `${file} sends \`${key}\` from the request to the payment provider`,
+  pay01Helper: (file: string, helper: string, key: string) =>
+    `${file} passes an amount from the request to ${helper}, which sends it to the payment provider as \`${key}\``,
+  pay02None: (file: string) =>
+    `${file} acts on payment events without checking that the payment provider sent them`,
+  pay02Late: (file: string) =>
+    `${file} checks the payment provider's signature only after it has already changed data`,
+  /** A full explanation: the signature is checked, but against the wrong bytes. */
+  pay02Parsed: (file: string) =>
+    `${file} checks the signature against a body it parsed and re-serialised, not the raw bytes the provider signed, so genuine events can fail the check and the handler may be loosened to let them through. The fix reads the raw body with \`req.text()\` and checks the signature on that.`,
+  pay03Missing: (file: string, amount: boolean, currency: boolean) =>
+    `${file} marks the order paid without comparing the ${!amount && !currency ? "amount and currency" : !amount ? "amount" : "currency"} to the stored order`,
+  /** A full explanation: browser code marks the order paid. */
+  pay03Browser: (file: string) =>
+    `${file} runs in the browser and marks the order paid, so a buyer can run that code without paying at all. The fix marks orders paid only in the server's webhook handler, after checking the signature, amount and currency.`,
+  pay05: (file: string, what: string, refundHandler: boolean) =>
+    refundHandler
+      ? `${file} gives ${what} on payment, and the refund handler doesn't take it back`
+      : `${file} gives ${what} on payment, and nothing handles refunds or disputes`,
+  cashLike: "the reward is cash-like: money the customer can spend or withdraw",
+} as const;
 
 export function copyFor(checkId: string): CheckCopy {
   const c = CHECK_COPY[checkId];
