@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { scan, type ScanResult } from "../../src/engine/scan.js";
 import type { Finding } from "../../src/engine/finding.js";
-import { tempFixture } from "../helpers/fixture.js";
+import { fixtureFor } from "../helpers/fixture-scans.js";
 
 const HARD = [
   "HARD-01",
@@ -28,13 +28,8 @@ const PKG = JSON.stringify({
 });
 const HEADERS = `const h = [\n  { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },\n  { key: "X-Content-Type-Options", value: "nosniff" },\n  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },\n  { key: "Strict-Transport-Security", value: "max-age=63072000" },\n  { key: "Permissions-Policy", value: "camera=()" },\n];\nexport default { async headers() { return [{ source: "/:path*", headers: h }]; } };\n`;
 
-async function fixture(name: string, checks = HARD): Promise<Finding[]> {
-  const fx = tempFixture(name, { git: false });
-  try {
-    return (await scan(fx.dir, { online: false, checks })).findings;
-  } finally {
-    fx.cleanup();
-  }
+async function fixture(name: string, checks: readonly string[] = HARD): Promise<Finding[]> {
+  return fixtureFor(name, checks);
 }
 
 async function project(files: Record<string, string>, checks = HARD): Promise<ScanResult> {

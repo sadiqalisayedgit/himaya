@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { scan, type ScanResult } from "../../src/engine/scan.js";
 import type { Finding } from "../../src/engine/finding.js";
-import { tempFixture } from "../helpers/fixture.js";
+import { fixtureFor } from "../helpers/fixture-scans.js";
 
 const M5 = ["ACCESS-01", "ACCESS-02", "ACCESS-03", "ACCESS-04", "ACCESS-05", "INJ-01"];
 const PKG = JSON.stringify({
@@ -17,12 +17,7 @@ const PKG = JSON.stringify({
 });
 
 async function fixture(name: string): Promise<Finding[]> {
-  const fx = tempFixture(name, { git: false });
-  try {
-    return (await scan(fx.dir, { online: false, checks: M5 })).findings;
-  } finally {
-    fx.cleanup();
-  }
+  return fixtureFor(name, M5);
 }
 
 async function project(

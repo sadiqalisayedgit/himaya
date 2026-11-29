@@ -11,6 +11,7 @@ import { createContext, scan, type ScanResult } from "../../src/engine/scan.js";
 import type { Finding } from "../../src/engine/finding.js";
 import { surfaces } from "../../src/hunt/surfaces.js";
 import { tempFixture } from "../helpers/fixture.js";
+import { fixtureFor } from "../helpers/fixture-scans.js";
 
 const AI = ["AI-01", "AI-02", "AI-03", "AI-05"];
 const PKG = JSON.stringify({
@@ -24,12 +25,7 @@ const PKG = JSON.stringify({
 });
 
 async function fixture(name: string): Promise<Finding[]> {
-  const fx = tempFixture(name, { git: false });
-  try {
-    return (await scan(fx.dir, { online: false, checks: AI })).findings;
-  } finally {
-    fx.cleanup();
-  }
+  return fixtureFor(name, AI);
 }
 
 async function project(

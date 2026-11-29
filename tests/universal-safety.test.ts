@@ -1,3 +1,4 @@
+import { onlyLead } from "./helpers/recordings.js";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -65,6 +66,7 @@ describe("runner safety: outside hosts (M2c)", () => {
 
   it("never runs a reproduction that names an outside host", async () => {
     const d = copy(recording("plain-node-api"));
+    onlyLead(d, "P2");
     try {
       const p = join(d, "reproductions", "p2-role-stays.json");
       const r = JSON.parse(readFileSync(p, "utf8")) as { content: string };
@@ -194,6 +196,7 @@ describe("runner safety: each role writes only where it may (M2c)", () => {
 describe("refused variants never run (live-run finding)", () => {
   it("skips a variant that names an outside host, on the original and on every fix", async () => {
     const d = copy(recording("plain-node-api"));
+    onlyLead(d, "P2");
     try {
       const marker = "HIMAYA-VARIANT P2z: refused";
       writeFileSync(

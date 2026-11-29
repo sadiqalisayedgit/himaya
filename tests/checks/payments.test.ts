@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import { scan, type ScanResult } from "../../src/engine/scan.js";
 import type { Finding } from "../../src/engine/finding.js";
 import { tempFixture } from "../helpers/fixture.js";
+import { fixtureFor } from "../helpers/fixture-scans.js";
 import { unsignedPaymentWebhook } from "../../src/guard/redlines.js";
 
 const PAY = ["PAY-01", "PAY-02", "PAY-03", "PAY-04", "PAY-05"];
@@ -24,12 +25,7 @@ const PKG = JSON.stringify({
 });
 
 async function fixture(name: string): Promise<Finding[]> {
-  const fx = tempFixture(name, { git: false });
-  try {
-    return (await scan(fx.dir, { online: false, checks: PAY })).findings;
-  } finally {
-    fx.cleanup();
-  }
+  return fixtureFor(name, PAY);
 }
 
 async function project(

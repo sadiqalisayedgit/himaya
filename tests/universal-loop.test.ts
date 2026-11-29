@@ -1,3 +1,4 @@
+import { onlyLead } from "./helpers/recordings.js";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { universalRun, runToText, type RunReport } from "../src/universal/run.js";
@@ -152,6 +153,7 @@ describe("universal loop refuses bad agent files and mixed roles (M2b)", () => {
 
   it("won't check a lead where one agent played two roles", async () => {
     const d = copyRecording("plain-node-api");
+    onlyLead(d, "P2");
     try {
       const p = join(d, "variants", "p2-v-id.json");
       const v = JSON.parse(readFileSync(p, "utf8")) as Record<string, unknown>;
@@ -167,6 +169,7 @@ describe("universal loop refuses bad agent files and mixed roles (M2b)", () => {
 
   it("refuses a fix that edits the project's tests", async () => {
     const d = copyRecording("plain-node-api");
+    onlyLead(d, "P2");
     try {
       writeFileSync(
         join(d, "fixes", "p2-attempt1.json"),
