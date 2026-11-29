@@ -123,6 +123,28 @@ export const CHECK_COPY: Record<string, CheckCopy> = {
     explain: (what) =>
       `${what}, and everything in that folder is published as it is. The fix moves the file out of the served folder and adds its pattern to .gitignore; if a secret was inside, it has to be replaced as well.`,
   },
+  "AI-01": {
+    says: () => "Anyone can use your AI feature as much as they like, and you pay for it.",
+    explain: (what) =>
+      `${what}. Automated tools find open AI endpoints and run up bills or resell the access. The fix requires a login (or a signed guest token), limits requests per user and per IP address, caps the length of each answer, and stops at a daily budget.`,
+  },
+  "AI-02": {
+    says: (what) =>
+      `Text written by your AI goes straight into ${what}. A tricked AI could break things.`,
+    explain: (what) =>
+      `${what}. Anyone who can get text in front of the AI (a review, a message, a web page it reads) can steer what it writes. The fix parses structured output with a strict schema, shows text as text or sanitises HTML, and only allows URLs and paths from a fixed list. Model output is never run as code.`,
+  },
+  "AI-03": {
+    says: (what) => `Someone could talk your AI assistant into ${what}.`,
+    explain: (what) =>
+      `${what}. The AI decides what to do from text it is given, and that text can be written by someone else. The fix gives tools only the signed-in user's own database access, takes the user from the session (never from the AI's arguments), and turns risky actions into proposals the user confirms with their own click.`,
+  },
+  "AI-05": {
+    says: (what) =>
+      `Your AI assistant reads things strangers write, can see private data, and can act on its own. A planted message could make it leak data or ${what}.`,
+    explain: (what) =>
+      `${what}. Until prompt injection can be reliably stopped, an assistant should hold at most two of these three powers. The fix removes one of them (scope the data to the signed-in user, drop the tool, or split the work into two assistants), or makes every action wait for the user's own click, enforced in server code.`,
+  },
   "SEC-03": {
     says: () => "Code that bypasses all your database protections can be loaded in the browser.",
     explain: (file) =>
@@ -288,6 +310,60 @@ export const HARD_TEXT = {
   accessToken: "it grants access, so guessing it lets someone in",
   passwordsAtRisk: "it protects passwords",
   unverifiedToken: "it lets someone forge a login",
+} as const;
+
+/** The pieces of the AI checks' explanations (CHECKS.md: AI features). */
+export const AI_TEXT = {
+  open: (where: string, missing: readonly string[]) =>
+    `${where} calls an AI model with ${missing.join(", ")}`,
+  missing: {
+    login: "no login",
+    limit: "no rate limit",
+    cap: "no usage cap",
+    tokens: "no cap on answer length",
+    demo: "no login, and it isn't listed under public_ai in himaya.md as a deliberate public demo",
+  },
+  spendStep: (provider: string) =>
+    `Set a hard monthly spend limit in your ${provider} dashboard. Himaya can't see or change it.`,
+  provider: "AI provider",
+  providers: [
+    [/openai/i, "OpenAI"],
+    [/anthropic/i, "Anthropic"],
+    [/google/i, "Google AI"],
+    [/groq/i, "Groq"],
+    [/mistral/i, "Mistral"],
+  ] as [RegExp, string][],
+  toolAt: (line: number) => `the tool on line ${line}`,
+  output: (file: string, sink: string) =>
+    `${file} puts the AI's answer into ${sink} without checking it`,
+  redirectSink: "a redirect",
+  tool: {
+    admin: (tool: string, file: string) =>
+      `The tool ${tool} in ${file} changes data with the admin database client, which ignores whose data it is`,
+    modelId: (tool: string, file: string) =>
+      `The tool ${tool} in ${file} changes a record the AI picks by ID, without checking it belongs to the signed-in user`,
+    noConfirm: (tool: string, file: string) =>
+      `The tool ${tool} in ${file} acts as soon as the AI asks, with no confirmation from the user`,
+  },
+  toolWhat: {
+    money: "refunding or sending money",
+    message: "sending messages on your behalf",
+    remove: (table: string) => `deleting ${table}`,
+    removeAny: "deleting your data",
+    change: (table: string) => `changing someone else's ${table}`,
+    act: "acting on someone else's data",
+  },
+  trifecta: (file: string, a: string, b: string, c: string) =>
+    `The assistant in ${file} reads ${a}, can reach ${b}, and can ${c}`,
+  powers: {
+    untrustedUsers: "messages from anyone who can open it",
+    untrustedContent: (tables: string) => `content other people write (${tables})`,
+    adminClient: "every record through the admin database client",
+    sensitive: (tables: string) => `private data (${tables})`,
+    act: (tools: string) => `act through ${tools}`,
+  },
+  trifectaWhat: { money: "send money", message: "send messages", other: "change things" },
+  moneyOrMessages: "a tool moves money or sends messages where the AI chooses",
 } as const;
 
 export function copyFor(checkId: string): CheckCopy {

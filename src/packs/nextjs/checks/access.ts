@@ -282,7 +282,11 @@ export const access02: Check = {
 const SERVICE_ROLE = /SERVICE_ROLE|sb_secret_|SUPABASE_SECRET/i;
 
 /** Whether a chain's client is the admin (service-role) client, which row security doesn't limit. */
-function adminClient(code: CodeModel, client: Node | undefined, clientText: string): boolean {
+export function adminClient(
+  code: CodeModel,
+  client: Node | undefined,
+  clientText: string,
+): boolean {
   if (/admin|service/i.test(clientText)) return true;
   if (!client) return false;
   // Follow the client to where it comes from: a local variable, a call, or an import.

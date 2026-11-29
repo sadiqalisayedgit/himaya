@@ -141,7 +141,7 @@ function isLimiterCall(call: CallExpression): boolean {
   return last === "limit" && parts.length > 1 && /rate|limit/i.test(root);
 }
 
-function limitsIn(code: CodeModel, fn: Node, depth = 0): boolean {
+export function limitsIn(code: CodeModel, fn: Node, depth = 0): boolean {
   for (const call of fn.getDescendantsOfKind(SyntaxKind.CallExpression)) {
     if (isLimiterCall(call)) return true;
     if (depth < 1) {

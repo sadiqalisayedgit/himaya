@@ -101,6 +101,12 @@ export const CODE_PROMISE_FAILURES = {
     `a signed-in user who isn't an admin could call ${method} ${route}`,
   adminAction: (action: string | null, route: string) =>
     `a signed-in user who isn't an admin could call ${action === null ? "the page's server action" : `the server action ${action}`} on ${route}`,
+  aiAction: (action: string, tool: string) =>
+    `the AI could ${action.replace(":", " ").replace(/-/g, " ")} through the tool ${tool} without the user confirming`,
+  noAiTools: "there are no AI tools in this app to check",
+  aiUnreadable: (tools: readonly string[]) =>
+    `the tool${tools.length === 1 ? "" : "s"} ${tools.join(", ")} change${tools.length === 1 ? "s" : ""} data through a database library Himaya can't read yet (Prisma, Drizzle, MongoDB or raw SQL); check ${tools.length === 1 ? "it" : "them"} yourself`,
+  noTable: (table: string) => `there's no table "${table}"`,
   serverPrice: (route: string, where: string) =>
     `a buyer could change the amount ${route} charges (${where})`,
 } as const;

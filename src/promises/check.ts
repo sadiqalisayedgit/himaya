@@ -32,7 +32,7 @@ export type PromiseResult = {
 };
 
 /** Which check family shares a cause with each promise kind (PROMISES.md: merging). */
-function sameCause(p: PromiseSpec, f: Finding): boolean {
+function sameCause(p: PromiseSpec, f: Finding, subject?: string): boolean {
   if (DATABASE_KINDS.has(p.kind)) {
     const subject = "table" in p ? p.table : "bucket" in p ? p.bucket : null;
     return f.checkId.startsWith("DATA-") && f.subject !== undefined && f.subject === subject;
@@ -40,7 +40,13 @@ function sameCause(p: PromiseSpec, f: Finding): boolean {
   if (p.kind === "no-secrets-in-browser") return f.checkId === "SEC-01" || f.checkId === "SEC-03";
   if (p.kind === "server-price") return f.checkId === "PAY-01";
   if (p.kind === "admin-only-action") return f.checkId === "ACCESS-02";
-  if (p.kind === "ai-asks-first") return f.checkId === "AI-03" || f.checkId === "AI-05";
+  // The tool that breaks the promise: its own AI-03 finding, or an AI-05 finding it acts in.
+  if (p.kind === "ai-asks-first")
+    return (
+      !!subject &&
+      ((f.checkId === "AI-03" && f.subject === subject) ||
+        (f.checkId === "AI-05" && (f.subject ?? "").split(",").includes(subject)))
+    );
   return false;
 }
 
@@ -191,15 +197,18 @@ export async function checkPromises(
           ? { ...base, status: "invalid", cases: 0, reason: r.reason }
           : r.status === "not-yet"
             ? { ...base, status: "not-yet", cases: 0, reason: r.reason }
-            : r.status === "broken"
-              ? {
-                  ...base,
-                  status: "broken",
-                  cases: r.cases,
-                  firstFailure: r.firstFailure,
-                  exposure: "public",
-                }
-              : { ...base, status: "kept", cases: r.cases };
+            : r.status === "cant-check"
+              ? { ...base, status: "cant-check", cases: 0, reason: r.reason }
+              : r.status === "broken"
+                ? {
+                    ...base,
+                    status: "broken",
+                    cases: r.cases,
+                    firstFailure: r.firstFailure,
+                    exposure: "public",
+                    ...(r.subject ? { subject: r.subject } : {}),
+                  }
+                : { ...base, status: "kept", cases: r.cases };
     } else {
       result = {
         ...base,
@@ -211,7 +220,7 @@ export async function checkPromises(
 
     result.ms = Date.now() - started;
     if (result.status === "broken") {
-      const matches = findings.filter((f) => sameCause(p, f));
+      const matches = findings.filter((f) => sameCause(p, f, result.subject));
       for (const f of matches) {
         f.breaksPromises = [...(f.breaksPromises ?? []), p.id];
         result.mergedInto.push(f.id);

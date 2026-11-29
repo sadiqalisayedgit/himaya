@@ -37,6 +37,8 @@ export type Profile = {
   approvedProxies: string[];
   publicChannels: Reasoned<{ topic: string }>[];
   publicFiles: Reasoned<{ path: string }>[];
+  /** AI routes deliberately open to everyone as a demo (AI-01 still needs a rate limit and a usage cap). */
+  publicAi: Reasoned<{ route: string }>[];
   accessGate?: Reasoned<{ type: "host" }>;
   intentionallyPublic: boolean;
   returnWindowDays?: number;
@@ -83,6 +85,7 @@ const KNOWN_KEYS = new Set([
   "approved_proxies",
   "public_channels",
   "public_files",
+  "public_ai",
   "access_gate",
   "intentionally_public",
   "return_window_days",
@@ -121,6 +124,7 @@ export function emptyProfile(): Profile {
     approvedProxies: [],
     publicChannels: [],
     publicFiles: [],
+    publicAi: [],
     intentionallyPublic: false,
     ignore: [],
     guardIgnore: [],
@@ -247,6 +251,7 @@ export function parseProfile(markdown: string, file: string | null = PROFILE_FIL
   profile.allowedPackages = reasoned(y.allowed_packages, "name", "allowed_packages", e);
   profile.publicChannels = reasoned(y.public_channels, "topic", "public_channels", e);
   profile.publicFiles = reasoned(y.public_files, "path", "public_files", e);
+  profile.publicAi = reasoned(y.public_ai, "route", "public_ai", e);
   profile.guardIgnore = reasoned(y.guard_ignore, "rule", "guard_ignore", e).filter((g) => {
     const rule = g.rule.toUpperCase();
     if (!(GUARD_RULES as readonly string[]).includes(rule)) {

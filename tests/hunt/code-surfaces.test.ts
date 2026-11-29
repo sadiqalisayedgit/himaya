@@ -53,13 +53,21 @@ describe("code surfaces and their candidates", () => {
       expect(bad.needsAnswer.map((i) => [i.id, i.firstFailure]).sort()).toEqual([
         ["admin-area", "a signed-in user who isn't an admin could open /admin"],
         [
+          "assistant-confirms",
+          "the AI could update orders through the tool update_order without the user confirming",
+        ],
+        [
           "checkout-price",
           "a buyer could change the amount /api/checkout charges (app/api/checkout/route.ts:9)",
         ],
       ]);
       const good = await huntCheck(safe.dir, RECORDED);
       expect(good.needsAnswer).toEqual([]);
-      expect(good.worthKeeping.map((i) => i.id).sort()).toEqual(["admin-area", "checkout-price"]);
+      expect(good.worthKeeping.map((i) => i.id).sort()).toEqual([
+        "admin-area",
+        "assistant-confirms",
+        "checkout-price",
+      ]);
     } finally {
       vuln.cleanup();
       safe.cleanup();

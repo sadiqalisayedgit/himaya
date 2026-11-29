@@ -30,7 +30,7 @@ promises:
   - id: assistant-asks-first
     says: "The shopping assistant never refunds or changes orders without the customer confirming."
     kind: ai-asks-first
-    actions: [refund, update_order]
+    actions: [refund, "update:orders"]
 ```
 
 - `says` is for humans. **The engine never reads it.** (The wall between the engine and English stays intact.)

@@ -11,17 +11,17 @@ import { sec03 } from "../packs/supabase/checks/sec03.js";
 import type { CodeModel } from "../engine/project.js";
 import { adminGaps } from "../packs/nextjs/checks/access.js";
 import { pay01 } from "../packs/payments/checks.js";
+import { aiTools, powersOf } from "../packs/core/checks/ai.js";
 import { CODE_PROMISE_FAILURES } from "../copy/promises.js";
 
 export type CodeResult =
   | { status: "kept"; cases: number }
-  | { status: "broken"; cases: number; firstFailure: string }
+  | { status: "broken"; cases: number; firstFailure: string; subject?: string }
   | { status: "not-yet"; reason: string }
+  | { status: "cant-check"; reason: string }
   | { status: "invalid"; reason: string };
 
-const NOT_YET: Partial<Record<PromiseSpec["kind"], string>> = {
-  "ai-asks-first": "Himaya checks this kind with its AI checks (milestone M7b).",
-};
+const NOT_YET: Partial<Record<PromiseSpec["kind"], string>> = {};
 
 export async function checkCodePromise(ctx: ScanContext, p: PromiseSpec): Promise<CodeResult> {
   if (p.kind === "no-secrets-in-browser") {
@@ -59,6 +59,38 @@ export async function checkCodePromise(ctx: ScanContext, p: PromiseSpec): Promis
           ),
         };
     }
+    return { status: "kept", cases };
+  }
+  if (p.kind === "ai-asks-first") {
+    const code = ctx.code();
+    // Tables an action names must exist (when the schema can be read); unknown names are errors.
+    const schema = await ctx.schema();
+    for (const a of p.actions) {
+      const table = /^(update|delete|insert):(.+)$/.exec(a)?.[2];
+      if (table && schema && !schema.tables.some((t) => t.schema === "public" && t.name === table))
+        return { status: "invalid", reason: CODE_PROMISE_FAILURES.noTable(table) };
+    }
+    const tools = aiTools(code);
+    if (!tools.length) return { status: "invalid", reason: CODE_PROMISE_FAILURES.noAiTools };
+    let cases = 0;
+    const unreadable: string[] = [];
+    for (const tool of tools) {
+      const powers = powersOf(code, tool);
+      if (powers.otherWrites && !powers.confirmed) unreadable.push(tool.name);
+      for (const action of p.actions) {
+        cases++;
+        if (powers.actions.includes(action) && !powers.confirmed && !powers.proposalOnly)
+          return {
+            status: "broken",
+            cases,
+            firstFailure: CODE_PROMISE_FAILURES.aiAction(action, tool.name),
+            subject: `tool:${tool.name}`,
+          };
+      }
+    }
+    // A tool writing through a library the engine can't read yet: never a false "kept".
+    if (unreadable.length)
+      return { status: "cant-check", reason: CODE_PROMISE_FAILURES.aiUnreadable(unreadable) };
     return { status: "kept", cases };
   }
   if (p.kind === "admin-only-action") {

@@ -1,5 +1,5 @@
 {
-  "note": "Recorded hunter output for code surfaces (ROADMAP M5 and M6): one payment flow and one admin route, checked against vulnerable-store and secure-store.",
+  "note": "Recorded hunter output for code surfaces (ROADMAP M5, M6 and M7b): a payment flow, an admin route and an AI tool, checked against vulnerable-store and secure-store.",
   "candidates": [
     {
       "surface": "payment:/api/checkout#POST",
@@ -14,6 +14,13 @@
       "says": "Only admins can use the admin area.",
       "kind": "admin-only-action",
       "routes": ["/admin"]
+    },
+    {
+      "surface": "ai-tool:update_order",
+      "id": "assistant-confirms",
+      "says": "The assistant never changes an order without the customer confirming.",
+      "kind": "ai-asks-first",
+      "actions": ["update:orders"]
     }
   ],
   "ideas": []

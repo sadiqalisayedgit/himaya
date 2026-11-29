@@ -76,13 +76,13 @@ describe("M4a done-when: promises on the fixtures", () => {
     expect(all.some((i) => i.checkId.startsWith("PROMISE:"))).toBe(false);
   });
 
-  it("secure-store: every database, secrets, price and admin promise kept; the AI one pending M7b", () => {
+  it("secure-store: every database, secrets, price, admin and AI promise kept", () => {
     expect(statuses(run("secure-store"))).toEqual({
       "orders-private": "kept",
       "no-secrets": "kept",
       "fair-price": "kept",
       "admin-flag": "kept",
-      "assistant-asks-first": "not-yet",
+      "assistant-asks-first": "kept",
     });
   });
 

@@ -153,7 +153,7 @@ ignore:
 
 The profile is what turns a scanner into a security chief: `select using (true)` on `products` is fine; on `addresses` it's critical.
 
-Other optional keys the checks read: `builder` (which AI builder made the app, for the platform checklist), `public_channels` (DATA-07), `public_files` (HARD-09), `access_gate` (ACCESS-05, protection the code can't show), `shared_tables` (data every logged-in member is meant to see, DATA-02), `multi_tenant_tables` (DATA-06), `allowed_packages` with reasons (DEPS-04), `approved_proxies` (AGENT-05), and `ignore` (always with a reason).
+Other optional keys the checks read: `builder` (which AI builder made the app, for the platform checklist), `public_channels` (DATA-07), `public_files` (HARD-09), `public_ai` with reasons (AI-01: AI routes deliberately open to everyone as a demo, which still need a rate limit and a usage cap), `access_gate` (ACCESS-05, protection the code can't show), `shared_tables` (data every logged-in member is meant to see, DATA-02), `multi_tenant_tables` (DATA-06), `allowed_packages` with reasons (DEPS-04), `approved_proxies` (AGENT-05), and `ignore` (always with a reason).
 
 ## Output, in the user's words
 

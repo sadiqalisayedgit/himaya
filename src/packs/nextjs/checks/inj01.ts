@@ -16,8 +16,8 @@ import { copyFor } from "../../../copy/checks.js";
 import { authHelpers, checksLogin, resolveCall } from "../auth.js";
 import { serverFunctions } from "./access.js";
 
-type Kind = "query" | "html" | "shell" | "fetch" | "file";
-type Sink = { kind: Kind; node: Node; args: Node[] };
+export type Kind = "query" | "html" | "shell" | "fetch" | "file";
+export type Sink = { kind: Kind; node: Node; args: Node[] };
 type Tainted = (expr: Node | undefined) => boolean;
 
 const SQL_TEXT_CALL = /(^|\.)(query|execute|raw)$/;
@@ -33,7 +33,7 @@ const SQL_WORDS = /\b(select|insert|update|delete|where|from|drop|union)\b/i;
 /** PostgREST filter operators whose value is raw filter syntax. */
 const RAW_OPERATORS = new Set(["in", "or"]);
 
-const SINK_SAYS: Record<Kind, string> = {
+export const SINK_SAYS: Record<Kind, string> = {
   query: "your database query",
   html: "your web page",
   shell: "a command on your server",
@@ -46,7 +46,7 @@ const isBuilt = (n: Node) =>
   Node.isTemplateExpression(n) ||
   (Node.isBinaryExpression(n) && n.getOperatorToken().getKind() === SyntaxKind.PlusToken);
 
-function sinksIn(fn: Node, chains: ReturnType<typeof supabaseChains>): Sink[] {
+export function sinksIn(fn: Node, chains: ReturnType<typeof supabaseChains>): Sink[] {
   const out: Sink[] = [];
   // Shell and vm calls only count in files that import them (a RegExp's .exec isn't a shell).
   const shellImported = /["'](node:)?(child_process|vm)["']/.test(fn.getSourceFile().getFullText());
@@ -113,7 +113,7 @@ function sinksIn(fn: Node, chains: ReturnType<typeof supabaseChains>): Sink[] {
 const OWN_ORIGIN = /^(req|request)\.(url|nextUrl(\.origin)?)$|^(req|request)\.nextUrl\.origin$/;
 
 /** Whether the user chooses where a fetch goes (scheme or host), not just a path or query on a fixed host. */
-function hostTainted(fn: Node, arg: Node, tainted: Tainted, depth = 0): boolean {
+export function hostTainted(fn: Node, arg: Node, tainted: Tainted, depth = 0): boolean {
   if (depth > 4) return tainted(arg);
   if (isText(arg)) return false;
   const fixedStart = (text: string) =>
@@ -158,7 +158,7 @@ function hostTainted(fn: Node, arg: Node, tainted: Tainted, depth = 0): boolean 
 }
 
 /** The guard that makes a sink safe, read from the function around it. */
-function guarded(kind: Kind, fnText: string, argText: string): boolean {
+export function guarded(kind: Kind, fnText: string, argText: string): boolean {
   if (kind === "html")
     return /DOMPurify|sanitize(Html)?\(|sanitizeHtml|escapeHtml|xss\(/.test(argText + fnText);
   if (kind === "fetch")

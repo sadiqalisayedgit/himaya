@@ -8,10 +8,11 @@ import type { ScanContext } from "../engine/context.js";
 import type { Schema, TableInfo } from "../engine/schema.js";
 import { routeHandlers, serverActions, WRITE_METHODS } from "../engine/code.js";
 import { paymentFlows } from "../packs/payments/checks.js";
+import { aiTools, powersOf } from "../packs/core/checks/ai.js";
 
 export type Surface = {
   id: string;
-  kind: "table" | "function" | "payment" | "route" | "action";
+  kind: "table" | "function" | "payment" | "ai-tool" | "route" | "action";
   name: string;
   sensitive: boolean;
   files: string[];
@@ -136,6 +137,18 @@ export function codeSurfaces(ctx: ScanContext): Surface[] {
       promiseKinds: ["server-price"],
     });
   }
+  // AI tools (M7b): what the assistant can do, so hunters can propose `ai-asks-first`.
+  for (const tool of aiTools(code)) {
+    const p = powersOf(code, tool);
+    out.push({
+      id: `ai-tool:${tool.name}`,
+      kind: "ai-tool",
+      name: `${tool.name} (${tool.file})`,
+      sensitive: p.money || p.message || p.writes.length > 0 || p.otherWrites || p.adminAny,
+      files: [tool.file],
+      promiseKinds: ["ai-asks-first"],
+    });
+  }
   return out;
 }
 
@@ -144,6 +157,6 @@ export async function surfaces(ctx: ScanContext, max = 20): Promise<Surface[]> {
   const all = [...(schema ? databaseSurfaces(ctx, schema) : []), ...codeSurfaces(ctx)];
   const rank = (s: Surface) =>
     (s.sensitive ? 0 : 1) * 10 +
-    ["table", "payment", "route", "action", "function"].indexOf(s.kind);
+    ["table", "payment", "ai-tool", "route", "action", "function"].indexOf(s.kind);
   return all.sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id)).slice(0, max);
 }
