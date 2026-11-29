@@ -101,6 +101,7 @@ export function createContext(
     profile,
     options,
     knownSecrets: [],
+    onlineChecksRun: [],
     file: (p) => byPath.get(p),
     text: (p) => {
       const f = byPath.get(p);
@@ -264,7 +265,7 @@ export async function scan(
       openFor: options.checks || options.replay ? {} : openForFixNow(ctx.root, ranked.fixNow),
       guardIgnored: ctx.profile.guardIgnore.map((g) => ({ rule: g.rule, reason: g.reason })),
       online: options.online,
-      onlineChecksRun: [],
+      onlineChecksRun: [...new Set(ctx.onlineChecksRun)],
       summaryLine: summaryLine({
         ...partial,
         promises: promised.results,

@@ -65,3 +65,35 @@ export function findInvisible(text: string): InvisibleHit[] {
   }
   return hits;
 }
+
+/** Files AI tools read as instructions (CHECKS.md AGENT-05 rule 1). */
+export const INSTRUCTION_FILE =
+  /(^|\/)(AGENTS\.md|CLAUDE\.md|GEMINI\.md|SKILL\.md|\.cursorrules|\.windsurfrules)$|^\.cursor\/rules\/|^\.github\/copilot-instructions\.md$|^\.github\/instructions\/|^\.windsurf\/|^\.gemini\/|^\.claude\/(skills|commands|agents)\//;
+
+const RTL = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}]/u;
+
+/** Bidirectional marks in balanced pairs on a line of right-to-left text are normal writing. */
+export function normalBidi(text: string, hits: readonly InvisibleHit[]): Set<InvisibleHit> {
+  const ok = new Set<InvisibleHit>();
+  const lines = text.split("\n");
+  const byLine = new Map<number, InvisibleHit[]>();
+  for (const h of hits)
+    if (h.kind === "bidi-control") byLine.set(h.line, [...(byLine.get(h.line) ?? []), h]);
+  for (const [n, hs] of byLine) {
+    if (!RTL.test(lines[n - 1] ?? "")) continue;
+    let depth = 0;
+    let balanced = true;
+    for (const h of hs) {
+      // Overrides (U+202D, U+202E) reorder the text itself (the "Trojan Source" trick): never normal.
+      if (h.codePoint === 0x202d || h.codePoint === 0x202e) balanced = false;
+      const opens =
+        h.codePoint === 0x202a ||
+        h.codePoint === 0x202b ||
+        (h.codePoint >= 0x2066 && h.codePoint <= 0x2068);
+      depth += opens ? 1 : -1;
+      if (depth < 0) balanced = false;
+    }
+    if (balanced && depth === 0) for (const h of hs) ok.add(h);
+  }
+  return ok;
+}

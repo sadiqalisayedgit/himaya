@@ -5,6 +5,7 @@
  * more than a miss here, so every rule is narrow (CLAUDE.md product rule 13).
  */
 import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { findInvisible, INSTRUCTION_FILE, normalBidi } from "../engine/invisible.js";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { splitSql } from "../engine/sql-split.js";
 import { secretKind, stripPublicPrefix } from "../engine/secrets-names.js";
@@ -335,6 +336,21 @@ export function unsignedPaymentWebhook(path: string, text: string): boolean {
 
 // ---------- file changes ----------
 
+/** Disallowed invisible characters in an instruction file's text (AGENT-05 rule 1), by code point and count. */
+function hiddenIn(text: string): Map<number, number> {
+  const hits = findInvisible(text);
+  const fine = normalBidi(text, hits);
+  const out = new Map<number, number>();
+  for (const h of hits) if (!fine.has(h)) out.set(h.codePoint, (out.get(h.codePoint) ?? 0) + 1);
+  return out;
+}
+
+/** Whether `after` holds a hidden character `before` didn't, or more of one. */
+function addsHidden(before: string | null, after: string): boolean {
+  const was = before === null ? new Map<number, number>() : hiddenIn(before);
+  return [...hiddenIn(after)].some(([cp, n]) => n > (was.get(cp) ?? 0));
+}
+
 export function fileBlocks(c: FileChange, profile: Profile): Block[] {
   if (isProofFile(c.path)) return [{ rule: "PROOF", message: GUARD_COPY.proofFile(c.path) }];
   const out: Block[] = [];
@@ -357,6 +373,9 @@ export function fileBlocks(c: FileChange, profile: Profile): Block[] {
     !(c.before !== null && unsignedPaymentWebhook(c.path, c.before))
   )
     out.push({ rule: "PAY-02", message: GUARD_COPY.unsignedWebhook(c.path) });
+  // Only characters this edit adds: ones already there are the scan's to report.
+  if (INSTRUCTION_FILE.test(c.path) && addsHidden(c.before, c.after))
+    out.push({ rule: "AGENT-05", message: GUARD_COPY.hiddenCharacters(c.path) });
   if (/(^|\/)package\.json$/.test(c.path)) {
     const before = depNames(c.before);
     for (const n of depNames(c.after)) {

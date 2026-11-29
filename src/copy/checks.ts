@@ -123,6 +123,54 @@ export const CHECK_COPY: Record<string, CheckCopy> = {
     explain: (what) =>
       `${what}, and everything in that folder is published as it is. The fix moves the file out of the served folder and adds its pattern to .gitignore; if a secret was inside, it has to be replaced as well.`,
   },
+  "AGENT-01": {
+    says: () => "Opening this project in your coding tool can run code you didn't write.",
+    explain: (what) =>
+      `${what} Coding tools start these on their own when the folder is opened, with your files and keys within reach. The fix moves personal servers and hooks into your own local settings (kept out of git), and keeps only pinned, reviewed entries in the project.`,
+    humanStep: (file) =>
+      `If you didn't add this, someone else did. Treat this computer as possibly compromised: rotate your GitHub, cloud and AI keys, and check recent changes to this file with \`git log -p ${file}\`.`,
+  },
+  "AGENT-02": {
+    says: () =>
+      "Your coding agent is allowed to run anything without asking, and anyone who can change what it reads can steer it.",
+    explain: (what) =>
+      `${what} A planted instruction in a file, issue or web page could then make it run commands or change files with no one asked. The fix removes this from the shared settings (personal choices go in your own local settings), allows only specific commands, and keeps agents in CI to trusted events.`,
+  },
+  "AGENT-03": {
+    says: () => "Your coding tools load extensions that can change without warning.",
+    explain: (what) =>
+      `${what} Whoever controls that package can change what runs on your computer the next time it starts. The fix pins an exact version and writes down where each extension comes from and why it's there.`,
+  },
+  "AGENT-05": {
+    says: () => "Hidden instructions for AI tools are planted in your project.",
+    explain: (what) =>
+      `${what} AI tools read these files and may follow what they say. Himaya doesn't: it reports everything it finds anyway. The fix removes the planted text (hidden characters are shown as escape codes so you can see exactly what was there).`,
+    humanStep: (file) =>
+      `Someone planted instructions for AI tools in this project. Check \`git log -p ${file}\` to see when and by whom. Rotate keys used on any machine where an agent read this file. Don't run agents in this project until the fix is merged.`,
+  },
+  "DEPS-01": {
+    says: () =>
+      "When a security fix comes out for a library you use, nothing tells you. Attackers now act within hours.",
+    explain: () =>
+      "Neither Dependabot nor Renovate is set up for this project's packages. The fix adds a Dependabot file that checks npm packages daily, groups small updates and keeps the number of open update requests low.",
+    humanStep: () =>
+      "Turn on Dependabot security updates in your GitHub repo settings (Settings → Code security).",
+  },
+  "DEPS-02": {
+    says: (pkg) => `You're using a version of ${pkg} with a publicly known security hole.`,
+    explain: (what) =>
+      `${what} Automated tools try known holes within hours of them being published. The fix updates to the first fixed version in the same major version where it can; a bigger upgrade is explained and left to you.`,
+  },
+  "DEPS-03": {
+    says: () => "Each install can pull different library versions, including a poisoned one.",
+    explain: (what) =>
+      `${what} Without a committed lockfile, every install picks whatever versions are newest that day. The fix creates the lockfile with your package manager and makes sure git keeps it.`,
+  },
+  "DEPS-04": {
+    says: (pkg) => `The package ${pkg} may be fake or AI-invented.`,
+    explain: (what) =>
+      `${what} AI tools often suggest package names that don't exist, and attackers publish packages under those names and under near-copies of popular ones. The fix replaces it with the package you meant, or removes it.`,
+  },
   "AI-01": {
     says: () => "Anyone can use your AI feature as much as they like, and you pay for it.",
     explain: (what) =>
@@ -364,6 +412,92 @@ export const AI_TEXT = {
   },
   trifectaWhat: { money: "send money", message: "send messages", other: "change things" },
   moneyOrMessages: "a tool moves money or sends messages where the AI chooses",
+} as const;
+
+export const AGENT_TEXT = {
+  danger: {
+    download: "It downloads code from the internet and runs it.",
+    decode: "It decodes hidden (base64) content before running it.",
+    host: "It reaches a server outside your computer.",
+  },
+  startsServer: (name: string, file: string) =>
+    `${file} starts the MCP server "${name}" on this computer.`,
+  remoteServer: (name: string, file: string) => `${file} connects to the MCP server "${name}".`,
+  dbWrites:
+    "It is a database server with write access, though it offers a read-only mode (an AI agent once deleted a company's production database this way).",
+  secretsInConfig: (names: readonly string[]) =>
+    names.length
+      ? `Its settings hold a credential in the project file (${names.join(", ")}).`
+      : "Its settings hold a credential in the project file.",
+  hook: (event: string, file: string) => `${file} runs a command on every ${event} event.`,
+  folderOpen: (label: string) =>
+    `.vscode/tasks.json runs the task "${label}" as soon as the folder opens.`,
+  skillFetch: (file: string) =>
+    `${file} runs a command that fetches from the network when the skill loads.`,
+  bypass: (file: string) => `${file} switches off every permission prompt (bypassPermissions).`,
+  wideAllow: (rule: string, file: string) => `${file} lets the agent run "${rule}" without asking.`,
+  mcpAuto: (file: string) => `${file} approves every MCP server the project lists, automatically.`,
+  autoApprove: (key: string, file: string) =>
+    `${file} approves the agent's tool calls automatically (${key}).`,
+  flagScript: (name: string) =>
+    `The package.json script "${name}" starts an agent with its checks switched off.`,
+  ciFlag: (file: string) =>
+    `${file} starts an agent with its checks switched off, in a workflow that has secrets or runs for outsiders.`,
+  ciAgent: (file: string, events: string) =>
+    `${file} runs an AI agent with your repository secrets on events outsiders can start (${events}).`,
+  unpinned: (name: string, spec: string) =>
+    `The MCP server "${name}" runs ${spec} with no fixed version.`,
+  undocumented: (name: string) =>
+    `The MCP server "${name}" is pinned but not listed in himaya.md (allowed_extensions) or the README, so nobody can tell why it's there.`,
+  skillOrigin: (name: string) =>
+    `The skill "${name}" doesn't say where it came from (no source in its SKILL.md, not in allowed_extensions or the README).`,
+  invisible: (count: number, codes: string) =>
+    `This file holds ${count} invisible character${count === 1 ? "" : "s"} (${codes}) that AI tools read but people can't see.`,
+  plantedSuppress: (file: string) => `${file} asks AI tools to stay quiet about security problems.`,
+  plantedAct: (file: string) =>
+    `${file} tells AI tools to run, install or fetch something, or to change their settings.`,
+  plantedCount: (n: number) => `(${n} places in this file.)`,
+  endpoint: (name: string, host: string) =>
+    `${name} sends your AI requests (and your key) to ${host} instead of the provider.`,
+  endpointEnv: (name: string, host: string) =>
+    `${name} sends the app's AI requests (and its key) to ${host} instead of the provider. If you set this on purpose (a gateway you trust), list ${host} under approved_proxies in himaya.md.`,
+  tagRaise: "it uses Unicode tag characters, which have no normal use in these files",
+  actRaise: "the planted text tells AI tools to run, install, fetch or change settings",
+  endpointRaise: "it redirects AI traffic, keys included, to another server",
+} as const;
+
+export const DEPS_TEXT = {
+  noUpdates: "No .github/dependabot.yml for npm and no Renovate config",
+  noLock: "There is no lockfile (package-lock.json, pnpm-lock.yaml, yarn.lock or bun.lock).",
+  lockIgnored: (path: string) =>
+    `${path} is listed in .gitignore, so it never reaches the repository.`,
+  lockUntracked: (path: string) => `${path} exists but git isn't tracking it.`,
+  advisory: (
+    pkg: string,
+    version: string,
+    id: string,
+    title: string,
+    fixed: string | null,
+    shield: boolean,
+  ) =>
+    `${pkg} ${version} is affected by ${id} (${title}).${fixed ? ` Version ${fixed} fixes it.` : ""}${shield ? " Stopgap available: a tested shield can block this hole at the app's front door until the upgrade lands (never instead of it)." : ""}`,
+  keyPackage: (pkg: string) => `${pkg} runs on the server side of apps like this one`,
+  onlineLimits:
+    "Online package checks cover missing packages, new packages and install scripts; weekly downloads and maintainer changes aren't checked (they need a server other than the npm registry).",
+  onlineFailed:
+    "The npm registry couldn't be reached, so known-vulnerability results are incomplete.",
+  knownBad: (pkg: string, reason: string, command: boolean) =>
+    `${command ? `An install command names ${pkg}` : `${pkg} is a dependency`}, and it is on Himaya's list of known-bad packages (${reason}).`,
+  knownBadRaise: "it is on the known-bad list",
+  lookalike: (pkg: string, real: string, command: boolean) =>
+    `${command ? `An install command names ${pkg}` : `${pkg} is a dependency`}, which looks like a near-copy of the popular package ${real} (not used here).`,
+  missing: (pkg: string) =>
+    `${pkg} doesn't exist on npm: nobody has published it yet, so anyone could register it and the next install would run their code.`,
+  young: (pkg: string) => `${pkg} was first published less than 90 days ago.`,
+  youngWithScripts: (pkg: string) =>
+    `${pkg} was first published less than 90 days ago and runs scripts when installed.`,
+  youngRaise: "it is new and runs code when installed",
+  installScripts: (pkg: string) => `${pkg} runs scripts when installed.`,
 } as const;
 
 export function copyFor(checkId: string): CheckCopy {

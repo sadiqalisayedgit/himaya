@@ -8,6 +8,8 @@ export const GUARD_COPY = {
     `Himaya Guard blocked this: it would put \`${name}\` in the browser, where anyone can read it. Keep the name without the public prefix and read it only in server code instead.`,
   unsignedWebhook: (file: string) =>
     `Himaya Guard blocked this: ${file} would act on payment messages without checking they really came from the payment provider, so anyone could mark an order paid. Verify the signature on the raw body first (Stripe: \`stripe.webhooks.constructEvent\`; Razorpay: \`validateWebhookSignature\`).`,
+  hiddenCharacters: (file: string) =>
+    `Himaya Guard blocked this: it would hide invisible characters in ${file}, which AI tools read as instructions but people can't see. Write the instructions as plain visible text instead.`,
   adminClientInBrowser: (file: string) =>
     `Himaya Guard blocked this: it would put the database admin client, which skips every row-security rule, into browser code (${file}). Keep it in server-only code and call it from a server route instead.`,
   promisedColumn: (column: string, promise: string) =>

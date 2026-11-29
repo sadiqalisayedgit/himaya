@@ -4,6 +4,8 @@ import type { ProjectFile, ScanNote, TextReader } from "./files.js";
 import type { Profile } from "./profile.js";
 import type { CodeModel } from "./project.js";
 import type { Schema } from "./schema.js";
+import type { Transport } from "../net/registry.js";
+import type { ShieldAdvisory } from "../data/shields.js";
 
 export type ScanOptions = {
   online: boolean;
@@ -15,6 +17,10 @@ export type ScanOptions = {
   promiseKinds?: "database" | "code";
   /** A replay of an old commit: skip everything that reads this folder's own git history. */
   replay?: boolean;
+  /** How --online reaches the npm registry; tests pass a mock so they never touch the network. */
+  transport?: Transport;
+  /** Extra shield definitions (tests use the fixture-only HIMAYA-FIXTURE-SHIELD-1). */
+  shields?: readonly ShieldAdvisory[];
 };
 
 export type ScanContext = {
@@ -33,4 +39,6 @@ export type ScanContext = {
   schema(): Promise<Schema | null>;
   /** Secret values known to this scan, masked wherever they appear in output. */
   knownSecrets: string[];
+  /** Checks that used the network in this scan (only with --online), for the report label. */
+  onlineChecksRun: string[];
 };
