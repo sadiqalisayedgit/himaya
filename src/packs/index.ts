@@ -1,6 +1,7 @@
 import type { Pack } from "../engine/packs.js";
 import { corePack } from "./core/pack.js";
 import { nextjsPack } from "./nextjs/pack.js";
+import { vitePack } from "./vite/pack.js";
 import { supabasePack } from "./supabase/pack.js";
 import { razorpayPack } from "./razorpay/pack.js";
 import { stripePack } from "./stripe/pack.js";
@@ -9,6 +10,7 @@ import { stripePack } from "./stripe/pack.js";
 export const PACKS: readonly Pack[] = [
   corePack,
   nextjsPack,
+  vitePack,
   supabasePack,
   razorpayPack,
   stripePack,

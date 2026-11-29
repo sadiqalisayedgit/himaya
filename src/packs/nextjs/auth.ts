@@ -171,7 +171,24 @@ function check(
   // Directly in the function: ask who the user is, then refuse.
   const text = calls.map((c) => c.getText()).join("\n");
   if (!AUTH_CALL.test(text)) return false;
-  if (kind === "login") return refusingIfs(fn, loginCond, beforeLine);
+  if (kind === "login") {
+    if (refusingIfs(fn, loginCond, beforeLine)) return true;
+    // `const { data, error } = await x.auth.getUser(token); if (error) throw error;`: the error
+    // from the login check, refused on, is a login check too (an invalid or missing token errors).
+    const errors = fn
+      .getDescendantsOfKind(SyntaxKind.VariableDeclaration)
+      .filter((d) => AUTH_CALL.test(d.getInitializer()?.getText() ?? ""))
+      .flatMap((d) =>
+        d
+          .getDescendantsOfKind(SyntaxKind.BindingElement)
+          .filter((b) => (b.getPropertyNameNode()?.getText() ?? b.getName()) === "error")
+          .map((b) => b.getName()),
+      );
+    return (
+      errors.length > 0 &&
+      refusingIfs(fn, (t) => errors.some((n) => new RegExp(`\\b${n}\\b`).test(t)), beforeLine)
+    );
+  }
   return (
     !EDITABLE_ROLE.test(fn.getText()) &&
     refusingIfs(fn, (t) => adminCond(t) && !EDITABLE_ROLE.test(t), beforeLine)

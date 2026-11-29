@@ -19,7 +19,99 @@ export function isRouteFile(path: string): boolean {
   return /^(src\/)?app\/(.*\/)?route\.(ts|tsx|js|jsx|mjs)$/.test(path);
 }
 
-/** Exported GET/POST/... handlers of an App Router route file, and default exports in pages/api. */
+const isFn = (n: Node | undefined): boolean =>
+  !!n && (Node.isArrowFunction(n) || Node.isFunctionExpression(n) || Node.isFunctionDeclaration(n));
+
+/** A function written inline, or named and declared in the same file (`const handler = …`). */
+function functionFrom(sf: SourceFile, n: Node | undefined): FunctionLike | null {
+  if (!n) return null;
+  if (isFn(n)) return n;
+  if (Node.isIdentifier(n)) {
+    const name = n.getText();
+    const decl = sf.getFunction(name) ?? sf.getVariableDeclaration(name)?.getInitializer();
+    return decl && isFn(decl) ? decl : null;
+  }
+  return null;
+}
+
+const HONO_METHODS: Record<string, string> = {
+  get: "GET",
+  post: "POST",
+  put: "PUT",
+  patch: "PATCH",
+  delete: "DELETE",
+  all: "ANY",
+  on: "ANY",
+};
+
+/**
+ * The request handlers of a Supabase edge function: `Deno.serve(handler)`, `serve(handler)`,
+ * `Deno.serve(options, handler)`, `Deno.serve({ handler })`, a handler named and declared in the
+ * file, or a Hono app (`Deno.serve(app.fetch)`), whose routes become the handlers.
+ */
+function edgeHandlers(path: string, sf: SourceFile): RouteHandler[] {
+  const out: RouteHandler[] = [];
+  const add = (fn: FunctionLike | null, method = "ANY") => {
+    if (fn && !out.some((h) => h.fn === fn))
+      out.push({ file: path, method, fn, line: fn.getStartLineNumber() });
+  };
+  for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+    if (!/^(Deno\.serve|serve)$/.test(call.getExpression().getText())) continue;
+    for (const arg of [...call.getArguments()].reverse()) {
+      if (Node.isObjectLiteralExpression(arg)) {
+        const h = arg.getProperty("handler");
+        add(
+          h && Node.isPropertyAssignment(h)
+            ? functionFrom(sf, h.getInitializer())
+            : h && Node.isMethodDeclaration(h)
+              ? null
+              : h && Node.isShorthandPropertyAssignment(h)
+                ? functionFrom(sf, h.getNameNode())
+                : null,
+        );
+        continue;
+      }
+      // Hono and similar: Deno.serve(app.fetch) with routes registered on `app`.
+      const fetch =
+        Node.isPropertyAccessExpression(arg) && arg.getName() === "fetch"
+          ? arg.getExpression().getText()
+          : null;
+      if (fetch) {
+        for (const route of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+          const callee = route.getExpression();
+          if (
+            !Node.isPropertyAccessExpression(callee) ||
+            callee.getExpression().getText() !== fetch
+          )
+            continue;
+          const method = HONO_METHODS[callee.getName()];
+          if (!method) continue;
+          const handlers = route
+            .getArguments()
+            .map((a) => functionFrom(sf, a))
+            .filter((f): f is FunctionLike => f !== null);
+          add(handlers[handlers.length - 1] ?? null, method);
+        }
+        continue;
+      }
+      add(functionFrom(sf, arg));
+    }
+  }
+  return out;
+}
+
+/** The function's name for an edge-function file ("update-order"), or null for any other file. */
+export function edgeFunctionName(path: string): string | null {
+  return EDGE_FUNCTION.test(path) ? (path.split("/")[2] ?? null) : null;
+}
+
+/** A Supabase edge function's entry file: supabase/functions/<name>/index.ts. */
+export const EDGE_FUNCTION = /^supabase\/functions\/[^/_][^/]*\/index\.(ts|tsx|js|mjs)$/;
+
+/**
+ * Exported GET/POST/... handlers of an App Router route file, default exports in pages/api, and
+ * the request handler of a Supabase edge function.
+ */
 export function routeHandlers(path: string, sf: SourceFile): RouteHandler[] {
   const out: RouteHandler[] = [];
   if (isRouteFile(path)) {
@@ -37,6 +129,8 @@ export function routeHandlers(path: string, sf: SourceFile): RouteHandler[] {
         }
       }
     }
+  } else if (EDGE_FUNCTION.test(path)) {
+    out.push(...edgeHandlers(path, sf));
   } else if (/^(src\/)?pages\/api\//.test(path)) {
     const def = sf.getDefaultExportSymbol()?.getDeclarations()[0];
     const fn = def && Node.isExportAssignment(def) ? def.getExpression() : def;
@@ -158,7 +252,7 @@ const AI_CALLEES: [RegExp, string][] = [
   [/^(generateText|streamText|generateObject|streamObject)$/, "AI SDK"],
 ];
 const AI_HOSTS =
-  /api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.groq\.com|openrouter\.ai|api\.mistral\.ai/;
+  /api\.openai\.com|ai\.gateway\.lovable\.dev|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.groq\.com|openrouter\.ai|api\.mistral\.ai/;
 
 function objectProp(obj: Node | null | undefined, name: string): Node | undefined {
   if (!obj || !Node.isObjectLiteralExpression(obj)) return undefined;

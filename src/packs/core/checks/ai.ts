@@ -19,13 +19,14 @@ import type { CodeModel } from "../../../engine/project.js";
 import { makeFinding } from "../../../engine/make-finding.js";
 import { AI_SDKS } from "../../../engine/discover.js";
 import {
+  edgeFunctionName,
   stripComments,
   supabaseChains,
   taintIn,
   type RouteHandler,
   type SupabaseChain,
 } from "../../../engine/code.js";
-import { AI_TEXT, copyFor } from "../../../copy/checks.js";
+import { AI_TEXT, HARD_TEXT, copyFor } from "../../../copy/checks.js";
 import { authHelpers, checksAdmin, checksLogin, fileOf, resolveCall } from "../../nextjs/auth.js";
 import { adminClient, routeUrl, serverFunctions } from "../../nextjs/checks/access.js";
 import { limitsIn } from "../../nextjs/checks/hard.js";
@@ -40,7 +41,7 @@ const REFUSES = /\b(return|throw)\b/;
 // ---------- finding AI calls ----------
 
 const AI_HOSTS =
-  /api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.groq\.com|api\.mistral\.ai|openrouter\.ai\/api/;
+  /api\.openai\.com|ai\.gateway\.lovable\.dev|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.groq\.com|api\.mistral\.ai|openrouter\.ai\/api/;
 const AI_METHOD =
   /(\.chat\.completions\.(create|parse|stream)|\.responses\.(create|stream|parse)|\.completions\.create|\.messages\.(create|stream)|\.generateContent(Stream)?|\.chat\.(complete|stream))$/;
 const LANGCHAIN_METHOD = /\.(invoke|stream|call|batch)$/;
@@ -225,7 +226,12 @@ export const ai01: Check = {
           anchor: `${h.method}:ai`,
           title: c.says(""),
           explanation: c.explain(
-            AI_TEXT.open(`${h.method.replace(/^action:/, "")} in ${h.file}`, missing),
+            AI_TEXT.open(
+              edgeFunctionName(h.file) && h.method === "ANY"
+                ? `${HARD_TEXT.edgeFunction(edgeFunctionName(h.file) ?? "")} in ${h.file}`
+                : `${h.method.replace(/^action:/, "")} in ${h.file}`,
+              missing,
+            ),
           ),
           evidence: calls[0]?.getText().split("\n")[0]?.slice(0, 160) ?? h.method,
           exposure: loggedIn ? "authenticated" : "public",

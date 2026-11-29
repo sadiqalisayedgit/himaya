@@ -108,10 +108,17 @@ export function createContext(
       return f ? read(f) : null;
     },
     code: () => {
+      // Supabase edge functions are server code (Deno); in a Vite app everything under src/ runs
+      // in the browser (it has no "use client" markers).
       code ??= buildCodeModel(
         files,
         read,
-        (f: ProjectFile) => !f.gitignored && !f.path.startsWith("supabase/functions/"),
+        (f: ProjectFile) => !f.gitignored,
+        (p) =>
+          discovered.vite.present &&
+          /^src\//.test(p) &&
+          // Server-style files that some Vite setups keep under src/.
+          !/(^|\/)(server|api)\/|\.server\.[cm]?[jt]sx?$|\+server\.[jt]s$/.test(p),
       );
       return code;
     },
@@ -219,6 +226,8 @@ export async function scan(
         }
         try {
           const found = await check.run(ctx);
+          // The Vite pack reuses the Next.js checks: its findings carry its own name.
+          if (pack.id === "vite") for (const f of found) if (f.pack === "nextjs") f.pack = "vite";
           findings.push(...found);
           checksRun.push(check.id);
           run.checks.push(check.id);

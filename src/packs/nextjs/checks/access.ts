@@ -19,9 +19,11 @@ import {
   WRITE_METHODS,
   SUPABASE_WRITES,
   type RouteHandler,
+  type SupabaseChain,
+  edgeFunctionName,
 } from "../../../engine/code.js";
 import { ownerColumns, pinsOwner } from "../../supabase/sql.js";
-import { copyFor } from "../../../copy/checks.js";
+import { HARD_TEXT, copyFor } from "../../../copy/checks.js";
 import {
   anyLogin,
   authHelpers,
@@ -139,7 +141,10 @@ export const access01: Check = {
             ch.kind === "rpc") &&
           !(ch.target && ctx.profile.publicWriteTables.includes(ch.target)),
       );
-      const first = writes.find((w) => !checksLogin(code, helpers, h.fn, w.line));
+      // A non-admin client carrying the caller's own token leaves the decision to row security.
+      const first = writes.find(
+        (w) => !checksLogin(code, helpers, h.fn, w.line) && !forwardsCallerToken(code, h.fn, w),
+      );
       if (!first) continue;
       const op =
         first.kind === "rpc"
@@ -160,7 +165,11 @@ export const access01: Check = {
           line: first.line,
           anchor: `${h.method}:${first.target ?? "rpc"}`,
           title: c.says(what),
-          explanation: c.explain(`${h.file} (${h.method.replace(/^action:/, "server action ")})`),
+          explanation: c.explain(
+            edgeFunctionName(h.file) && h.method === "ANY"
+              ? `${h.file} (${HARD_TEXT.edgeFunction(edgeFunctionName(h.file) ?? "")})`
+              : `${h.file} (${h.method.replace(/^action:/, "server action ")})`,
+          ),
           evidence: first.node.getText().split("\n")[0] ?? "",
           exposure: "public",
           touches:
@@ -184,11 +193,15 @@ export const access01: Check = {
 
 // ---------- ACCESS-02 ----------
 
-const ADMIN_PATH = /^(src\/)?(app|pages)\/(.*\/)?\(?admin\)?(\/|\.|$)/;
+const ADMIN_PATH = /^(src\/)?(app|pages)\/(.*\/)?\(?admin\)?(\/|\.|$)/i;
+/** Supabase edge functions named for admin work (admin-delete-user, delete-user-admin). */
+const ADMIN_FUNCTION = /^supabase\/functions\/[^/]*admin[^/]*\/index\.(ts|tsx|js|mjs)$/i;
 
 /** Files under an admin folder (route groups included), and the server-action files admin pages import. */
 export function adminFiles(code: CodeModel, extra: Iterable<string> = []): Set<string> {
-  const out = new Set([...code.files.keys()].filter((p) => ADMIN_PATH.test(p)));
+  const out = new Set(
+    [...code.files.keys()].filter((p) => ADMIN_PATH.test(p) || ADMIN_FUNCTION.test(p)),
+  );
   for (const p of extra) out.add(p);
   for (const e of code.imports)
     if (out.has(e.from) && code.directives.get(e.to)?.has("use server")) out.add(e.to);
@@ -212,7 +225,16 @@ export function layoutsAbove(code: CodeModel, path: string): SourceFile[] {
 export type AdminGap = { file: string; line: number; name: string; loggedIn: boolean };
 
 /** Admin pages, handlers and actions with no server-side admin check that refuses. */
-export function adminGaps(code: CodeModel, files: Set<string> = adminFiles(code)): AdminGap[] {
+/**
+ * In a single-page app (Vite) an admin page is always browser code and can never hold a server-side
+ * check: its protection is the database rules (DATA checks) and the admin edge functions, which are
+ * checked here. `spa` skips the pages themselves.
+ */
+export function adminGaps(
+  code: CodeModel,
+  files: Set<string> = adminFiles(code),
+  spa = false,
+): AdminGap[] {
   const helpers = authHelpers(code);
   const middleware = middlewareGuard(code, helpers);
   const gaps: AdminGap[] = [];
@@ -222,8 +244,8 @@ export function adminGaps(code: CodeModel, files: Set<string> = adminFiles(code)
     const url = routeUrl(path);
     const middlewareAdmin = middleware.admin && url !== null && middleware.covers(url);
     const isPage =
-      /\/page\.(tsx|jsx|ts|js)$/.test(path) ||
-      (/^(src\/)?pages\//.test(path) && !/^(src\/)?pages\/api\//.test(path));
+      (!spa && /\/page\.(tsx|jsx|ts|js)$/.test(path)) ||
+      (!spa && /^(src\/)?pages\//.test(path) && !/^(src\/)?pages\/api\//.test(path));
     if (isPage) {
       const guarded =
         middlewareAdmin ||
@@ -255,7 +277,7 @@ export const access02: Check = {
   run(ctx) {
     const code = ctx.code();
     const c = copyFor("ACCESS-02");
-    return adminGaps(code).map((g) =>
+    return adminGaps(code, adminFiles(code), ctx.discovered.vite.present).map((g) =>
       makeFinding(ctx, {
         checkId: "ACCESS-02",
         pack: "nextjs",
@@ -282,6 +304,26 @@ export const access02: Check = {
 const SERVICE_ROLE = /SERVICE_ROLE|sb_secret_|SUPABASE_SECRET/i;
 
 /** Whether a chain's client is the admin (service-role) client, which row security doesn't limit. */
+/**
+ * Whether a Supabase call goes through a client built (in this handler or file) with the caller's
+ * own Authorization header and without the admin key: Supabase's recommended edge-function pattern,
+ * where row security decides what the caller may do.
+ */
+export function forwardsCallerToken(code: CodeModel, fn: Node, chain: SupabaseChain): boolean {
+  const root = chain.node.getFirstDescendantByKind(SyntaxKind.Identifier);
+  if (!root || adminClient(code, root, chain.client)) return false;
+  const name = root.getText();
+  const decl =
+    fn.getDescendantsOfKind(SyntaxKind.VariableDeclaration).find((d) => d.getName() === name) ??
+    fn.getSourceFile().getVariableDeclaration(name);
+  const init = decl?.getInitializer()?.getText() ?? "";
+  return (
+    /createClient\s*\(/.test(init) &&
+    /Authorization["'`]?\s*:\s*[\w.]+\.headers\.get\(\s*["'`]authorization["'`]\s*\)/i.test(init) &&
+    !SERVICE_ROLE.test(init)
+  );
+}
+
 export function adminClient(
   code: CodeModel,
   client: Node | undefined,

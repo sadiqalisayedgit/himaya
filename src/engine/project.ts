@@ -3,6 +3,7 @@
  * loaded into an in-memory ts-morph project from Himaya's own safe reader, so parsing never touches
  * anything outside the project and never runs project code.
  */
+import { packageSpecifier } from "./specifiers.js";
 import { Node, Project, SyntaxKind, type SourceFile } from "ts-morph";
 import { posix } from "node:path";
 import type { ProjectFile, TextReader } from "./files.js";
@@ -92,10 +93,14 @@ export function serverOnlyNode(path: string, node: Node): boolean {
 
 const EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"];
 
+export { packageSpecifier };
+
 export function buildCodeModel(
   allFiles: readonly ProjectFile[],
   read: TextReader,
   include: (f: ProjectFile) => boolean = () => true,
+  /** Files that run in the browser without a "use client" marker (a Vite app's src/). */
+  browserEntry: (path: string) => boolean = () => false,
 ): CodeModel {
   const project = new Project({
     useInMemoryFileSystem: true,
@@ -169,7 +174,7 @@ export function buildCodeModel(
       if (to) imports.push({ from: path, to, typeOnly, specifier });
       else if (!specifier.startsWith(".")) {
         const set = packageImports.get(path) ?? new Set<string>();
-        set.add(specifier);
+        set.add(packageSpecifier(specifier));
         packageImports.set(path, set);
       }
     };
@@ -294,7 +299,7 @@ export function buildCodeModel(
   // Pages Router pages (not API routes) are rendered in the browser as well as on the server.
   const pagesEntry = (p: string) => PAGES_ENTRY.test(p) && !/\/_document\.[jt]sx?$/.test(p);
   const queue = [...directives]
-    .filter(([p, d]) => d.has("use client") || pagesEntry(p))
+    .filter(([p, d]) => d.has("use client") || pagesEntry(p) || browserEntry(p))
     .map(([p]) => p);
   while (queue.length) {
     const next = queue.pop();

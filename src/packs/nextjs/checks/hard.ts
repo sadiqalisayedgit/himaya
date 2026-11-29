@@ -14,6 +14,7 @@ import {
   supabaseChains,
   WRITE_METHODS,
   type RouteHandler,
+  edgeFunctionName,
 } from "../../../engine/code.js";
 import { stripComments } from "../../../engine/code.js";
 import { secretKind } from "../../../engine/secrets-names.js";
@@ -28,11 +29,15 @@ const within = (outer: Node, inner: Node) =>
 const takesBody = (h: RouteHandler) =>
   WRITE_METHODS.has(h.method) || h.method === "ANY" || h.method.startsWith("action:");
 const keyOf = (h: RouteHandler) => `${h.file}#${h.method}`;
-const where = (h: RouteHandler) =>
-  HARD_TEXT.rateWhere(
-    h.method.startsWith("action:") ? HARD_TEXT.serverAction(h.method.slice(7)) : h.method,
-    h.file,
-  );
+const where = (h: RouteHandler) => {
+  const edge = edgeFunctionName(h.file);
+  return edge && h.method === "ANY"
+    ? HARD_TEXT.rateWhere(HARD_TEXT.edgeFunction(edge), h.file)
+    : HARD_TEXT.rateWhere(
+        h.method.startsWith("action:") ? HARD_TEXT.serverAction(h.method.slice(7)) : h.method,
+        h.file,
+      );
+};
 
 export { stripComments };
 
@@ -65,10 +70,19 @@ export const hard01: Check = {
   id: "HARD-01",
   run(ctx) {
     const d = ctx.discovered.nextjs;
+    const hostConfigs = ctx.files.filter((f) => HOST_CONFIG.test(f.path)).map((f) => f.path);
+    // A Vite app's headers come from its host; with no host config here, Himaya can't see them
+    // (Lovable's own hosting, for example) and says so instead of guessing.
+    if (ctx.discovered.vite.present && hostConfigs.length === 0) {
+      ctx.notes.push({ kind: "headers-unknown", message: HARD_TEXT.hostHeadersUnknown });
+      return [];
+    }
     const sources = [
       d.configFile,
       d.middleware,
-      ...ctx.files.filter((f) => HOST_CONFIG.test(f.path)).map((f) => f.path),
+      // A content policy set in the page itself.
+      ...(ctx.discovered.vite.present ? ["index.html"] : []),
+      ...hostConfigs,
     ]
       .filter((p): p is string => !!p)
       .map((p) => stripComments(ctx.text(p) ?? ""))
@@ -76,7 +90,7 @@ export const hard01: Check = {
     const missing = HEADERS.filter((h) => !h.present.test(sources)).map((h) => h.name);
     if (!missing.length) return [];
     const c = copyFor("HARD-01");
-    const file = d.configFile ?? "package.json";
+    const file = d.configFile ?? hostConfigs[0] ?? "package.json";
     return [
       makeFinding(ctx, {
         checkId: "HARD-01",
@@ -203,7 +217,7 @@ export const hard02: Check = {
     // Supabase Auth called from the browser: its built-in limits apply (CHECKS.md: noted as fine).
     const browserAuth = [...code.files].some(
       ([p, sf]) =>
-        code.directives.get(p)?.has("use client") &&
+        (code.directives.get(p)?.has("use client") || code.clientReachable.has(p)) &&
         /\.auth\.(signInWithOtp|signInWithPassword|resetPasswordForEmail)\(/.test(sf.getFullText()),
     );
     if (browserAuth)
@@ -372,8 +386,10 @@ export const hard03: Check = {
     const helpers = authHelpers(code);
     const c = copyFor("HARD-03");
     const out: Finding[] = [];
+    // Payment webhooks are PAY-02's: once the signature is checked, the data comes from the provider.
+    const hooks = new Set(webhookHandlers(code).map(keyOf));
     for (const h of serverFunctions(code)) {
-      if (!takesBody(h)) continue;
+      if (!takesBody(h) || hooks.has(keyOf(h))) continue;
       const schemaCalls = h.fn.getDescendantsOfKind(SyntaxKind.CallExpression).filter(isSchemaCall);
       const calls = h.fn.getDescendantsOfKind(SyntaxKind.CallExpression);
       const unchecked = inputsOf(h).filter((input) => {

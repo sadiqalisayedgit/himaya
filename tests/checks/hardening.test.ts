@@ -76,7 +76,7 @@ describe("M7 detects the planted cases and stays quiet elsewhere", () => {
       "app/api/auth/verify-code/route.ts",
       "app/api/checkout/route.ts",
       "app/api/contact/route.ts",
-      "app/api/stripe/webhook/route.ts",
+      // The Stripe webhook is PAY-02's (M7e): once signed, its data comes from Stripe.
     ]);
     expect(at("HARD-05")).toEqual(["app/api/razorpay/webhook/route.ts"]);
     expect(at("HARD-06")).toEqual(["app/api/orders/[id]/route.ts"]);

@@ -1,0 +1,5 @@
+HIMAYA-FIXTURE: SEC-01 (src/lib/plantDoctor.ts reads VITE_OPENAI_API_KEY in browser code)
+HIMAYA-FIXTURE: DATA-01 (supabase/migrations: the messages table has no row security)
+HIMAYA-FIXTURE: ACCESS-01 (supabase/functions/update-order changes any order without checking the caller)
+HIMAYA-FIXTURE: PAY-02 (supabase/functions/stripe-webhook acts on payment events without checking the signature)
+Look-alikes that must not be flagged: VITE_SUPABASE_ANON_KEY in src/lib/supabase.ts; supabase/functions/cancel-order checks the caller's token.

@@ -13,7 +13,7 @@ export const CHECK_COPY: Record<string, CheckCopy> = {
   "SEC-01": {
     says: (provider) => `Your ${provider} secret key is sent to every visitor's browser.`,
     explain: (name) =>
-      `${name} is a server secret, but it's given a browser-visible name or read in code that runs in the browser, so anyone visiting the site can copy it. The fix keeps it in server-only code under a name without NEXT_PUBLIC_.`,
+      `${name} is a server secret, but it's given a browser-visible name or read in code that runs in the browser, so anyone visiting the site can copy it. The fix keeps it in server-only code (a server route, or a Supabase edge function in a Vite app) under a name without a browser prefix such as NEXT_PUBLIC_ or VITE_.`,
     humanStep: (provider) => `Rotate this key in ${provider} now. It may already have been seen.`,
   },
   "SEC-02": {
@@ -81,7 +81,7 @@ export const CHECK_COPY: Record<string, CheckCopy> = {
   "HARD-01": {
     says: () => "Your site is missing standard browser protections.",
     explain: (what) =>
-      `${what}. These headers tell browsers not to let other sites frame your pages, guess file types, leak your addresses or downgrade to plain HTTP. The fix adds a \`headers()\` block to next.config with a conservative set; the full content policy starts in report-only mode so it can't break the site on day one.`,
+      `${what}. These headers tell browsers not to let other sites frame your pages, guess file types, leak your addresses or downgrade to plain HTTP. The fix adds a conservative set in next.config's \`headers()\`, or in the host's config (vercel.json, netlify.toml or _headers) for a Vite app; the full content policy starts in report-only mode so it can't break the site on day one.`,
   },
   "HARD-02": {
     says: (what) => `Someone can ${what} automatically.`,
@@ -270,6 +270,8 @@ export const PAY_TEXT = {
 
 /** The pieces of the hardening checks' explanations (CHECKS.md: Hardening). */
 export const HARD_TEXT = {
+  hostHeadersUnknown:
+    "This app's security headers are set by its host, and there's no host config in the project (vercel.json, netlify.toml or _headers), so Himaya can't check them. Check them with your host.",
   missingHeaders: (names: readonly string[]) =>
     `No configuration sets ${names.length === 1 ? "this header" : "these headers"}: ${names.join(", ")}`,
   rateWhat: {
@@ -279,6 +281,8 @@ export const HARD_TEXT = {
     form: "flood your form",
   },
   rateWhere: (method: string, file: string) => `${method} in ${file}`,
+  /** How a Supabase edge function is named in a sentence. */
+  edgeFunction: (name: string) => `the edge function ${name}`,
   serverAction: (name: string) => `server action ${name}`,
   supabaseAuthNote:
     "Login codes or passwords go to Supabase Auth straight from the browser, so Supabase's own limits apply. Check them in the Supabase dashboard (Authentication, Rate Limits).",

@@ -1,4 +1,5 @@
 /** Works out what the project is: framework, database, payments, AI SDKs, agent configs, CI. */
+import { importedPackages } from "./specifiers.js";
 import type { ProjectFile, TextReader } from "./files.js";
 import { isRecord, parseJson } from "./configs.js";
 
@@ -16,6 +17,22 @@ export const AI_SDKS = [
   "@langchain/openai",
   "groq-sdk",
   "@mistralai/mistralai",
+];
+
+/** Frameworks that run on Vite with server code of their own (not a React single-page app). */
+const VITE_FRAMEWORKS = [
+  "@sveltejs/kit",
+  "@tanstack/start",
+  "@tanstack/react-start",
+  "vike",
+  "vite-plugin-ssr",
+  "@remix-run/dev",
+  "@react-router/dev",
+  "astro",
+  "nuxt",
+  "@solidjs/start",
+  "@analogjs/platform",
+  "waku",
 ];
 
 /** Agent, MCP, IDE and instruction files read by the AGENT checks (CHECKS.md). */
@@ -140,6 +157,19 @@ export function discover(files: readonly ProjectFile[], read: TextReader): Disco
     .filter((f) => /^supabase\/functions\/.+\.(ts|js|tsx|mjs)$/.test(f.path))
     .map((f) => f.path)
     .sort();
+  // Edge functions import packages by URL, "npm:" or "jsr:" specifier, not through package.json.
+  const functionsText = functions
+    .map((p) => byPath(p))
+    .map((f) => (f ? (read(f) ?? "") : ""))
+    .join("\n");
+  const functionPackages = importedPackages(functionsText);
+  // A webhook verified by hand (WebCrypto, no SDK) still names its provider in its path or headers.
+  const fromFunctions = (pkg: "stripe" | "razorpay") =>
+    functionPackages.has(pkg) ||
+    functions.some((p) => p.toLowerCase().includes(pkg)) ||
+    new RegExp(pkg === "stripe" ? "stripe-signature" : "x-razorpay-signature", "i").test(
+      functionsText,
+    );
   const supabasePresent =
     Object.keys(dependencies).some((d) => d.startsWith("@supabase/")) || anyIn("supabase/");
 
@@ -162,11 +192,19 @@ export function discover(files: readonly ProjectFile[], read: TextReader): Disco
       ]),
       appDir,
     },
-    vite: { present: viteConfig !== null && !nextPresent, configFile: viteConfig },
+    // The vite pack is for React single-page apps: another framework on Vite has its own server code.
+    vite: {
+      present:
+        viteConfig !== null &&
+        !nextPresent &&
+        (has("react") || has("react-dom")) &&
+        !VITE_FRAMEWORKS.some(has),
+      configFile: viteConfig,
+    },
     supabase: { present: supabasePresent, migrations, functions },
-    razorpay: has("razorpay"),
-    stripe: has("stripe"),
-    aiSdks: AI_SDKS.filter(has),
+    razorpay: has("razorpay") || fromFunctions("razorpay"),
+    stripe: has("stripe") || fromFunctions("stripe"),
+    aiSdks: AI_SDKS.filter((n) => has(n) || functionPackages.has(n)),
     agentConfigs: files
       .filter((f) => AGENT_CONFIG_PATTERNS.some((re) => re.test(f.path)))
       .map((f) => f.path),

@@ -100,7 +100,7 @@ export async function checkCodePromise(ctx: ScanContext, p: PromiseSpec): Promis
     let cases = 0;
     for (const route of p.routes) {
       const files = routeFiles(code, route);
-      const gaps = adminGaps(code, files);
+      const gaps = adminGaps(code, files, ctx.discovered.vite.present);
       cases += files.size;
       const gap = gaps[0];
       if (gap)

@@ -21,6 +21,32 @@ import { copyFor } from "../../../copy/checks.js";
 
 type Hit = { file: string; line: number; fromEnvFile: boolean; evidence?: string };
 
+/**
+ * What a vite.config exposes to the browser: the `envPrefix` values (VITE_ by default; an empty
+ * prefix exposes everything) and the names `define` copies in (`"process.env": process.env` copies
+ * all of them).
+ */
+export function viteExposure(config: string): {
+  prefixes: string[];
+  defined: Set<string>;
+  defineAll: boolean;
+} {
+  const env = /envPrefix\s*:\s*(\[[^\]]*\]|["'`][^"'`]*["'`])/.exec(config)?.[1];
+  const prefixes = env
+    ? [...env.matchAll(/["'`]([^"'`]*)["'`]/g)].map((m) => m[1] ?? "")
+    : ["VITE_"];
+  const defined = new Set(
+    [...config.matchAll(/["'`]?(?:process\.env|import\.meta\.env)\.([A-Z0-9_]+)["'`]?\s*:/g)].map(
+      (m) => m[1] ?? "",
+    ),
+  );
+  const defineAll =
+    /["'`]process\.env["'`]\s*:\s*(process\.env|JSON\.stringify\(\s*process\.env\s*\)|\{\s*\.\.\.process\.env)/.test(
+      config,
+    );
+  return { prefixes, defined, defineAll };
+}
+
 export const sec01: Check = {
   id: "SEC-01",
   run(ctx) {
@@ -39,11 +65,22 @@ export const sec01: Check = {
       if (!prev || (prev.fromEnvFile && !hit.fromEnvFile)) hits.set(name, hit);
     };
 
+    // Vite bundles only variables with its prefix (VITE_, or the config's envPrefix) and what
+    // `define` copies in; any other name read in browser code is simply undefined there.
+    const vite = ctx.discovered.vite.present
+      ? viteExposure(ctx.text(ctx.discovered.vite.configFile ?? "") ?? "")
+      : null;
     for (const read of code.envReads) {
       if (lures.has(read.name) || read.serverOnly || !secretKind(read.name)) continue;
       const { prefix } = stripPublicPrefix(read.name);
       if (prefix === "NEXT_PUBLIC_" || prefix === "VITE_" || prefix === "EXPO_PUBLIC_") {
         note(read.name, { file: read.file, line: read.line, fromEnvFile: false });
+      } else if (vite) {
+        const exposed =
+          (read.via === "import.meta.env" && vite.prefixes.some((p) => read.name.startsWith(p))) ||
+          (read.via === "process.env" && (vite.defineAll || vite.defined.has(read.name)));
+        if (exposed && code.clientReachable.has(read.file))
+          note(read.name, { file: read.file, line: read.line, fromEnvFile: false });
       } else if (code.clientReachable.has(read.file) && !insideSec03(read.file, read.line)) {
         note(read.name, { file: read.file, line: read.line, fromEnvFile: false });
       }
