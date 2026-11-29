@@ -5,7 +5,7 @@ import type { Profile } from "./profile.js";
 import type { CodeModel } from "./project.js";
 import type { Schema } from "./schema.js";
 import type { Transport } from "../net/registry.js";
-import type { ShieldAdvisory } from "../data/shields.js";
+import type { ShieldDefinition } from "../shields/schema.js";
 
 export type ScanOptions = {
   online: boolean;
@@ -20,7 +20,7 @@ export type ScanOptions = {
   /** How --online reaches the npm registry; tests pass a mock so they never touch the network. */
   transport?: Transport;
   /** Extra shield definitions (tests use the fixture-only HIMAYA-FIXTURE-SHIELD-1). */
-  shields?: readonly ShieldAdvisory[];
+  shields?: readonly ShieldDefinition[];
 };
 
 export type ScanContext = {

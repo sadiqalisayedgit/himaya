@@ -213,6 +213,77 @@ export function anyLogin(code: CodeModel): boolean {
 
 export type Middleware = { login: boolean; admin: boolean; covers: (url: string) => boolean };
 
+/**
+ * One Next.js matcher pattern (path-to-regexp syntax) as a regular expression: literal text,
+ * `:name` parameters with `*`, `+` or `?`, and regular-expression groups in parentheses kept as
+ * written (`/((?!_next/static|favicon.ico).*)`).
+ */
+export function matcherRegex(pattern: string): RegExp | null {
+  let out = "^";
+  let i = 0;
+  const group = (from: number): number => {
+    let depth = 0;
+    for (let j = from; j < pattern.length; j++) {
+      const c = pattern[j];
+      if (c === "\\") j++;
+      else if (c === "(") depth++;
+      else if (c === ")" && --depth === 0) return j;
+    }
+    return -1;
+  };
+  while (i < pattern.length) {
+    const c = pattern[i] ?? "";
+    if (c === "(") {
+      const end = group(i);
+      if (end < 0) return null;
+      out += pattern.slice(i, end + 1);
+      i = end + 1;
+      const mod = pattern[i];
+      if (mod === "*" || mod === "+" || mod === "?") {
+        out += mod;
+        i++;
+      }
+      continue;
+    }
+    if (c === ":") {
+      const name = /^\w+/.exec(pattern.slice(i + 1))?.[0] ?? "";
+      if (!name) return null;
+      i += 1 + name.length;
+      let param = "[^/]+";
+      if (pattern[i] === "(") {
+        const end = group(i);
+        if (end < 0) return null;
+        param = pattern.slice(i + 1, end);
+        i = end + 1;
+      }
+      const mod = pattern[i];
+      // A parameter after a slash takes the slash with it, so "/:path*" also matches nothing.
+      const slash = out.endsWith("/");
+      if (slash) out = out.slice(0, -1);
+      const unit = `${slash ? "/" : ""}(?:${param})`;
+      if (mod === "*" || mod === "+" || mod === "?") {
+        out += mod === "*" ? `(?:${unit})*` : mod === "+" ? `(?:${unit})+` : `(?:${unit})?`;
+        i++;
+      } else out += unit;
+      continue;
+    }
+    out += /[.+*?^${}|[\]\\]/.test(c) ? `\\${c}` : c;
+    i++;
+  }
+  try {
+    return new RegExp(`${out}$`);
+  } catch {
+    return null;
+  }
+}
+
+/** The paths a middleware `config` (its text) sends through the middleware, as regular expressions. */
+export function matcherRegexes(configText: string): RegExp[] {
+  return [...configText.matchAll(/["'`](\/[^"'`]*)["'`]/g)]
+    .map((m) => matcherRegex(m[1] ?? ""))
+    .filter((r): r is RegExp => r !== null);
+}
+
 /** What middleware.ts enforces, and which paths its `config.matcher` covers. */
 export function middlewareGuard(code: CodeModel, helpers: Helpers): Middleware {
   for (const p of ["middleware.ts", "middleware.js", "src/middleware.ts", "src/middleware.js"]) {
@@ -222,26 +293,7 @@ export function middlewareGuard(code: CodeModel, helpers: Helpers): Middleware {
       sf.getFunction("middleware") ??
       sf.getVariableDeclaration("middleware")?.getInitializer() ??
       sf;
-    const matchers = [
-      ...(sf
-        .getVariableDeclaration("config")
-        ?.getText()
-        .matchAll(/["'`](\/[^"'`]*)["'`]/g) ?? []),
-    ]
-      .map((m) => m[1] ?? "")
-      .map(
-        (pattern) =>
-          new RegExp(
-            "^" +
-              pattern
-                .replace(/[.+?^${}|[\]\\]/g, "\\$&")
-                .replace(/\/:(\w+)\*/g, "(?:/.*)?")
-                .replace(/\/:(\w+)\+/g, "/.+")
-                .replace(/:(\w+)/g, "[^/]+")
-                .replace(/\(\(\?!/g, "((?!") +
-              "$",
-          ),
-      );
+    const matchers = matcherRegexes(sf.getVariableDeclaration("config")?.getText() ?? "");
     return {
       login: checksLogin(code, helpers, fn),
       admin: checksAdmin(code, helpers, fn),

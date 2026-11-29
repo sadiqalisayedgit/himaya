@@ -7,6 +7,8 @@
  * clone, only from someone who already controls this machine's git settings.
  */
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 
 const SAFE = [
   "-c",
@@ -92,7 +94,7 @@ export function startBranch(root: string, name: string): void {
   run(root, ["switch", "--quiet", "-c", name]);
 }
 
-/** Commits exactly these files (paths relative to the root) on the current himaya/ branch. */
+/** Commits exactly these files (paths relative to the root; a missing one is committed as removed) on the current himaya/ branch. */
 export function commitFiles(root: string, paths: readonly string[], message: string): void {
   const branch = currentBranch(root);
   if (!branch || !BRANCH.test(branch) || PROTECTED.has(branch))
@@ -112,23 +114,32 @@ export function commitFiles(root: string, paths: readonly string[], message: str
       [...p].some((ch) => (ch.codePointAt(0) ?? 0) < 0x20 || ch === "\u007f")
     )
       throw new GitRefused(`Refusing to commit ${p}.`);
-  if (paths.length) {
+  // Files Himaya removed (a shield taken out) are staged as removals.
+  const present = paths.filter((p) => existsSync(join(root, p)));
+  const removed = paths.filter((p) => !existsSync(join(root, p)));
+  let shas: string[] = [];
+  if (present.length) {
     // Two git processes for all the files: store their contents, then stage them by id.
-    const shas = run(
+    shas = run(
       root,
       ["hash-object", "-w", "--no-filters", "--stdin-paths"],
-      paths.join("\n") + "\n",
+      present.join("\n") + "\n",
     )
       .trim()
       .split("\n");
-    if (shas.length !== paths.length || !shas.every((x) => /^[0-9a-f]{40}$/.test(x)))
+    if (shas.length !== present.length || !shas.every((x) => /^[0-9a-f]{40}$/.test(x)))
       throw new GitRefused("git hash-object failed.");
+  }
+  if (paths.length)
     run(
       root,
       ["update-index", "--add", "--index-info"],
-      paths.map((p, i) => `100644 ${shas[i] ?? ""}\t${p}\n`).join(""),
+      [
+        ...present.map((p, i) => `100644 ${shas[i] ?? ""}\t${p}\n`),
+        // Mode 0 with an all-zero id removes the entry.
+        ...removed.map((p) => `0 ${"0".repeat(40)}\t${p}\n`),
+      ].join(""),
     );
-  }
   // Use the owner's own git identity; a placeholder only when none is set up.
   let identity: string[] = [];
   try {

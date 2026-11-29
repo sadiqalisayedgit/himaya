@@ -14,7 +14,7 @@ import { fixedFor, satisfies } from "../../src/engine/versions.js";
 import { fileBlocks } from "../../src/guard/redlines.js";
 import { parseProfile } from "../../src/engine/profile.js";
 import { execFileSync } from "node:child_process";
-import { shieldAdvisory } from "../../src/data/shields.js";
+import { parseShield, type ShieldDefinition } from "../../src/shields/schema.js";
 import { tempFixture, toTagCharacters } from "../helpers/fixture.js";
 import { fixtureFor } from "../helpers/fixture-scans.js";
 
@@ -86,6 +86,8 @@ describe("M7c detects the planted cases and stays quiet elsewhere", () => {
       ["AGENT-03", ".mcp.json", "medium"],
       ["AGENT-05", "lib/pay-client.ts", "high"],
       ["DEPS-01", "package.json", "medium"],
+      // next 14.2.3 has the shipped Next.js middleware-bypass advisory (manual steps, no shield).
+      ["DEPS-02", "package.json", "critical"],
       ["DEPS-03", ".gitignore", "medium"],
       ["DEPS-04", "package.json", "critical"],
       ["DEPS-04", "package.json", "high"],
@@ -332,7 +334,7 @@ describe("DEPS-02 and DEPS-04 with a mocked registry", () => {
   }, 120_000);
 
   it("shield-store: without --online, the shipped-style shield definition reports DEPS-02 with a stopgap", async () => {
-    const def = shieldAdvisory(
+    const parsed = parseShield(
       JSON.parse(
         readFileSync(
           resolve(import.meta.dirname, "..", "data", "shields", "HIMAYA-FIXTURE-SHIELD-1.json"),
@@ -340,7 +342,8 @@ describe("DEPS-02 and DEPS-04 with a mocked registry", () => {
         ),
       ) as unknown,
     );
-    if (!def) throw new Error("fixture shield unreadable");
+    if (!parsed.ok) throw new Error("fixture shield unreadable");
+    const def = parsed.def;
     const fx = tempFixture("shield-store", { git: false });
     try {
       const r = await scan(fx.dir, { online: false, checks: ["DEPS-02"], shields: [def] });
@@ -659,15 +662,19 @@ describe("cases from the M7c independent review", () => {
       transport,
     });
     expect(r.findings.map((f) => f.severity)).toEqual(["medium"]);
-    const def = shieldAdvisory({
-      advisory: "GHSA-aaaa-bbbb-cccc",
+    const def: ShieldDefinition = {
+      advisory: "GHSA-cccc-ffff-gggg",
       summary: "s",
       package: "next",
       affected: "<14.2.30",
       fixed: "14.2.30",
       severity: "moderate",
-    });
-    if (!def) throw new Error("shield");
+      layer: { type: "middleware" },
+      match: { header: { name: "x-test-shape" } },
+      response: { status: 400 },
+      remove_when: "installed version >= 14.2.30",
+      sources: ["https://github.com/vercel/next.js/security/advisories/GHSA-cccc-ffff-gggg"],
+    };
     const { transport: t2 } = registry({
       next: [
         {
@@ -675,7 +682,7 @@ describe("cases from the M7c independent review", () => {
           title: "Cache poisoning",
           severity: "high",
           vulnerable_versions: "<14.2.30",
-          url: "https://github.com/advisories/GHSA-aaaa-bbbb-cccc",
+          url: "https://github.com/advisories/GHSA-cccc-ffff-gggg",
         },
       ],
     });

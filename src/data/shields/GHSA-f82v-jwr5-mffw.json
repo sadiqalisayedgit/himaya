@@ -1,0 +1,25 @@
+{
+  "advisory": "GHSA-f82v-jwr5-mffw",
+  "summary": "Next.js middleware can be skipped (CVE-2025-29927): a request carrying an internal header passes straight to the page or route, past any login check done in middleware.",
+  "package": "next",
+  "affected": ">=11.1.4 <12.3.5 || >=13.0.0 <13.5.9 || >=14.0.0 <14.2.25 || >=15.0.0 <15.2.3",
+  "fixed": "15.2.3",
+  "severity": "critical",
+  "layer": {
+    "type": "host",
+    "steps": [
+      "Upgrade next to 12.3.5, 13.5.9, 14.2.25 or 15.2.3, whichever matches your major version.",
+      "Until then, if you host the app yourself (next start), have your proxy, load balancer or CDN drop the x-middleware-subrequest header from every incoming request.",
+      "Middleware can't protect itself here, which is why Himaya gives steps instead of a shield.",
+      "Check logins in the routes and server actions too, not only in middleware."
+    ]
+  },
+  "match": { "header": { "name": "x-middleware-subrequest" } },
+  "response": { "status": 400 },
+  "remove_when": "installed version >= 15.2.3",
+  "sources": [
+    "https://github.com/vercel/next.js/security/advisories/GHSA-f82v-jwr5-mffw",
+    "https://www.openwall.com/lists/oss-security/2025/03/23/3",
+    "https://vercel.com/changelog/vercel-firewall-proactively-protects-against-vulnerability-with-middleware"
+  ]
+}

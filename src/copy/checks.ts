@@ -472,15 +472,12 @@ export const DEPS_TEXT = {
   lockIgnored: (path: string) =>
     `${path} is listed in .gitignore, so it never reaches the repository.`,
   lockUntracked: (path: string) => `${path} exists but git isn't tracking it.`,
-  advisory: (
-    pkg: string,
-    version: string,
-    id: string,
-    title: string,
-    fixed: string | null,
-    shield: boolean,
-  ) =>
-    `${pkg} ${version} is affected by ${id} (${title}).${fixed ? ` Version ${fixed} fixes it.` : ""}${shield ? " Stopgap available: a tested shield can block this hole at the app's front door until the upgrade lands (never instead of it)." : ""}`,
+  advisory: (pkg: string, version: string, id: string, title: string, fixed: string | null) =>
+    `${pkg} ${version} is affected by ${id} (${title}).${fixed ? ` Version ${fixed} fixes it.` : ""}`,
+  stopgap: (id: string) =>
+    `Stopgap available: a tested shield can block this hole at the app's front door until the upgrade lands, never instead of it (himaya shield add ${id}).`,
+  hostLayer: (steps: readonly string[]) =>
+    `This one can't be blocked from inside the app, so Himaya won't write a shield for it. Until you upgrade: ${steps.join(" ")}`,
   keyPackage: (pkg: string) => `${pkg} runs on the server side of apps like this one`,
   onlineLimits:
     "Online package checks cover missing packages, new packages and install scripts; weekly downloads and maintainer changes aren't checked (they need a server other than the npm registry).",

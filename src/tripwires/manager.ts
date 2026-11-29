@@ -12,6 +12,7 @@ import { sha256 } from "../engine/hash.js";
 import { isRecord, parseJson } from "../engine/configs.js";
 import { createTextReader, walkProject, type ProjectFile } from "../engine/files.js";
 import { appRoutes, matchesRoute } from "./routes.js";
+import { shieldMiddlewareSource } from "../shields/templates/app.js";
 import {
   LURE_FILE,
   MIDDLEWARE_FILE,
@@ -356,7 +357,12 @@ export async function testTripwires(root: string): Promise<TestCase[]> {
   };
   for (const [suffix, text] of Object.entries(expected)) {
     const p = Object.keys(r.files).find((f) => f.endsWith(suffix));
-    check(`${suffix} matches Himaya's template`, p !== undefined && r.files[p] === sha256(text));
+    // With a stopgap shield added, the middleware is Himaya's combined one (shields first).
+    const allowed = suffix === MIDDLEWARE_FILE ? [text, shieldMiddlewareSource(true)] : [text];
+    check(
+      `${suffix} matches Himaya's template`,
+      p !== undefined && allowed.some((t) => r.files[p] === sha256(t)),
+    );
   }
 
   const { files } = walkProject(root);

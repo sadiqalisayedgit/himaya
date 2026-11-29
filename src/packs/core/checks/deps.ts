@@ -16,6 +16,9 @@ import { isRecord, parseYaml } from "../../../engine/configs.js";
 import { trackedFiles } from "../../../engine/git.js";
 import { POPULAR } from "../../../data/index.js";
 import { shippedShields } from "../../../data/shields.js";
+import type { ShieldDefinition } from "../../../shields/schema.js";
+import { readShieldRecord, SHIELDS_RECORD } from "../../../shields/record.js";
+import { SHIELD_TEXT } from "../../../copy/shields.js";
 import {
   defaultTransport,
   fetchAdvisories,
@@ -178,7 +181,11 @@ export const deps02: Check = {
     if (!installed.length) return [];
     const c = copyFor("DEPS-02");
     const shields = [...shippedShields(), ...(ctx.options.shields ?? [])];
-    type Hit = { pkg: Installed; advisory: Advisory & { fixedIn?: string }; shield: boolean };
+    type Hit = {
+      pkg: Installed;
+      advisory: Advisory & { fixedIn?: string };
+      shield: ShieldDefinition | null;
+    };
     const hits: Hit[] = [];
     // Offline: advisories that have a stopgap shield, from the ranges shipped in its definition.
     for (const s of shields)
@@ -186,14 +193,15 @@ export const deps02: Check = {
         if (pkg.name === s.package && satisfies(pkg.version, s.affected))
           hits.push({
             pkg,
-            shield: true,
+            shield: s,
             advisory: {
               id: s.advisory,
               package: s.package,
               title: s.summary || s.advisory,
               severity: s.severity ?? "high",
               vulnerableVersions: s.affected,
-              ...(s.fixed ? { fixedIn: s.fixed } : {}),
+              // The fixed version on the installed line (14.2.25 for a 14.x app), else the definition's.
+              fixedIn: fixedFor(pkg.version, s.affected) ?? s.fixed,
             },
           });
     if (ctx.options.online) {
@@ -221,10 +229,14 @@ export const deps02: Check = {
             );
             if (known) known.advisory = { ...a, fixedIn: known.advisory.fixedIn };
             else if (!hits.some((h) => h.pkg === pkg && h.advisory.id === a.id))
-              hits.push({ pkg, advisory: a, shield: false });
+              hits.push({ pkg, advisory: a, shield: null });
           }
     }
     const out: Finding[] = [];
+    // Shields the owner already added (a replay of an old commit doesn't read the project's record).
+    const record = ctx.options.replay ? null : readShieldRecord(ctx.root);
+    const activeSince = (id: string) => record?.shields.find((x) => x.advisory === id)?.added;
+    const now = Date.now();
     for (const { pkg, advisory: a, shield } of hits) {
       // Development tools never ship, unless the hole runs code while installing.
       if (pkg.dev && !INSTALL_TIME.test(a.title)) continue;
@@ -233,6 +245,16 @@ export const deps02: Check = {
       const raised = KEY_PACKAGE(pkg.name) && SERVER_SIDE.test(a.title) && base !== "critical";
       const fixed = fixedFor(pkg.version, a.vulnerableVersions) ?? a.fixedIn ?? null;
       const anchor = `${pkg.name}@${pkg.version}:${a.id}`;
+      const since = shield ? activeSince(shield.advisory) : undefined;
+      // An unreadable date counts as old: never a reason to stay quiet about a temporary shield.
+      const parsedDate = since ? Date.parse(since) : NaN;
+      const days = !since
+        ? 0
+        : Number.isFinite(parsedDate)
+          ? Math.floor((now - parsedDate) / 86_400_000)
+          : 31;
+      // A shield older than 30 days without the upgrade moves up: shields are temporary.
+      const old = days > 30;
       out.push(
         makeFinding(ctx, {
           checkId: "DEPS-02",
@@ -243,14 +265,48 @@ export const deps02: Check = {
           anchor,
           title: c.says(pkg.name),
           explanation: c.explain(
-            DEPS_TEXT.advisory(pkg.name, pkg.version, a.id, a.title, fixed, shield),
+            `${DEPS_TEXT.advisory(pkg.name, pkg.version, a.id, a.title, fixed)}${
+              shield === null
+                ? ""
+                : shield.layer.type === "host"
+                  ? ` ${DEPS_TEXT.hostLayer(shield.layer.steps)}`
+                  : since
+                    ? ` ${SHIELD_TEXT.active(since.slice(0, 10))}${old ? ` ${SHIELD_TEXT.temporary(pkg.name, days)}` : ""}`
+                    : ` ${DEPS_TEXT.stopgap(shield.advisory)}`
+            }`,
           ),
           evidence: `${pkg.name}@${pkg.version} (${a.id})`,
           exposure: "public",
           touches: [],
-          severity: raised ? raise(base) : base,
+          severity: old && base === "low" ? "medium" : raised ? raise(base) : base,
           ...(raised ? { severityReason: DEPS_TEXT.keyPackage(pkg.name) } : {}),
           subject: `advisory:${a.id}`,
+        }),
+      );
+    }
+    // A shield whose package has been upgraded has done its job: under Later, with how to remove it.
+    for (const entry of record?.shields ?? []) {
+      const def = shields.find((d) => d.advisory === entry.advisory);
+      if (
+        !def ||
+        installed.some((p) => p.name === def.package && satisfies(p.version, def.affected))
+      )
+        continue;
+      out.push(
+        makeFinding(ctx, {
+          checkId: "DEPS-02",
+          pack: "core",
+          tracks: ["TT-01"],
+          file: SHIELDS_RECORD,
+          line: 1,
+          anchor: `shield-expired:${def.advisory}`,
+          title: SHIELD_TEXT.noLongerNeeded,
+          explanation: SHIELD_TEXT.noLongerNeededWhy(def.advisory, def.package, def.fixed),
+          evidence: `${def.advisory} (${def.package} ${def.fixed}+)`,
+          exposure: "public",
+          touches: [],
+          severity: "low",
+          subject: `shield-expired:${def.advisory}`,
         }),
       );
     }
