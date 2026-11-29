@@ -783,6 +783,40 @@ function unrecorded(
   return null;
 }
 
+/**
+ * Every login-failure and permission-denied refusal in a handler, logged or not: where pattern
+ * alerts (M7f) count failed logins and denials. Each is the `if` that refuses.
+ */
+export function securityRefusals(
+  code: CodeModel,
+  h: RouteHandler,
+): { kind: "loginFailed" | "denied"; node: Node }[] {
+  const out: { kind: "loginFailed" | "denied"; node: Node }[] = [];
+  const fnText = h.fn.getText();
+  const loginFlow = LOGIN_PATH.test(h.file) || LOGS_IN.test(fnText);
+  const authNames = new Set<string>();
+  const helpers = authHelpers(code);
+  for (const d of h.fn.getDescendantsOfKind(SyntaxKind.VariableDeclaration)) {
+    const init = d.getInitializer();
+    const call = init && (Node.isAwaitExpression(init) ? init.getExpression() : init);
+    if (!call || !Node.isCallExpression(call)) continue;
+    if (AUTH_SOURCE.test(call.getText()) || helpers.has(resolveCall(code, call) ?? ""))
+      for (const n of boundNames(d)) authNames.add(n);
+  }
+  const authCond = (t: string) =>
+    AUTH_COND.test(t) || [...identifiers(t)].some((n) => authNames.has(n));
+  for (const s of h.fn.getDescendantsOfKind(SyntaxKind.IfStatement)) {
+    if (s.getFirstAncestor((a) => Node.isFunctionLikeDeclaration(a)) !== h.fn) continue;
+    const cond = s.getExpression().getText();
+    const thenText = s.getThenStatement().getText();
+    if (!/\b(return|throw)\b|\bredirect\s*\(/.test(thenText)) continue;
+    if (loginFlow && LOGIN_COND.test(cond) && LOGIN_REFUSAL.test(thenText))
+      out.push({ kind: "loginFailed", node: s });
+    else if (authCond(cond) && DENIED.test(thenText)) out.push({ kind: "denied", node: s });
+  }
+  return out;
+}
+
 export const hard07: Check = {
   id: "HARD-07",
   run(ctx) {

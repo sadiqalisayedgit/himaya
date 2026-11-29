@@ -36,7 +36,7 @@ import {
   shieldsSource,
   type ActiveShield,
 } from "./templates/app.js";
-import { SHIELD_TEXT } from "../copy/shields.js";
+import { SHIELD_CLI, SHIELD_TEXT } from "../copy/shields.js";
 import {
   readShieldRecord,
   readText,
@@ -951,7 +951,7 @@ export function commitShield(
   commitFiles(
     root,
     files,
-    `Add a stopgap shield for ${plan.def.advisory} until ${plan.def.package} ${plan.def.fixed}`,
+    SHIELD_CLI.commitAdd(plan.def.advisory, plan.def.package, plan.def.fixed),
   );
   return { branch, files };
 }
@@ -972,6 +972,6 @@ export function commitRemoval(
   const branch = removalBranch(advisory);
   startBranch(root, branch);
   const files = removeShield(root, advisory, defs);
-  commitFiles(root, files, `Remove the stopgap shield for ${advisory.toUpperCase()}`);
+  commitFiles(root, files, SHIELD_CLI.commitRemove(advisory));
   return { branch, files };
 }

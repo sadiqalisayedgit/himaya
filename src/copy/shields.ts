@@ -84,6 +84,9 @@ export const SHIELD_CLI = {
     `Removed the shield on the branch ${branch}. Open a pull request for it.\n`,
   verifyLater:
     "Only verify SHIELD:<advisory> works in this version; verifying fixes arrives with Himaya's fix suites.\n",
+  commitAdd: (id: string, pkg: string, fixed: string) =>
+    `Add a stopgap shield for ${id} until ${pkg} ${fixed}`,
+  commitRemove: (id: string) => `Remove the stopgap shield for ${id.toUpperCase()}`,
   usage:
     "Usage: himaya shield list|test [folder] | add <advisory> [folder] [--yes] | remove <advisory> [folder] [--yes]\n",
 } as const;

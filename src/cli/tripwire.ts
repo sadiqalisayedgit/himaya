@@ -21,6 +21,8 @@ import {
   writeTripwires,
 } from "../tripwires/manager.js";
 
+import { readWatchRecord } from "../watch/manager.js";
+
 const BRANCH = "himaya/tripwires";
 
 async function yes(args: Args, question: string): Promise<boolean> {
@@ -137,11 +139,13 @@ export async function threatsCommand(args: Args): Promise<number> {
     const n = r.decoys.length + r.lures.length;
     layer = `Tripwires: ${n} set, ${cases.every((c) => c.passed) ? "tested" : "test failing"}`;
   }
+  const watch = readWatchRecord(folder) ? "Pattern alerts: added" : "Pattern alerts: not added";
   process.stdout.write(
     [
       "Threat tracks (the full report with Defended / At risk arrives in a later version):",
-      `TT-02 Plain-language attack frameworks · detection layer: ${layer} (detection, not defence)`,
-      `TT-06 Brute force at machine speed · detection layer: ${layer} (detection, not defence)`,
+      `TT-02 Plain-language attack frameworks · detection layer: ${layer}; ${watch} (detection, not defence)`,
+      `TT-03 AI feature abuse · detection layer: ${watch} (detection, not defence)`,
+      `TT-06 Brute force at machine speed · detection layer: ${layer}; ${watch} (detection, not defence)`,
       "",
     ].join("\n"),
   );

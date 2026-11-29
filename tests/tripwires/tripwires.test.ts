@@ -132,7 +132,10 @@ describe("M4c done-when: tripwire add on secure-store", () => {
 
   it("threats shows tripwires as detection on TT-02 and TT-06, never Defended", async () => {
     const r = await capture(() => threatsCommand(parseArgs([fx.dir])));
-    expect(r.out).toMatch(/TT-02 .*Tripwires: \d+ set, tested \(detection, not defence\)/);
+    expect(r.out).toMatch(
+      /TT-02 .*Tripwires: \d+ set, tested; Pattern alerts: not added \(detection, not defence\)/,
+    );
+    expect(r.out).toMatch(/TT-03 .*Pattern alerts: not added \(detection, not defence\)/);
     expect(r.out).toMatch(/TT-06 .*Tripwires: \d+ set, tested/);
     expect(r.out).not.toMatch(/\bDefended\b(?! \/)/);
   });
