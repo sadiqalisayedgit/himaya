@@ -13,7 +13,7 @@ import { findSecrets } from "../engine/secret-formats.js";
 import { maskValue } from "../engine/mask.js";
 import { sha256 } from "../engine/hash.js";
 import type { Profile } from "../engine/profile.js";
-import { blob, hasHistory, historyGit } from "./git.js";
+import { blob, hasHistory, historyGit, prefetchBlobs } from "./git.js";
 
 export const HISTORY_CHECKS = [
   "DATA-01",
@@ -147,9 +147,16 @@ async function evaluateHalf(
 ): Promise<Found> {
   const dir = mkdtempSync(join(tmpdir(), "himaya-history-"));
   try {
-    let n = 0;
-    for (const [path, sha] of tree) {
-      if (!relevant(path) || !HALVES[half].files.test(path) || n++ > 3000) continue;
+    const wanted = [...tree]
+      .filter(([path]) => relevant(path) && HALVES[half].files.test(path))
+      .slice(0, 3001);
+    // One git process for every file this commit needs that an earlier commit didn't share.
+    prefetchBlobs(
+      root,
+      wanted.map(([, sha]) => sha),
+      blobs,
+    );
+    for (const [path, sha] of wanted) {
       if (!blobs.has(sha)) blobs.set(sha, blob(root, sha));
       const text = blobs.get(sha);
       if (text === null || text === undefined) continue;
@@ -424,6 +431,18 @@ function historySecrets(
     for (const h of findSecrets(text)) if (!lures.has(sha256(h.value))) out.set(h.value, h.label);
     return out;
   };
+  // Every text file version the range touches, read in one git process.
+  prefetchBlobs(
+    root,
+    all.flatMap((c, i) =>
+      i < startIndex
+        ? []
+        : c.changes
+            .filter((ch) => TEXT.test(ch.path) && !SKIP_DIR.test(ch.path))
+            .flatMap((ch) => [ch.blob, ch.oldBlob].filter((x): x is string => x !== null)),
+    ),
+    blobs,
+  );
   const holders = new Map<string, Set<string>>();
   const info = new Map<string, { label: string; path: string; committed: Commit | null }>();
   const tree = new Map<string, string>();

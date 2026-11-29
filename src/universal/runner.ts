@@ -49,7 +49,9 @@ export function testArgv(framework: Framework, rel: string): string[] {
     case "pytest":
       return ["python3", "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", rel];
     case "node:test":
-      return ["node", "--test", rel];
+      // Ask for TAP: newer Node versions print the human-readable "spec" format by default, even
+      // when the output isn't a terminal, and the engine reads TAP.
+      return ["node", "--test", "--test-reporter=tap", rel];
     case "vitest":
       return ["npx", "--no-install", "vitest", "run", rel];
     case "jest":

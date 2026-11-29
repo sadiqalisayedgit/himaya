@@ -105,7 +105,7 @@ Himaya gets installed into many people's projects, which makes it a better targe
 **The consequence comment.** It runs only for same-repository PRs, in a job that alone has `pull-requests: write`, and is built from engine data only (no PR text, file contents or branch names), so a crafted PR can't use it to write a misleading comment. A wrong comment would undermine trust, so its content is deterministic and covered by the M4e tests.
 
 **Exposure time machine.** It reads the whole git history, which an attacker who controls a repo can shape.
-- *Running something through git:* only `rev-list`, `log` and `show`, through `execFile` with fixed argument arrays. Commit messages, branch names and file names are data, never part of a command. Git hooks don't run for these read-only commands.
+- *Running something through git:* only `rev-list`, `log`, `show` and `cat-file --batch` (stored files by 40-character object id, sent on its input; no text converters or filters), through `execFile` with fixed argument arrays. Commit messages, branch names and file names are data, never part of a command. Git hooks don't run for these read-only commands.
 - *Hanging or flooding it:* the commit cap, the 1 MB file limit and the scan time limit apply to every replayed commit.
 - *The report itself:* it describes weaknesses, so it goes to `.himaya/reports/` (gitignored by `init`), shows secrets masked, and leaves out author names unless asked.
 

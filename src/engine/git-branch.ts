@@ -102,11 +102,32 @@ export function commitFiles(root: string, paths: readonly string[], message: str
   } catch {
     throw new GitRefused("Some changes are already staged; commit or unstage them first.");
   }
-  for (const p of paths) {
-    if (p.startsWith("/") || p.split("/").includes(".."))
+  for (const p of paths)
+    // git C-unquotes a line starting with a quote and drops a trailing carriage return, so those
+    // (and every other control character) are refused too.
+    if (
+      p.startsWith("/") ||
+      p.startsWith('"') ||
+      p.split("/").includes("..") ||
+      [...p].some((ch) => (ch.codePointAt(0) ?? 0) < 0x20 || ch === "\u007f")
+    )
       throw new GitRefused(`Refusing to commit ${p}.`);
-    const sha = run(root, ["hash-object", "-w", "--no-filters", "--", p]).trim();
-    run(root, ["update-index", "--add", "--cacheinfo", `100644,${sha},${p}`]);
+  if (paths.length) {
+    // Two git processes for all the files: store their contents, then stage them by id.
+    const shas = run(
+      root,
+      ["hash-object", "-w", "--no-filters", "--stdin-paths"],
+      paths.join("\n") + "\n",
+    )
+      .trim()
+      .split("\n");
+    if (shas.length !== paths.length || !shas.every((x) => /^[0-9a-f]{40}$/.test(x)))
+      throw new GitRefused("git hash-object failed.");
+    run(
+      root,
+      ["update-index", "--add", "--index-info"],
+      paths.map((p, i) => `100644 ${shas[i] ?? ""}\t${p}\n`).join(""),
+    );
   }
   // Use the owner's own git identity; a placeholder only when none is set up.
   let identity: string[] = [];

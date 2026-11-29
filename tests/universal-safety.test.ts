@@ -387,10 +387,41 @@ describe("M2b/M2c review fixes", () => {
         }),
       );
       const r = await universalRun(d, runDir, { serve: true, deep: false });
-      expect(r.results[0]?.label, r.results[0]?.reason).toBe("Confirmed by running");
+      // On failure, show what the reproduction printed, so a rare failure can be diagnosed.
+      const first = r.results[0];
+      expect(
+        first?.label,
+        `${first?.reason ?? ""}\n${(first?.confirmRuns ?? []).map((x) => x.output.slice(-1500)).join("\n---\n")}`,
+      ).toBe("Confirmed by running");
     } finally {
       rmSync(d, { recursive: true, force: true });
       rmSync(runDir, { recursive: true, force: true });
     }
   }, 120_000);
+});
+
+describe("node:test output on any Node version (live-run finding)", () => {
+  it("reads a failing reproduction and a passing test with the node on the PATH, whatever its default reporter", async () => {
+    const { run, testArgv, baseEnv } = await import("../src/universal/runner.js");
+    const d = mkdtempSync(join(tmpdir(), "himaya-nodetest-"));
+    try {
+      const marker = "HIMAYA-REPRO N1: the problem showed";
+      writeFileSync(
+        join(d, "fail.test.mjs"),
+        `import { test } from "node:test";\nimport assert from "node:assert/strict";\ntest("t", () => { assert.notEqual(1, 1, "${marker}"); });\n`,
+      );
+      writeFileSync(
+        join(d, "pass.test.mjs"),
+        `import { test } from "node:test";\nimport assert from "node:assert/strict";\ntest("t", () => { assert.equal(1, 1); });\n`,
+      );
+      // Node 26 prints the human-readable reporter by default even into a pipe; the engine asks for TAP.
+      expect(testArgv("node:test", "fail.test.mjs")).toContain("--test-reporter=tap");
+      const failed = await run(testArgv("node:test", "fail.test.mjs"), d, baseEnv(d), 120_000);
+      expect(failedForReason(failed, marker, "node:test"), failed.output.slice(-800)).toBe(true);
+      const passedRun = await run(testArgv("node:test", "pass.test.mjs"), d, baseEnv(d), 120_000);
+      expect(testPassed(passedRun, "node:test"), passedRun.output.slice(-800)).toBe(true);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  }, 300_000);
 });

@@ -1,9 +1,9 @@
 /**
- * The time machine's git: only `rev-list`, `log` and `show`, read-only, through the engine's safe
+ * The time machine's git: only `rev-list`, `log`, `show` and batched blob reads, read-only, through the engine's safe
  * runner (fixed argument arrays, no shell, no hooks, no text converters). Nothing here checks out,
  * stashes or changes the working tree (docs/ARCHITECTURE.md: Exposure time machine).
  */
-import { git, gitAsync } from "../engine/git.js";
+import { git, gitAsync, readBlobs, readBlobsAsync } from "../engine/git.js";
 
 export type HistoryCommand = "rev-list" | "log" | "show";
 const ALLOWED: ReadonlySet<string> = new Set<HistoryCommand>(["rev-list", "log", "show"]);
@@ -39,4 +39,26 @@ const SHA = /^[0-9a-f]{40}$/;
 export function blob(root: string, sha: string): string | null {
   if (!SHA.test(sha)) return null;
   return historyGit(root, "show", [sha], 5_000_000);
+}
+
+/** Reads every blob in `shas` that `cache` doesn't hold yet, in one git process, into `cache`. */
+export function prefetchBlobs(
+  root: string,
+  shas: Iterable<string>,
+  cache: Map<string, string | null>,
+): void {
+  const missing = [...new Set(shas)].filter((s) => SHA.test(s) && !cache.has(s));
+  if (!missing.length) return;
+  for (const [sha, text] of readBlobs(root, missing)) cache.set(sha, text);
+}
+
+/** Blobs by id, many in one git process, without blocking. */
+export function blobsAsync(
+  root: string,
+  shas: readonly string[],
+): Promise<Map<string, string | null>> {
+  return readBlobsAsync(
+    root,
+    shas.filter((s) => SHA.test(s)),
+  );
 }

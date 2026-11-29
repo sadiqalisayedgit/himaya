@@ -95,11 +95,17 @@ describe("stop gate", () => {
         encoding: "utf8",
         env: { ...process.env, CLAUDE_PROJECT_DIR: dir },
       });
-    for (let i = 0; i < 3; i++) {
-      const result = run();
-      expect(result.status).toBe(2);
-      expect(result.stderr).toContain("deliberately failing test");
-    }
+    const result = run();
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("deliberately failing test");
+    expect(result.stderr).toContain("(block 1 of 3)");
+    // Counting blocks is covered above with a stand-in runner; real npm needs only the first block
+    // and the give-up, so start from two recorded blocks.
+    writeFileSync(join(dir, ".claude", "stop-gate-state.json"), JSON.stringify({ blocks: 2 }));
+    const third = run();
+    expect(third.status).toBe(2);
+    expect(third.stderr).toContain("deliberately failing test");
+    expect(third.stderr).toContain("(block 3 of 3)");
     const last = run();
     expect(last.status).toBe(0);
     expect(last.stderr).toContain(GAVE_UP_MESSAGE);

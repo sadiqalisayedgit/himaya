@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { historyGit, historyShowAsync } from "../history/git.js";
+import { blobsAsync, historyGit, historyShowAsync } from "../history/git.js";
 import { pooled } from "../engine/pool.js";
 import { readLog } from "../history/replay.js";
 import { walkProject } from "../engine/files.js";
@@ -116,9 +116,14 @@ export async function snapshotAt(root: string, commit: string): Promise<Snapshot
     walk("");
   }
   const { files, truncated } = choose(found);
+  // Files known by blob id are read in one git process; the rest one `show` each.
+  const byId = await blobsAsync(
+    root,
+    files.map((f) => f.spec).filter((spec) => /^[0-9a-f]{40}$/.test(spec)),
+  );
   await pooled(
     files.map(({ path, spec }) => async () => {
-      const text = await historyShowAsync(root, spec);
+      const text = byId.has(spec) ? (byId.get(spec) ?? null) : await historyShowAsync(root, spec);
       const dest = join(dir, path);
       if (text === null || !dest.startsWith(dir + "/")) return;
       mkdirSync(dirname(dest), { recursive: true });

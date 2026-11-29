@@ -24,6 +24,18 @@ let localSnapshot: ArrayBuffer | null = null;
 /** A copy to start the next database from (the Supabase setup already applied), if asked. */
 let nextBase: ArrayBuffer | null = null;
 
+/**
+ * PGlite's own start options plus a smaller memory budget: Himaya's databases hold a schema and a
+ * few generated rows, and the default 128 MB of shared buffers only slows every start.
+ */
+const START_PARAMS = [
+  ...PGlite.defaultStartParams,
+  "-c",
+  "shared_buffers=16MB",
+  "-c",
+  "max_connections=10",
+];
+
 async function open(port: NonNullable<typeof parentPort>): Promise<PGlite> {
   const data: unknown = workerData;
   const snapshot =
@@ -31,8 +43,8 @@ async function open(port: NonNullable<typeof parentPort>): Promise<PGlite> {
       ? data.snapshot
       : null;
   const copy = nextBase ?? snapshot ?? localSnapshot;
-  if (copy) return PGlite.create({ loadDataDir: new Blob([copy]) });
-  const db = await PGlite.create();
+  if (copy) return PGlite.create({ loadDataDir: new Blob([copy]), startParams: START_PARAMS });
+  const db = await PGlite.create({ startParams: START_PARAMS });
   try {
     const blob = await db.dumpDataDir("none");
     localSnapshot = await blob.arrayBuffer();

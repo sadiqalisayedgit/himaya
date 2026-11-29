@@ -26,11 +26,29 @@ export function toTagCharacters(text: string): string {
 
 export type TempFixture = { dir: string; cleanup(): void };
 
+/**
+ * Ready-made copies (planted files in place, committed when asked), one per fixture and options per
+ * test process: copying a finished folder, `.git` included, is far cheaper than committing again.
+ */
+const templates = new Map<string, string>();
+
 export function tempFixture(
   name: string,
   opts: { planted?: boolean; git?: boolean } = {},
 ): TempFixture {
+  const key = `${name}|${String(opts.planted ?? true)}|${String(opts.git ?? true)}`;
+  let template = templates.get(key);
+  if (!template) {
+    template = scratchDir(`himaya-fxt-${name}-`);
+    buildFixture(name, template, opts);
+    templates.set(key, template);
+  }
   const dir = mkdtempSync(join(tmpdir(), `himaya-fx-${name}-`));
+  cpSync(template, dir, { recursive: true });
+  return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+function buildFixture(name: string, dir: string, opts: { planted?: boolean; git?: boolean }): void {
   cpSync(join(FIXTURES, name), dir, { recursive: true });
   const manifestPath = join(dir, "_planted", "MANIFEST.json");
   if ((opts.planted ?? true) && existsSync(manifestPath)) {
@@ -67,7 +85,6 @@ export function tempFixture(
     g("add", "-A");
     g("commit", "-q", "-m", "fixture");
   }
-  return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 /** Temp folders a test makes for itself; all removed when the test process ends. */

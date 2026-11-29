@@ -16,8 +16,17 @@ function specKey(p: PromiseSpec): string {
 
 /** himaya.md as it is on the default branch, or null when there's no git history to compare. */
 export function defaultBranchProfile(root: string): string | null {
-  for (const ref of DEFAULT_BRANCHES) {
-    const text = git(root, "show", [`${ref}:./himaya.md`], 2_000_000);
+  // One call finds which default-branch names exist, in order of preference (and fails at once
+  // outside a git repository), instead of trying each name with its own `show`.
+  const listed = git(root, "rev-list", [
+    "--no-walk=unsorted",
+    "--ignore-missing",
+    ...DEFAULT_BRANCHES,
+    "--",
+  ]);
+  if (listed === null) return null;
+  for (const sha of new Set(listed.split("\n").filter((l) => /^[0-9a-f]{40}$/.test(l)))) {
+    const text = git(root, "show", [`${sha}:./himaya.md`], 2_000_000);
     if (text !== null) return text;
   }
   return null;
