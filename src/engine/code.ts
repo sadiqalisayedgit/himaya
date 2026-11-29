@@ -272,6 +272,8 @@ export function taintIn(
   isSource: (n: Node) => boolean = isRequestSource,
   /** Parameter names that hold request data (a server action's arguments, a handler's request). */
   seed: readonly string[] = [],
+  /** Whether route params objects (`{ params }`) count as tainted; off when tracing something else, like model output. */
+  routeParams = true,
 ): (expr: Node | undefined) => boolean {
   const tainted = new Set<string>(seed);
   const contains = (expr: Node): boolean => {
@@ -285,7 +287,7 @@ export function taintIn(
     if (Node.isIdentifier(binding)) return [binding.getText()];
     return binding.getDescendantsOfKind(SyntaxKind.BindingElement).map((b) => b.getName());
   };
-  for (const p of fn.getDescendantsOfKind(SyntaxKind.Parameter)) {
+  for (const p of routeParams ? fn.getDescendantsOfKind(SyntaxKind.Parameter) : []) {
     // Route params objects ({ params }) are request data.
     if (/\bparams\b|\bsearchParams\b/.test(p.getNameNode().getText()))
       for (const n of names(p.getNameNode())) tainted.add(n);
@@ -340,4 +342,11 @@ export function requestTaint(h: RouteHandler): (expr: Node | undefined) => boole
       ? []
       : params.slice(0, 1).flatMap(names);
   return taintIn(h.fn, isRequestSource, seed);
+}
+
+/** Source text with comments blanked out (line numbers kept), so a comment never counts as code. */
+export function stripComments(text: string): string {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "))
+    .replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
 }

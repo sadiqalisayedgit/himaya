@@ -123,6 +123,11 @@ describe("guard rules (Not a finding when)", () => {
         `  if (!rateLimit("ip") || !(await useDailyBudget("ip"))) return new Response(null, { status: 429 });\n`,
         `import { rateLimit, useDailyBudget } from "@/lib/limit";\n`,
       ),
+      // Signed in but with no rate limit, and no cap on answer length.
+      "app/api/nolimit/route.ts": route(
+        `  const { data } = await createClient().auth.getUser();\n  if (!data.user) return new Response(null, { status: 401 });\n`,
+        `import { createClient } from "@/lib/server";\n`,
+      ).replace("max_tokens: 100, ", ""),
       "app/admin/actions.ts": `"use server";\nimport { openai } from "@/lib/openai";\nimport { createClient } from "@/lib/server";\nexport async function summarise() {\n  const s = createClient();\n  const { data } = await s.auth.getUser();\n  const { data: p } = await s.from("profiles").select("is_admin").eq("id", data.user?.id ?? "").single();\n  if (!p?.is_admin) throw new Error("no");\n  return openai.chat.completions.create({ model: "m", messages: [] });\n}\n`,
     });
     expect(r.findings.map((f) => [f.location.file, f.explanation.split(". ")[0]])).toEqual([
@@ -130,10 +135,14 @@ describe("guard rules (Not a finding when)", () => {
         "app/api/demo2/route.ts",
         "POST in app/api/demo2/route.ts calls an AI model with no login, no usage cap",
       ],
-      // A limit and a cap without the public_ai listing: still a finding (CHECKS.md).
+      [
+        "app/api/nolimit/route.ts",
+        "POST in app/api/nolimit/route.ts calls an AI model with no rate limit, no cap on answer length",
+      ],
+      // A limit and a cap without the public_ai listing: still a finding (CHECKS.md), pointing to public_ai.
       [
         "app/api/undeclared/route.ts",
-        "POST in app/api/undeclared/route.ts calls an AI model with no login",
+        "POST in app/api/undeclared/route.ts calls an AI model with no login, and it isn't listed under public_ai in himaya.md as a deliberate public demo",
       ],
     ]);
   }, 180_000);
@@ -364,8 +373,128 @@ describe("cases from the M7b independent review", () => {
     expect(r.promises.map((p) => [p.status, p.reason])).toEqual([
       [
         "cant-check",
-        "the tool cancel changes data through a database library Himaya can't read yet (Prisma, Drizzle, MongoDB or raw SQL); check it yourself",
+        "the tool cancel changes data through a database library or database function Himaya can't read yet (Prisma, Drizzle, MongoDB, raw SQL or rpc); check it yourself",
       ],
     ]);
   }, 120_000);
+});
+
+describe("cases from the second M7b review", () => {
+  const tools = (body: string, imports = "") =>
+    `import { tool } from "ai";\nimport { z } from "zod";\nimport { createClient } from "@/lib/server";\n${imports}export function toolsFor(userId: string) {\n  const s = createClient();\n  return {\n${body}  };\n}\n`;
+  const STRIPE = `import Stripe from "stripe";\nconst stripe = new Stripe("k");\nexport async function refundPayment(id: string) {\n  return stripe.refunds.create({ payment_intent: id });\n}\n`;
+
+  it("AI-01 and AI-02: a client built inside the route, comments, loose schemas, route params and SDK-validated output", async () => {
+    const r = await project(
+      {
+        "lib/openai.ts": OPENAI,
+        // The client is built inside the handler: still an AI call, open to anyone.
+        "app/api/local/route.ts": `import OpenAI from "openai";\nexport async function POST() {\n  const openai = new OpenAI();\n  const r = await openai.chat.completions.create({ model: "m", max_tokens: 9, messages: [] });\n  return Response.json(r);\n}\n`,
+        // A sanitiser named only in a comment cleans nothing.
+        "lib/a.tsx": `import { openai } from "@/lib/openai";\nexport async function A() {\n  const r = await openai.chat.completions.create({ model: "m", max_tokens: 9, messages: [] });\n  // TODO DOMPurify.sanitize this later\n  return <div dangerouslySetInnerHTML={{ __html: r.choices[0]?.message.content ?? "" }} />;\n}\n`,
+        // A schema with a free-for-all field is loose.
+        "lib/b.tsx": `import { z } from "zod";\nimport { openai } from "@/lib/openai";\nexport async function B() {\n  const r = await openai.chat.completions.create({ model: "m", max_tokens: 9, messages: [] });\n  const v = z.object({ ok: z.boolean(), html: z.any() }).parse(JSON.parse(r.choices[0]?.message.content ?? ""));\n  return <div dangerouslySetInnerHTML={{ __html: v.html }} />;\n}\n`,
+        // Route params are request data (INJ-01's business); output validated by the SDK is clean.
+        "lib/c.ts": `import { redirect } from "next/navigation";\nimport { generateObject } from "ai";\nimport { openai } from "@ai-sdk/openai";\nimport { z } from "zod";\nexport async function go({ params }: { params: { slug: string } }) {\n  const { object } = await generateObject({ model: openai("m"), maxTokens: 9, schema: z.object({ page: z.enum(["home", "help"]) }), prompt: params.slug });\n  if (object.page === "help") redirect(\`/docs/\${params.slug}\`);\n  redirect(\`/\${object.page}\`);\n}\n`,
+      },
+      ["AI-01", "AI-02"],
+    );
+    expect(found(r)).toEqual([
+      ["AI-01", "app/api/local/route.ts"],
+      ["AI-02", "lib/a.tsx"],
+      ["AI-02", "lib/b.tsx"],
+    ]);
+  }, 180_000);
+
+  it("AI-03: every destructured argument, helpers a tool calls, .match(), wrapped messaging clients, inline dispatchers and checked confirmations", async () => {
+    const r = await project(
+      {
+        "lib/server.ts": SERVER,
+        "lib/openai.ts": OPENAI,
+        "lib/payments.ts": STRIPE,
+        "lib/twilio.ts": `import twilio from "twilio";\nexport const sms = twilio("a", "b");\n`,
+        "lib/tools.ts": tools(
+          [
+            // The ID is the second field: still the model's.
+            `    note: tool({ description: "d", parameters: z.object({ note: z.string(), id: z.string() }), execute: async ({ note, id }) => s.from("orders").update({ note }).eq("id", id) }),\n`,
+            // The refund happens in a project helper.
+            `    refund: tool({ description: "d", parameters: z.object({ id: z.string() }), execute: async ({ id }) => refundPayment(id) }),\n`,
+            `    rename: tool({ description: "d", parameters: z.object({ order_id: z.string(), name: z.string() }), execute: async (args) => s.from("orders").update({ name: args.name }).match({ id: args.order_id }) }),\n`,
+            `    text: tool({ description: "d", parameters: z.object({ to: z.string() }), execute: async ({ to }) => sms.messages.create({ to, from: "x", body: "hi" }) }),\n`,
+            // A confirmation read whose result nothing checks confirms nothing.
+            `    ignored: tool({ description: "d", parameters: z.object({ pi: z.string() }), execute: async ({ pi }) => { await s.from("pending_actions").select("id").eq("user_id", userId).eq("status", "confirmed"); return refundPayment(pi); } }),\n`,
+            // The confirmed record gates the refund: fine.
+            `    checked: tool({ description: "d", parameters: z.object({ id: z.string() }), execute: async ({ id }) => {\n      const { data: ok } = await s.from("pending_actions").select("payment").eq("user_id", userId).eq("id", id).eq("status", "confirmed").maybeSingle();\n      if (!ok) return "Ask the user to confirm first.";\n      return refundPayment(ok.payment);\n    } }),\n`,
+          ].join(""),
+          `import { refundPayment } from "@/lib/payments";\nimport { sms } from "@/lib/twilio";\n`,
+        ),
+        // OpenAI function calling run inside the route itself.
+        "app/api/chat/route.ts": `import { openai } from "@/lib/openai";\nimport { createClient } from "@/lib/server";\nconst defs = [{ type: "function", function: { name: "cancel_order", parameters: { type: "object" } } }];\nexport async function POST(req: Request) {\n  const s = createClient();\n  const { data } = await s.auth.getUser();\n  if (!data.user) return new Response(null, { status: 401 });\n  const r = await openai.chat.completions.create({ model: "m", max_tokens: 9, messages: [], tools: defs });\n  for (const call of r.choices[0]?.message.tool_calls ?? []) {\n    const args = JSON.parse(call.function.arguments) as { id: string };\n    switch (call.function.name) {\n      case "cancel_order":\n        await s.from("orders").update({ status: "cancelled" }).eq("id", args.id);\n        break;\n    }\n  }\n  return Response.json({ ok: true });\n}\n`,
+      },
+      ["AI-03"],
+    );
+    expect(r.findings.map((f) => f.subject).sort()).toEqual([
+      "tool:cancel_order",
+      "tool:ignored",
+      "tool:note",
+      "tool:refund",
+      "tool:rename",
+      "tool:text",
+    ]);
+  }, 180_000);
+
+  it("AI-05: strangers' tickets count even with an owner column; an agent in a lib file takes its callers' reach", async () => {
+    const support = `import { tool } from "ai";\nimport { z } from "zod";\nimport { Resend } from "resend";\nimport { supabaseAdmin } from "@/lib/admin";\nexport const supportTools = {\n  tickets: tool({ description: "d", parameters: z.object({}), execute: async () => supabaseAdmin.from("support_tickets").select("body") }),\n  mail: tool({ description: "d", parameters: z.object({ to: z.string(), text: z.string() }), execute: async ({ to, text }) => new Resend("k").emails.send({ from: "a", to, subject: "s", text }) }),\n};\n`;
+    const adminCheck = `  const s = createClient();\n  const { data } = await s.auth.getUser();\n  const { data: p } = await s.from("profiles").select("is_admin").eq("id", data.user?.id ?? "").single();\n  if (!p?.is_admin) throw new Error("no");\n`;
+    const r = await project(
+      {
+        "lib/server.ts": SERVER,
+        "lib/admin.ts": ADMIN,
+        "supabase/migrations/0001_init.sql":
+          "create table public.support_tickets (id uuid primary key, user_id uuid, body text);\nalter table public.support_tickets enable row level security;\n",
+        "lib/support.ts": support,
+        // Admin-only, but it reads tickets strangers wrote and mails wherever the AI says: critical.
+        "app/admin/support/actions.ts": `"use server";\nimport { generateText } from "ai";\nimport { openai } from "@ai-sdk/openai";\nimport { supportTools } from "@/lib/support";\nimport { createClient } from "@/lib/server";\nexport async function triage() {\n${adminCheck}  return generateText({ model: openai("m"), maxTokens: 9, tools: supportTools, prompt: "triage" });\n}\n`,
+        // An agent built in a lib file, used only by an admin-only action, with no strangers' content.
+        "lib/agent.ts": `import { generateText, tool } from "ai";\nimport { z } from "zod";\nimport { openai } from "@ai-sdk/openai";\nimport { Resend } from "resend";\nimport { supabaseAdmin } from "@/lib/admin";\nexport function runReport() {\n  return generateText({ model: openai("m"), maxTokens: 9, prompt: "report", tools: {\n    orders: tool({ description: "d", parameters: z.object({}), execute: async () => supabaseAdmin.from("orders").select("total") }),\n    send: tool({ description: "d", parameters: z.object({}), execute: async () => new Resend("k").emails.send({ from: "a", to: "owner@example.invalid", subject: "s", text: "t" }) }),\n  } });\n}\n`,
+        "app/admin/report/actions.ts": `"use server";\nimport { runReport } from "@/lib/agent";\nimport { createClient } from "@/lib/server";\nexport async function report() {\n${adminCheck}  return runReport();\n}\n`,
+      },
+      ["AI-05"],
+    );
+    expect(r.findings.map((f) => [f.location.file, f.severity])).toEqual([
+      ["app/admin/support/actions.ts", "critical"],
+    ]);
+    expect(r.findings[0]?.explanation).toContain("content other people write (support tickets)");
+  }, 180_000);
+
+  it("ai-asks-first: a refund in a helper breaks the promise; a database function makes it can't-check", async () => {
+    const md =
+      '# App\n\n```yaml\npromises:\n  - id: asks\n    says: "x"\n    kind: ai-asks-first\n    actions: [refund]\n```\n';
+    const helper = await project(
+      {
+        "lib/server.ts": SERVER,
+        "lib/payments.ts": STRIPE,
+        "lib/tools.ts": tools(
+          `    refund: tool({ description: "d", parameters: z.object({ id: z.string() }), execute: async ({ id }) => refundPayment(id) }),\n`,
+          `import { refundPayment } from "@/lib/payments";\n`,
+        ),
+        "himaya.md": md,
+      },
+      ["SEC-01"],
+      true,
+    );
+    expect(helper.promises.map((p) => p.status)).toEqual(["broken"]);
+    const rpc = await project(
+      {
+        "lib/server.ts": SERVER,
+        "lib/tools.ts": tools(
+          `    undo: tool({ description: "d", parameters: z.object({ id: z.string() }), execute: async ({ id }) => s.rpc("undo_order", { order_id: id }) }),\n`,
+        ),
+        "himaya.md": md,
+      },
+      ["SEC-01"],
+      true,
+    );
+    expect(rpc.promises.map((p) => p.status)).toEqual(["cant-check"]);
+  }, 180_000);
 });

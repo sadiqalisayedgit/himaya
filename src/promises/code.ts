@@ -76,7 +76,9 @@ export async function checkCodePromise(ctx: ScanContext, p: PromiseSpec): Promis
     const unreadable: string[] = [];
     for (const tool of tools) {
       const powers = powersOf(code, tool);
-      if (powers.otherWrites && !powers.confirmed) unreadable.push(tool.name);
+      // Writes the engine can't read (another database library, or a database function that may
+      // change any table): the promise can't be called kept.
+      if ((powers.otherWrites || powers.rpcWrites) && !powers.confirmed) unreadable.push(tool.name);
       for (const action of p.actions) {
         cases++;
         if (powers.actions.includes(action) && !powers.confirmed && !powers.proposalOnly)

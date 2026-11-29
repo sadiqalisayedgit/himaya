@@ -11,7 +11,13 @@ import type { Check } from "../../../engine/packs.js";
 import type { Finding } from "../../../engine/finding.js";
 import type { CodeModel } from "../../../engine/project.js";
 import { makeFinding } from "../../../engine/make-finding.js";
-import { isRequestSource, requestTaint, supabaseChains, taintIn } from "../../../engine/code.js";
+import {
+  isRequestSource,
+  requestTaint,
+  stripComments,
+  supabaseChains,
+  taintIn,
+} from "../../../engine/code.js";
 import { copyFor } from "../../../copy/checks.js";
 import { authHelpers, checksLogin, resolveCall } from "../auth.js";
 import { serverFunctions } from "./access.js";
@@ -158,7 +164,10 @@ export function hostTainted(fn: Node, arg: Node, tainted: Tainted, depth = 0): b
 }
 
 /** The guard that makes a sink safe, read from the function around it. */
-export function guarded(kind: Kind, fnText: string, argText: string): boolean {
+export function guarded(kind: Kind, rawFnText: string, rawArgText: string): boolean {
+  // A guard named only in a comment ("// TODO DOMPurify") guards nothing.
+  const fnText = stripComments(rawFnText);
+  const argText = stripComments(rawArgText);
   if (kind === "html")
     return /DOMPurify|sanitize(Html)?\(|sanitizeHtml|escapeHtml|xss\(/.test(argText + fnText);
   if (kind === "fetch")

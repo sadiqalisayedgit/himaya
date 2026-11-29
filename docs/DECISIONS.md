@@ -535,6 +535,16 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | New profile key `public_ai` (routes with reasons) for AI demos deliberately open to everyone | CHECKS.md's "the profile marks it as a deliberate public demo". |
 | Not covered in v0.1: AI output rendered as links or images whose URL the model chooses, model output carried across functions or through the database, `streamText` callbacks (`onFinish`), and Prisma/Drizzle ownership checks inside tools (those tools make the promise can't-check). The per-check "fixed" case arrives with M9's fixes; secure-store stands in until then | Recorded so nobody reads silence as coverage. |
 
+## Added (29 Nov 2026): AI feature checks (M7b), after the second independent review
+
+| Decision | Why |
+|---|---|
+| A tool's powers are read from its handler and the project helpers it calls, one level deep; parameters that receive the model's arguments are model input inside the helper. Every field of a destructured first parameter is model input. In an OpenAI or Anthropic loop run inside the route, variables read from the tool calls (`tool_calls`, `arguments`, `input`) hold the model's arguments. `.match({ id })` is checked like `.eq("id", id)` | The second review: `({ note, id })`, `refundPayment(id)` in a helper, `.match()` and inline loops were missed, and a refund in a helper read as a kept promise. |
+| A confirmation counts only when the confirmed proposal row (filtered by the session's user) is held in a variable and an `if` on that variable refuses before the action. Whether the confirmed row is the same record the tool then acts on isn't checked yet | The second review: a confirmation read whose result nothing used passed. Matching the record is recorded as a limit, not claimed. |
+| A tool that calls a database function (`rpc`) makes an `ai-asks-first` promise can't-check, like Prisma or raw SQL | A database function may change any table; never a false "kept". |
+| AI clients built inside a function count; messaging clients imported from a project wrapper count; a guard or sanitiser named only in a comment counts for nothing (also for INJ-01); `z.any()`, `z.unknown()`, `z.record()`, `z.custom()`, `.passthrough()` and `.catchall()` make a schema loose; output from `generateObject`/`streamObject` or `zodResponseFormat` with a strict schema is clean; route params are left to INJ-01 | The second review's bypasses and false alarms. |
+| AI-05 counts content tables (tickets, messages, reviews…) as strangers' content when a tool reads them beyond the session user's own rows, even if they have an owner column. An agent built in a lib file takes its reach from the server functions that import it: not open to others when every one is admin-only; open when nothing imports it | The second review: an admin support agent reading tickets and mailing anywhere was missed; lib agents used only by admins were over-reported. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

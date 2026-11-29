@@ -105,7 +105,7 @@ export const CODE_PROMISE_FAILURES = {
     `the AI could ${action.replace(":", " ").replace(/-/g, " ")} through the tool ${tool} without the user confirming`,
   noAiTools: "there are no AI tools in this app to check",
   aiUnreadable: (tools: readonly string[]) =>
-    `the tool${tools.length === 1 ? "" : "s"} ${tools.join(", ")} change${tools.length === 1 ? "s" : ""} data through a database library Himaya can't read yet (Prisma, Drizzle, MongoDB or raw SQL); check ${tools.length === 1 ? "it" : "them"} yourself`,
+    `the tool${tools.length === 1 ? "" : "s"} ${tools.join(", ")} change${tools.length === 1 ? "s" : ""} data through a database library or database function Himaya can't read yet (Prisma, Drizzle, MongoDB, raw SQL or rpc); check ${tools.length === 1 ? "it" : "them"} yourself`,
   noTable: (table: string) => `there's no table "${table}"`,
   serverPrice: (route: string, where: string) =>
     `a buyer could change the amount ${route} charges (${where})`,

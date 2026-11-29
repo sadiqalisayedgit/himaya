@@ -15,6 +15,7 @@ import {
   WRITE_METHODS,
   type RouteHandler,
 } from "../../../engine/code.js";
+import { stripComments } from "../../../engine/code.js";
 import { secretKind } from "../../../engine/secrets-names.js";
 import { copyFor, HARD_TEXT } from "../../../copy/checks.js";
 import { authHelpers, checksLogin, middlewareGuard, resolveCall } from "../auth.js";
@@ -33,12 +34,7 @@ const where = (h: RouteHandler) =>
     h.file,
   );
 
-/** Source text with comments blanked out (line numbers kept), so a comment never counts as config. */
-export function stripComments(text: string): string {
-  return text
-    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "))
-    .replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
-}
+export { stripComments };
 
 /** A project function `call` resolves to, with its body. */
 function calleeOf(code: CodeModel, call: CallExpression): Node | null {

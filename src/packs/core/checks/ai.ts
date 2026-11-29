@@ -4,7 +4,14 @@
  * that change data beyond the signed-in user or act without confirmation, and assistants holding
  * all three risky powers at once (Meta's Rule of Two). Static: nothing here runs code or calls a model.
  */
-import { Node, SyntaxKind, type CallExpression, type NewExpression } from "ts-morph";
+import {
+  Node,
+  SyntaxKind,
+  type CallExpression,
+  type NewExpression,
+  type ParameterDeclaration,
+  type VariableDeclaration,
+} from "ts-morph";
 import type { Check } from "../../../engine/packs.js";
 import type { ScanContext } from "../../../engine/context.js";
 import type { Finding } from "../../../engine/finding.js";
@@ -12,6 +19,7 @@ import type { CodeModel } from "../../../engine/project.js";
 import { makeFinding } from "../../../engine/make-finding.js";
 import { AI_SDKS } from "../../../engine/discover.js";
 import {
+  stripComments,
   supabaseChains,
   taintIn,
   type RouteHandler,
@@ -52,16 +60,27 @@ const isAiPackage = (p: string, langchain: boolean) =>
       p === "groq-sdk" ||
       p === "@mistralai/mistralai";
 
-/** Whether a project file builds or re-exports an AI client (it imports an AI SDK). */
-const aiModule = (code: CodeModel, path: string, langchain: boolean) =>
-  [...(code.packageImports.get(path) ?? [])].some((p) => isAiPackage(p, langchain));
+/** A variable declared in a function around `at` (nearest first), or at the top of its file. */
+function declarationOf(at: Node, name: string): VariableDeclaration | undefined {
+  for (const scope of at.getAncestors()) {
+    if (!Node.isFunctionLikeDeclaration(scope)) continue;
+    const d = scope
+      .getDescendantsOfKind(SyntaxKind.VariableDeclaration)
+      .find((v) => v.getName() === name);
+    if (d) return d;
+  }
+  return at.getSourceFile().getVariableDeclaration(name);
+}
 
-/** Whether an identifier in `at`'s file comes from an AI SDK: imported from one, or built from one locally. */
-function fromAiSdk(
+/**
+ * Whether an identifier in `at`'s file comes from a package `isPkg` accepts: imported from one,
+ * imported from a project file that imports one, or built from one in a variable in scope.
+ */
+function fromPackage(
   code: CodeModel,
   at: Node,
   name: string,
-  langchain: boolean,
+  isPkg: (p: string) => boolean,
   depth = 0,
 ): boolean {
   if (depth > 3) return false;
@@ -74,15 +93,19 @@ function fromAiSdk(
       imp.getNamespaceImport()?.getText() === name;
     if (!binds) continue;
     const spec = imp.getModuleSpecifierValue();
-    if (isAiPackage(spec, langchain)) return true;
+    if (isPkg(spec)) return true;
     const target = code.resolve(file, spec);
-    return !!target && aiModule(code, target, langchain);
+    return !!target && [...(code.packageImports.get(target) ?? [])].some(isPkg);
   }
-  // A local client: `const openai = new OpenAI()`, `const model = new ChatOpenAI()`.
-  const init = sf.getVariableDeclaration(name)?.getInitializer();
-  const root = init ? /^(?:new\s+)?([\w$]+)/.exec(init.getText())?.[1] : undefined;
-  return !!root && root !== name && fromAiSdk(code, at, root, langchain, depth + 1);
+  // A local client: `const openai = new OpenAI()`, also inside the function that uses it.
+  const init = declarationOf(at, name)?.getInitializer();
+  const root = init ? /^(?:await\s+)?(?:new\s+)?([\w$]+)/.exec(init.getText())?.[1] : undefined;
+  return !!root && root !== name && fromPackage(code, at, root, isPkg, depth + 1);
 }
+
+/** Whether an identifier in `at`'s file comes from an AI SDK. */
+const fromAiSdk = (code: CodeModel, at: Node, name: string, langchain: boolean) =>
+  fromPackage(code, at, name, (p) => isAiPackage(p, langchain));
 
 /** A call that sends a prompt to an AI provider. */
 export function isAiCall(code: CodeModel, call: CallExpression): boolean {
@@ -185,8 +208,9 @@ export const ai01: Check = {
       const demo = url !== null && demos.has(url);
       // CHECKS.md: fine when signed-in and rate-limited, or a declared public demo with a limit and a cap.
       if (loggedIn ? limited : demo && limited && capped) continue;
+      // Limited and capped but open: it would be fine as a declared demo, so point to public_ai.
       const missing = [
-        ...(loggedIn ? [] : [AI_TEXT.missing.login]),
+        ...(loggedIn ? [] : [limited && capped ? AI_TEXT.missing.demo : AI_TEXT.missing.login]),
         ...(limited ? [] : [AI_TEXT.missing.limit]),
         ...(capped || loggedIn ? [] : [AI_TEXT.missing.cap]),
         ...(tokens ? [] : [AI_TEXT.missing.tokens]),
@@ -201,10 +225,7 @@ export const ai01: Check = {
           anchor: `${h.method}:ai`,
           title: c.says(""),
           explanation: c.explain(
-            AI_TEXT.open(
-              `${h.method.replace(/^action:/, "")} in ${h.file}`,
-              missing.length ? missing : [AI_TEXT.missing.demo],
-            ),
+            AI_TEXT.open(`${h.method.replace(/^action:/, "")} in ${h.file}`, missing),
           ),
           evidence: calls[0]?.getText().split("\n")[0]?.slice(0, 160) ?? h.method,
           exposure: loggedIn ? "authenticated" : "public",
@@ -225,7 +246,44 @@ const SANITISER =
 /** A strict schema: every value is narrowed (enums, literals, numbers, booleans); a free `z.string()` is not. */
 const STRICT_SCHEMA = (text: string) =>
   /z\.(enum|literal|nativeEnum|number|boolean|coerce\.number)\(/.test(text) &&
-  !/z\.string\(\)(?!\.(uuid|regex|datetime|date|cuid2?|ulid)\()/.test(text);
+  !/z\.string\(\)(?!\.(uuid|regex|datetime|date|cuid2?|ulid)\()/.test(text) &&
+  // Fields that let anything through make the whole schema loose.
+  !/z\.(any|unknown|record|custom|instanceof|lazy)\(|\.(passthrough|catchall)\(/.test(text);
+
+/** A schema's text: written inline, or the initializer of the variable it names. */
+function schemaText(at: Node, v: Node | undefined): string {
+  if (!v) return "";
+  if (Node.isIdentifier(v))
+    return declarationOf(at, v.getText())?.getInitializer()?.getText() ?? "";
+  return v.getText();
+}
+
+/**
+ * An AI call whose output the SDK itself validates against a strict schema: `generateObject` or
+ * `streamObject` with a strict `schema`, or OpenAI's `response_format: zodResponseFormat(strict)`.
+ */
+function validatedOutput(call: CallExpression): boolean {
+  const opts = call.getArguments().find(Node.isObjectLiteralExpression);
+  if (!opts) return false;
+  const prop = (key: string) => {
+    const p = opts.getProperty(key);
+    return p && Node.isPropertyAssignment(p)
+      ? p.getInitializer()
+      : p && Node.isShorthandPropertyAssignment(p)
+        ? p.getNameNode()
+        : undefined;
+  };
+  if (/^(generateObject|streamObject)$/.test(call.getExpression().getText()))
+    return STRICT_SCHEMA(schemaText(call, prop("schema")));
+  const format = prop("response_format");
+  if (
+    !format ||
+    !Node.isCallExpression(format) ||
+    format.getExpression().getText() !== "zodResponseFormat"
+  )
+    return false;
+  return STRICT_SCHEMA(schemaText(call, format.getArguments()[0]));
+}
 
 /** Whether `call` cleans model output: a strict schema parse, or a known HTML sanitiser. */
 function isCleaner(call: CallExpression): boolean {
@@ -235,7 +293,7 @@ function isCleaner(call: CallExpression): boolean {
   const receiver = t.replace(SCHEMA_PARSE, "");
   if (/^(JSON|Date|URL|marked|markdown|md|remark|Number|Object)$/.test(receiver)) return false;
   // The schema written inline, or declared by name in this file.
-  const decl = call.getSourceFile().getVariableDeclaration(receiver);
+  const decl = declarationOf(call, receiver);
   return STRICT_SCHEMA(decl?.getInitializer()?.getText() ?? receiver);
 }
 
@@ -361,15 +419,17 @@ export const ai02: Check = {
         ),
       );
       for (const fn of fns) {
-        const sources = new Set(aiCallsIn(code, fn));
+        // Output the SDK already checked against a strict schema is clean from the start.
+        const sources = new Set(aiCallsIn(code, fn).filter((x) => !validatedOutput(x)));
         // Model output taints what is derived from it, until a strict schema or sanitiser cleans it.
-        const raw = taintIn(fn, (n) => Node.isCallExpression(n) && sources.has(n));
+        // Route params are request data, not AI output: INJ-01 covers those.
+        const raw = taintIn(fn, (n) => Node.isCallExpression(n) && sources.has(n), [], false);
         check(path, fn, (n) => !!n && raw(n) && !cleans(n) && !cleanedName(fn, n));
       }
     }
     // A tool's arguments are model output too (`execute: ({ query }) => sql.unsafe(query)`).
     for (const tool of aiTools(code)) {
-      const raw = taintIn(tool.handler, () => false, tool.argNames);
+      const raw = taintIn(tool.handler, () => false, tool.argNames, false);
       check(
         tool.file,
         tool.handler,
@@ -409,18 +469,43 @@ const OTHER_DB_WRITE =
 const OTHER_DB_DELETE =
   /\.(delete|deleteMany|deleteOne|findOneAndDelete)\(|\bdb\.delete\(|`\s*delete\b|["']\s*delete\b/i;
 
-const paramNames = (fn: Node): string[] =>
+const paramsOf = (fn: Node): ParameterDeclaration[] =>
   Node.isFunctionDeclaration(fn) ||
   Node.isArrowFunction(fn) ||
   Node.isFunctionExpression(fn) ||
   Node.isMethodDeclaration(fn)
-    ? fn.getParameters().flatMap((p) => {
-        const n = p.getNameNode();
-        return Node.isIdentifier(n)
-          ? [n.getText()]
-          : n.getDescendantsOfKind(SyntaxKind.BindingElement).map((b) => b.getName());
-      })
+    ? fn.getParameters()
     : [];
+const bindingNames = (p: ParameterDeclaration): string[] => {
+  const n = p.getNameNode();
+  return Node.isIdentifier(n)
+    ? [n.getText()]
+    : n.getDescendantsOfKind(SyntaxKind.BindingElement).map((b) => b.getName());
+};
+const paramNames = (fn: Node): string[] => paramsOf(fn).flatMap(bindingNames);
+
+/** Where a function-calling loop keeps the model's tool calls and their arguments. */
+const MODEL_ARGS =
+  /\b(arguments|input|tool_calls?|toolCalls?|tool_use|toolUse|function_call|functionCall)\b/;
+
+/** Variables inside `fn` that hold the model's tool calls or their arguments. */
+function modelArgVars(fn: Node): string[] {
+  const out: string[] = [];
+  for (const d of fn.getDescendantsOfKind(SyntaxKind.VariableDeclaration)) {
+    const init = d.getInitializer();
+    const loop = d.getFirstAncestorByKind(SyntaxKind.ForOfStatement);
+    const from =
+      init ?? (loop && within(loop.getInitializer(), d) ? loop.getExpression() : undefined);
+    if (!from || !MODEL_ARGS.test(from.getText())) continue;
+    const n = d.getNameNode();
+    out.push(
+      ...(Node.isIdentifier(n)
+        ? [n.getText()]
+        : n.getDescendantsOfKind(SyntaxKind.BindingElement).map((b) => b.getName())),
+    );
+  }
+  return out;
+}
 
 /** Tool names declared for an AI SDK: `{ name: "x", parameters | input_schema }`, possibly inside `function: {}`. */
 function declaredToolNames(code: CodeModel): Set<string> {
@@ -488,7 +573,14 @@ export function aiTools(code: CodeModel): AiTool[] {
         (holder && Node.isPropertyAssignment(holder) ? holder.getName() : undefined) ??
         (holder && Node.isVariableDeclaration(holder) ? holder.getName() : undefined) ??
         AI_TEXT.toolAt(call.getStartLineNumber());
-      out.push({ name, file: path, handler: fn, argNames: paramNames(fn).slice(0, 1) });
+      // The model's arguments arrive in the first parameter, often destructured: every field counts.
+      const firstParam = paramsOf(fn)[0];
+      out.push({
+        name,
+        file: path,
+        handler: fn,
+        argNames: firstParam ? bindingNames(firstParam) : [],
+      });
     }
     // OpenAI / Anthropic function calling: a dispatcher that switches on the tool name.
     for (const sw of sf.getDescendantsOfKind(SyntaxKind.SwitchStatement)) {
@@ -502,7 +594,10 @@ export function aiTools(code: CodeModel): AiTool[] {
       if (!fn) continue;
       const switched = sw.getExpression().getText();
       const params = paramNames(fn).filter((p) => p !== switched);
-      const args = params.filter((p) => /arg|input|param/i.test(p));
+      // In a route that runs the loop itself, the arguments are variables read from the tool calls.
+      const args = [
+        ...new Set([...params.filter((p) => /arg|input|param/i.test(p)), ...modelArgVars(fn)]),
+      ];
       const argNames = args.length ? args : params.slice(-1);
       // Fall-through cases share the next clause's statements.
       clauses.forEach((cl, i) => {
@@ -532,11 +627,15 @@ export type ToolPowers = {
   proposalOnly: boolean;
   /** Writes through a database library the engine can't read (Prisma, Drizzle, Mongo, raw SQL). */
   otherWrites: boolean;
+  /** Calls a database function (`rpc`), which may change any table. */
+  rpcWrites: boolean;
   otherDelete: boolean;
   /** Tables read without an owner filter from the session, and every table read. */
   unscopedReads: string[];
   reads: string[];
   untrusted: string[];
+  /** Tables of content others write, read beyond the signed-in user's own rows. */
+  untrustedOthers: string[];
   fetchesModelUrl: boolean;
   /** Actions in promise terms: refund, pay, transfer, send-email, send-message, update:t, delete:t, insert:t. */
   actions: string[];
@@ -549,17 +648,67 @@ function messagingCall(code: CodeModel, call: CallExpression): boolean {
   if (!/\.messages\.create$/.test(t)) return true;
   const root = /^[\w$]+/.exec(t)?.[0] ?? "";
   if (fromAiSdk(code, call, root, false)) return false;
-  return [...(code.packageImports.get(fileOf(call)) ?? [])].some((p) => MESSAGE_SDK.test(p));
+  // A messaging client imported from a project wrapper (`import { twilio } from "@/lib/twilio"`).
+  return (
+    fromPackage(code, call, root, (p) => MESSAGE_SDK.test(p)) ||
+    [...(code.packageImports.get(fileOf(call)) ?? [])].some((p) => MESSAGE_SDK.test(p))
+  );
 }
 
-/** What a tool can do, read from its handler. */
+/** A piece of code a tool runs: its handler, or a project helper it calls, with model-derived names. */
+type Body = {
+  node: Node;
+  fromModel: (n: Node | undefined) => boolean;
+  /** Where in the handler this code runs (a helper runs at its call). */
+  at: (n: Node) => number;
+  chains: SupabaseChain[];
+};
+
+/** The tool's handler and the project helpers it calls (one level deep), arguments traced into them. */
+function bodiesOf(code: CodeModel, tool: AiTool): Body[] {
+  const h = tool.handler;
+  const chainsIn = (n: Node) =>
+    supabaseChains(fileOf(n), n.getSourceFile()).filter((ch) => within(n, ch.node));
+  const fromModel = taintIn(h, () => false, tool.argNames, false);
+  const out: Body[] = [{ node: h, fromModel, at: (n) => n.getPos(), chains: chainsIn(h) }];
+  const seen = new Set<Node>();
+  for (const call of h.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+    const callee = calleeOf(code, call);
+    if (!callee || seen.has(callee) || within(callee, h) || within(h, callee)) continue;
+    seen.add(callee);
+    // Parameters that receive the model's arguments are model input inside the helper too.
+    const params = paramsOf(callee);
+    const seed = call.getArguments().flatMap((a, i) => {
+      const p = params[i];
+      return p && fromModel(a) ? bindingNames(p) : [];
+    });
+    const pos = call.getPos();
+    out.push({
+      node: callee,
+      fromModel: taintIn(callee, () => false, seed, false),
+      at: () => pos,
+      chains: chainsIn(callee),
+    });
+  }
+  return out;
+}
+
+/** What a tool can do, read from its handler and the project helpers it calls. */
 export function powersOf(code: CodeModel, tool: AiTool): ToolPowers {
   const h = tool.handler;
-  const sf = h.getSourceFile();
-  const chains = supabaseChains(tool.file, sf).filter((ch) => within(h, ch.node));
-  const fromModel = taintIn(h, () => false, tool.argNames);
-  const text = h.getText();
-  const calls = h.getDescendantsOfKind(SyntaxKind.CallExpression);
+  const bodies = bodiesOf(code, tool);
+  const [own] = bodies;
+  const bodyOf = new Map<Node, Body>();
+  for (const b of bodies) for (const ch of b.chains) bodyOf.set(ch.node, b);
+  const modelOf = (ch: SupabaseChain) => bodyOf.get(ch.node)?.fromModel ?? (() => false);
+  const posOf = (n: Node) => {
+    const b = bodies.find((x) => within(x.node, n));
+    return b ? b.at(n) : n.getPos();
+  };
+  const chains = bodies.flatMap((b) => b.chains);
+  const text = bodies.map((b) => stripComments(b.node.getText())).join("\n");
+  const calls = bodies.flatMap((b) => b.node.getDescendantsOfKind(SyntaxKind.CallExpression));
+  const callModel = (x: Node) => bodies.find((b) => within(b.node, x))?.fromModel ?? (() => false);
   const moneyCalls = calls.filter((x) => MONEY_CALL.test(x.getExpression().getText()));
   const messageCalls = calls.filter((x) => messagingCall(code, x));
   const writes = chains.filter(
@@ -567,47 +716,43 @@ export function powersOf(code: CodeModel, tool: AiTool): ToolPowers {
       ch.kind === "rpc" ||
       ch.ops.some((o) => ["insert", "update", "upsert", "delete"].includes(o.name)),
   );
+  const ownerValue = (obj: Node | undefined, model: (n: Node | undefined) => boolean) =>
+    !!obj &&
+    Node.isObjectLiteralExpression(obj) &&
+    obj.getProperties().some((p) => {
+      const key =
+        Node.isPropertyAssignment(p) || Node.isShorthandPropertyAssignment(p) ? p.getName() : "";
+      const value = Node.isPropertyAssignment(p)
+        ? p.getInitializer()
+        : Node.isShorthandPropertyAssignment(p)
+          ? p.getNameNode()
+          : undefined;
+      return OWNER_COLUMN.test(key) && !model(value);
+    });
   const scoped = (ch: SupabaseChain) =>
     ch.ops.some((o) => {
       const col = o.args[0];
+      if (o.name === "match") return ownerValue(col, modelOf(ch));
       return (
         o.name === "eq" &&
         !!col &&
         Node.isStringLiteral(col) &&
         OWNER_COLUMN.test(col.getLiteralValue()) &&
-        !fromModel(o.args[1])
+        !modelOf(ch)(o.args[1])
       );
     });
   const usesAdmin = (ch: SupabaseChain) =>
     adminClient(code, ch.node.getFirstDescendantByKind(SyntaxKind.Identifier), ch.client);
   // A proposal: only inserts into a proposals table, through the user's own client, owned by the session's user.
   const ownedInsert = (ch: SupabaseChain) =>
-    ch.ops.some((o) => {
-      const obj = o.args[0];
-      return (
-        o.name === "insert" &&
-        !!obj &&
-        Node.isObjectLiteralExpression(obj) &&
-        obj.getProperties().some((p) => {
-          const key =
-            Node.isPropertyAssignment(p) || Node.isShorthandPropertyAssignment(p)
-              ? p.getName()
-              : "";
-          const value = Node.isPropertyAssignment(p)
-            ? p.getInitializer()
-            : Node.isShorthandPropertyAssignment(p)
-              ? p.getNameNode()
-              : undefined;
-          return OWNER_COLUMN.test(key) && !fromModel(value);
-        })
-      );
-    });
+    ch.ops.some((o) => o.name === "insert" && ownerValue(o.args[0], modelOf(ch)));
   const otherWrites = OTHER_DB_WRITE.test(text);
   const proposalOnly =
     writes.length > 0 &&
     writes.every(
       (w) =>
         PROPOSAL_TABLE.test(w.target ?? "") &&
+        w.kind !== "rpc" &&
         w.ops.every((o) => o.name !== "update" && o.name !== "delete" && o.name !== "upsert") &&
         !usesAdmin(w) &&
         ownedInsert(w),
@@ -615,51 +760,60 @@ export function powersOf(code: CodeModel, tool: AiTool): ToolPowers {
     !moneyCalls.length &&
     !messageCalls.length &&
     !otherWrites;
-  // A confirmation counts only when read from the database for the session's user, checked before acting.
+  // A confirmation counts only when the user's confirmed record is read from the database and the
+  // tool refuses without it, before acting: a read whose result nothing checks confirms nothing.
   const firstAction = Math.min(
-    ...[
-      ...writes.map((w) => w.node.getPos()),
-      ...moneyCalls.map((x) => x.getPos()),
-      ...messageCalls.map((x) => x.getPos()),
-    ],
+    ...[...writes.map((w) => posOf(w.node)), ...moneyCalls.map(posOf), ...messageCalls.map(posOf)],
   );
-  const confirmed = chains.some(
-    (ch) =>
-      PROPOSAL_TABLE.test(ch.target ?? "") &&
-      ch.ops.some((o) => o.name === "select") &&
-      scoped(ch) &&
-      ch.node.getPos() < firstAction &&
-      (ch.ops.some(
-        (o) =>
-          o.name === "eq" &&
-          /["'`]status["'`]/.test(o.args[0]?.getText() ?? "") &&
-          /["'`](confirmed|approved)["'`]/.test(o.args[1]?.getText() ?? ""),
-      ) ||
-        h
-          .getDescendantsOfKind(SyntaxKind.IfStatement)
-          .some(
-            (s) =>
-              s.getPos() < firstAction &&
-              /status\s*[!=]==?\s*["'`](confirmed|approved)["'`]/.test(
-                s.getExpression().getText(),
-              ) &&
-              REFUSES.test(s.getThenStatement().getText()),
-          )),
-  );
+  const STATUS_OK = /status\s*[!=]==?\s*["'`](confirmed|approved)["'`]/;
+  const confirmed = (own?.chains ?? []).some((ch) => {
+    if (
+      !PROPOSAL_TABLE.test(ch.target ?? "") ||
+      !ch.ops.some((o) => o.name === "select") ||
+      !scoped(ch) ||
+      ch.node.getPos() >= firstAction
+    )
+      return false;
+    const filtersStatus = ch.ops.some(
+      (o) =>
+        o.name === "eq" &&
+        /["'`]status["'`]/.test(o.args[0]?.getText() ?? "") &&
+        /["'`](confirmed|approved)["'`]/.test(o.args[1]?.getText() ?? ""),
+    );
+    const decl = ch.node.getFirstAncestorByKind(SyntaxKind.VariableDeclaration);
+    if (!decl) return false;
+    const n = decl.getNameNode();
+    const held = new Set(
+      Node.isIdentifier(n)
+        ? [n.getText()]
+        : n.getDescendantsOfKind(SyntaxKind.BindingElement).map((b) => b.getName()),
+    );
+    return h.getDescendantsOfKind(SyntaxKind.IfStatement).some((st) => {
+      const cond = st.getExpression();
+      return (
+        st.getPos() > ch.node.getPos() &&
+        st.getPos() < firstAction &&
+        REFUSES.test(stripComments(st.getThenStatement().getText())) &&
+        cond.getDescendantsOfKind(SyntaxKind.Identifier).some((i) => held.has(i.getText())) &&
+        (filtersStatus || STATUS_OK.test(cond.getText()))
+      );
+    });
+  });
   const fetchesModelUrl = calls.some(
     (x) =>
       /^(fetch|axios(\.\w+)?|got)$/.test(x.getExpression().getText()) &&
-      fromModel(x.getArguments()[0]),
+      callModel(x)(x.getArguments()[0]),
   );
   const messageToModel = messageCalls.some((x) =>
     x.getArguments().some((a) => {
-      if (!Node.isObjectLiteralExpression(a)) return fromModel(a);
+      const model = callModel(x);
+      if (!Node.isObjectLiteralExpression(a)) return model(a);
       const to = a.getProperty("to");
       return (
         !!to &&
         (Node.isShorthandPropertyAssignment(to)
-          ? fromModel(to.getNameNode())
-          : Node.isPropertyAssignment(to) && fromModel(to.getInitializer()))
+          ? model(to.getNameNode())
+          : Node.isPropertyAssignment(to) && model(to.getInitializer()))
       );
     }),
   );
@@ -682,6 +836,7 @@ export function powersOf(code: CodeModel, tool: AiTool): ToolPowers {
       if (["insert", "update", "upsert", "delete"].includes(o.name) && w.target)
         actions.add(`${o.name === "upsert" ? "update" : o.name}:${w.target}`);
   const reads = chains.filter((ch) => ch.ops.some((o) => o.name === "select") && !!ch.target);
+  const untrusted = reads.filter((r) => UNTRUSTED_TABLE.test(r.target ?? ""));
   return {
     tool,
     writes,
@@ -699,18 +854,22 @@ export function powersOf(code: CodeModel, tool: AiTool): ToolPowers {
       (w) =>
         !PROPOSAL_TABLE.test(w.target ?? "") &&
         !scoped(w) &&
-        w.ops.some(
-          (o) =>
-            ["eq", "match", "in"].includes(o.name) && o.args.slice(1).some((a) => fromModel(a)),
+        w.ops.some((o) =>
+          // `.match({ id })` carries the ID in its first argument, `.eq("id", id)` in its second.
+          o.name === "match"
+            ? modelOf(w)(o.args[0])
+            : ["eq", "in"].includes(o.name) && o.args.slice(1).some((a) => modelOf(w)(a)),
         ),
     ),
     confirmed,
     proposalOnly,
     otherWrites,
+    rpcWrites: writes.some((w) => w.kind === "rpc"),
     otherDelete: otherWrites && OTHER_DB_DELETE.test(text),
     unscopedReads: reads.filter((r) => !scoped(r) || usesAdmin(r)).map((r) => r.target ?? ""),
     reads: reads.map((r) => r.target ?? ""),
-    untrusted: reads.filter((r) => UNTRUSTED_TABLE.test(r.target ?? "")).map((r) => r.target ?? ""),
+    untrusted: untrusted.map((r) => r.target ?? ""),
+    untrustedOthers: untrusted.filter((r) => !scoped(r) || usesAdmin(r)).map((r) => r.target ?? ""),
     fetchesModelUrl,
     actions: [...actions],
   };
@@ -901,12 +1060,26 @@ export const ai05: Check = {
         const tools = toolsOfCall(code, call, all);
         if (!tools.length) continue;
         const powers = tools.map((t) => powersOf(code, t));
+        // Who can reach the agent: the server function it sits in, or those importing an agent built in a lib file.
         const h = handlers.find((x) => x.file === path && within(x.fn, call));
-        // [A] untrusted input: users other than the owner can reach it, or a tool returns what others write.
-        const untrusted = [...new Set(powers.flatMap((p) => p.untrusted))].filter(
-          (t) => !isPrivate(t) || ctx.profile.publicTables.includes(t),
-        );
-        const openToOthers = !h || !checksAdmin(code, helpers, h.fn);
+        const callers = h
+          ? [h]
+          : handlers.filter((x) =>
+              [...code.imports].some((e) => e.from === x.file && e.to === path),
+            );
+        // [A] untrusted input: users other than the owner can reach it, or a tool returns what others
+        // write: public content, or content tables read beyond the user's own rows (support tickets,
+        // messages), even when those tables have an owner column.
+        const untrusted = [
+          ...new Set(
+            powers.flatMap((p) => [
+              ...p.untrusted.filter((t) => !isPrivate(t)),
+              ...p.untrustedOthers,
+            ]),
+          ),
+        ];
+        const openToOthers =
+          callers.length === 0 || callers.some((x) => !checksAdmin(code, helpers, x.fn));
         const a = openToOthers || untrusted.length > 0;
         // [B] private data: the admin client, or a private table read without the user's own filter. When
         // strangers' content flows in, even the user's own private data counts (a planted review can make
@@ -951,7 +1124,10 @@ export const ai05: Check = {
               ),
             ),
             evidence: call.getText().split("\n")[0]?.slice(0, 160) ?? "",
-            exposure: h && checksLogin(code, helpers, h.fn) ? "authenticated" : "public",
+            exposure:
+              callers.length > 0 && callers.every((x) => checksLogin(code, helpers, x.fn))
+                ? "authenticated"
+                : "public",
             touches: money ? ["payments", "personal-data"] : ["personal-data"],
             subject: acting.map((p) => `tool:${p.tool.name}`).join(","),
             ...(raise
