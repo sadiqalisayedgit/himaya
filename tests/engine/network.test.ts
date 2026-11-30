@@ -48,6 +48,9 @@ const PROCESS = [
   /\bimport\(\s*[^"'`\s)]/,
 ];
 
+const HARNESS = "proofs/harness/run.ts";
+const FETCH_SWAP = "globalThis.fetch = async (input, init) => {";
+
 /** Template files written into users' apps may send alerts (tripwires, pattern alerts) from the user's app. */
 const ALLOWED = new Set(["net/registry.ts"]);
 /** serve.ts may only check that the app it started answers on 127.0.0.1 (tested below). */
@@ -60,10 +63,27 @@ describe("network use (product rule 4)", () => {
     for (const file of walk(SRC)) {
       const rel = relative(SRC, file);
       if (ALLOWED.has(rel) || LOOPBACK_ONLY.has(rel) || TEMPLATE.test(`/${rel}`)) continue;
-      const text = readFileSync(file, "utf8");
+      // The proof harness replaces fetch with its recording stand-in (tested below); that one line only.
+      const text = readFileSync(file, "utf8")
+        .split("\n")
+        .filter((l) => !(rel === HARNESS && l.trim() === FETCH_SWAP))
+        .join("\n");
       for (const re of NETWORK) if (re.test(text)) offenders.push(`${rel}: ${re.source}`);
     }
     expect(offenders).toEqual([]);
+  });
+
+  it("the proof harness replaces fetch with a stand-in and never calls it", () => {
+    const text = readFileSync(join(SRC, HARNESS), "utf8");
+    expect(
+      text
+        .split("\n")
+        .filter((l) => /globalThis\.fetch/.test(l))
+        .map((l) => l.trim()),
+    ).toEqual([FETCH_SWAP]);
+    expect(text).not.toMatch(/\bfetch\s*\(|from\s+["'](node:)?(http|https|net|tls)["']/);
+    // The stand-in records the address and answers locally.
+    expect(text).toMatch(/st\.log\.push\(\{ kind: "fetch", url/);
   });
 
   it("lets serve.ts connect only to 127.0.0.1", () => {
