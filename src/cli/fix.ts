@@ -11,6 +11,7 @@ import { maskSecrets } from "../engine/mask.js";
 import { checkInfo } from "../engine/checks-list.js";
 import { FIX_SPECS } from "../fixes/registry.js";
 import { unifiedPatch } from "../fixes/diff.js";
+import { holdBackSecrets, maskedChange } from "../fixes/secrets.js";
 import { checkOf, planProof, verifyFix } from "../proofs/engine.js";
 import { writeProof, proofPath } from "../proofs/file.js";
 import { Tree } from "../proofs/tree.js";
@@ -83,10 +84,16 @@ export async function fixCommand(args: Args): Promise<number> {
     if (existsSync(abs) && lstatSync(abs).isSymbolicLink())
       throw new FixRefused(`Refusing to write through a link: ${rel}`);
     mkdirSync(dirname(abs), { recursive: true });
-    writeFileSync(abs, unifiedPatch(result.edits));
+    const split = holdBackSecrets(result.edits, tree.ctx.knownSecrets);
+    writeFileSync(abs, unifiedPatch(split.patch));
     out(
       [
         FIX_TEXT.patchWritten(rel),
+        ...split.heldBack.flatMap((e) => [
+          "",
+          FIX_TEXT.heldBack(clean(e.path)),
+          maskedChange(e, tree.ctx.knownSecrets).trimEnd(),
+        ]),
         ...(result.humanSteps.length
           ? ["", FIX_TEXT.humanSteps, ...result.humanSteps.map((h) => `- ${h}`)]
           : []),

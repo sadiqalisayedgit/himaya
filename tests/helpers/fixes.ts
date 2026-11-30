@@ -4,11 +4,12 @@
  * call starts from a clean main, so one copy serves every check in a test file.
  */
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { expect } from "vitest";
 import { FIX_SPECS } from "../../src/fixes/registry.js";
-import { unifiedPatch } from "../../src/fixes/diff.js";
+import { unifiedPatch, type FileEdit } from "../../src/fixes/diff.js";
+import { holdBackSecrets } from "../../src/fixes/secrets.js";
 import { planProof, verifyFix, type VerifyOutcome } from "../../src/proofs/engine.js";
 import { writeProof } from "../../src/proofs/file.js";
 import { Tree } from "../../src/proofs/tree.js";
@@ -58,11 +59,35 @@ export async function planAndPatch(dir: string, check: string): Promise<FixPatch
   }
 }
 
-/** Applies a patch exactly as an owner would: `git apply` on the branch, then a commit. */
-export function applyAndCommit(dir: string, patch: FixPatch, message: string): void {
+/** Writes edits straight to the tree: the owner making a held-back change by hand. */
+export function byHand(dir: string, edits: readonly FileEdit[]): void {
+  for (const e of edits) {
+    const abs = join(dir, e.path);
+    if (e.after === null) rmSync(abs, { force: true });
+    else {
+      mkdirSync(dirname(abs), { recursive: true });
+      writeFileSync(abs, e.after);
+    }
+  }
+}
+
+/**
+ * Applies a patch exactly as an owner would: `git apply` on the branch, the held-back edits by
+ * hand, any other human step, then a commit.
+ */
+export function applyAndCommit(
+  dir: string,
+  patch: FixPatch,
+  message: string,
+  human?: (dir: string) => void,
+): void {
+  const split = holdBackSecrets(patch.edits);
   const file = join(scratchDir("himaya-patch-"), "fix.patch");
-  writeFileSync(file, unifiedPatch(patch.edits));
-  git(dir, "apply", file);
+  const text = unifiedPatch(split.patch);
+  writeFileSync(file, text);
+  if (text) git(dir, "apply", file);
+  byHand(dir, split.heldBack);
+  human?.(dir);
   git(dir, "add", "-A");
   git(dir, "commit", "-qm", message);
 }
@@ -71,11 +96,11 @@ export function applyAndCommit(dir: string, patch: FixPatch, message: string): v
 export async function fixEndToEnd(
   dir: string,
   check: string,
-  change?: (patch: FixPatch) => FixPatch,
+  opts: { change?: (patch: FixPatch) => FixPatch; human?: (dir: string) => void } = {},
 ): Promise<VerifyOutcome> {
   freshBranch(dir, check);
   const patch = await planAndPatch(dir, check);
-  applyAndCommit(dir, change ? change(patch) : patch, `fix ${check}`);
+  applyAndCommit(dir, opts.change ? opts.change(patch) : patch, `fix ${check}`, opts.human);
   return verifyFix(dir, check, spec(check));
 }
 

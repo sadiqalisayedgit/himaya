@@ -53,3 +53,104 @@ export const DATA_FIX = {
     "Add rules on realtime.messages that let only the room's members receive and send.",
   ],
 } as const;
+
+export const STATIC_FIX = {
+  rotate: "Rotate this key with its provider now: it was sent to every visitor's browser.",
+  rotateHistory:
+    "The secret is still in your git history. Taking it out of the files doesn't un-leak it: rotate the key with its provider.",
+  untrack: (files: readonly string[]) =>
+    `Stop tracking ${files.join(", ")} but keep your own copy: run \`git rm --cached ${files.join(" ")}\` on this branch and commit (the patch adds them to .gitignore).`,
+  gitignoreSecrets: "Files with secrets stay on your machine (Himaya SEC-02).",
+  gitignoreServed: "Private files never go in the served folder (Himaya HARD-09).",
+  envExampleHeader: "# Names the app needs; put real values in .env.local (never committed).\n",
+  anonClient:
+    "Browser code now uses the browser (anon) client, so row security applies to it; anything it did that needs more must move to a server route.",
+  cspReportOnly:
+    "The content policy starts in report-only mode, so it can't break the site; tighten it once the reports look clean.",
+  keepOutside: (files: readonly string[]) =>
+    `If you still need ${files.join(", ")}, keep a copy outside the project folder; if one held a secret, rotate it.`,
+  personalConfig:
+    "If you use a removed MCP server or hook yourself, add it to your own user-level settings (never committed), pinned to an exact version.",
+  localAutonomy:
+    "Keep personal autonomy settings in your own local settings file (.claude/settings.local.json, gitignored), with allow rules for specific commands only.",
+  pinHuman:
+    "If you still need a removed server, add it back pinned to an exact version (package@1.2.3) and say in the README why it's there.",
+  readmeSection: (pkgs: readonly string[]) =>
+    `## Agent extensions\n\nMCP servers this project's committed config starts (pinned; added by Himaya, review the purposes):\n\n${pkgs.map((p) => `- ${p}: official package; purpose: describe why the project needs it.`).join("\n")}\n`,
+  reviewInstructions:
+    "Review the change: the pull request shows the removed hidden characters as escape codes, so you can see exactly what was there.",
+  dependabot: `# Automatic security updates (Himaya DEPS-01).
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "daily"
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+`,
+  dependabotHuman:
+    "In your GitHub repository settings, switch on Dependabot security updates (Settings → Code security).",
+  installAndTest:
+    "Run your package manager's install on this branch, commit the updated lockfile, and run your tests: Himaya never runs installs.",
+  lockfileHuman:
+    "Run your package manager's install once on this branch and commit the lockfile it writes: Himaya never runs installs.",
+  replaced: (from: string, to: string) =>
+    `${from} was replaced with ${to}, the package it imitates; check that's the one you meant.`,
+  removed: (name: string) => `${name} was removed; if the app imports it, replace that code.`,
+  sec01: [
+    "Give the secret a name without a browser prefix (NEXT_PUBLIC_, VITE_) and read it only in server code.",
+    "Remove browser code that reads it.",
+    "Rotate the key: it may already have been seen.",
+  ],
+  sec02: [
+    "Stop tracking files that hold secrets (git rm --cached) and add them to .gitignore; list the names in .env.example.",
+    "In agent configs, refer to the user's own environment instead of writing the secret.",
+    "Never rewrite git history: rotate the key instead.",
+  ],
+  sec03: [
+    'Mark the admin client module server-only (import "server-only").',
+    "Browser code uses the browser (anon) client instead.",
+  ],
+  hard01: [
+    "Add a headers() block to next.config with a conservative set, the content policy in report-only mode.",
+  ],
+  hard04: [
+    "Turn off public production source maps (or upload them privately to your error tracker).",
+  ],
+  hard08: [
+    "Make codes and tokens with the operating system's random generator (crypto.randomInt, randomBytes, randomUUID).",
+  ],
+  hard09: [
+    "Take private files out of the served folder and add their names to .gitignore.",
+    "Rotate any secret one of them held.",
+  ],
+  agent01: [
+    "Remove MCP servers, hooks and open-time tasks that start code from committed config.",
+    "Keep personal ones in your own user-level settings.",
+  ],
+  agent02: [
+    "Remove bypass modes and wildcard shell rules from committed agent settings.",
+    "Allow specific commands only.",
+  ],
+  agent03: [
+    "Remove unpinned agent extensions from committed config (pin them before adding back).",
+    "Write down each pinned extension and why it's there in the README.",
+  ],
+  agent05: [
+    "Remove hidden characters and text that tells AI tools what to report or skip.",
+    "Put genuine guidance for agents in the proper instruction file.",
+  ],
+  deps01: ["Add .github/dependabot.yml with daily npm security updates."],
+  deps02: [
+    "Update the package to the first patched version in the same major version.",
+    "Run the install and your tests; a major upgrade is left to you, with the reasons.",
+  ],
+  deps03: ["Stop ignoring the lockfile, and commit the one your package manager writes."],
+  deps04: [
+    "Replace a lookalike package with the one it imitates, or remove a fake one.",
+    "Pin exact versions and note why each new dependency was added.",
+  ],
+} as const;

@@ -78,6 +78,8 @@ export const FIX_TEXT = {
   noPatch: (check: string) =>
     `Himaya can't write the ${check} fix automatically for this project. Follow the plan's steps by hand, then run verify.`,
   humanSteps: "You need to do this yourself:",
+  heldBack: (path: string) =>
+    `Change ${path} by hand: the change touches a line holding a secret value, and Himaya never copies a secret into a patch file. The change, with values masked:`,
   usage:
     "Usage: himaya fix <finding-id | check-id | PROMISE:<id>> [folder] --plan | --patch\n       himaya verify <finding-id | check-id | PROMISE:<id> | SHIELD:<advisory>> [folder]\n       himaya verify --together <branch>,<branch> [folder]\n",
 } as const;
