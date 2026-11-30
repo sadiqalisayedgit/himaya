@@ -3,7 +3,7 @@
  * its main branch. protected-files and access-changes pass only after a human code owner approves
  * the latest commit: never for a bot, the pull request's author, or an older commit.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { tempFixture, type TempFixture } from "../helpers/fixture.js";
@@ -12,6 +12,7 @@ import { runInit } from "../../src/init/init.js";
 import {
   accessChanges,
   changedFiles,
+  CiRefused,
   consequenceComment,
   outcomeText,
   protectedFiles,
@@ -166,7 +167,7 @@ describe("himaya/protected-files", () => {
     });
     const r2 = protectedFiles(input(hook, []));
     expect(r2.passed).toBe(false);
-    expect(r2.problems[0]?.what).toMatch(/Guard entries/);
+    expect(r2.problems[0]?.what).toMatch(/Himaya Guard's hooks/);
   });
 
   it("a file changed and changed back isn't a change", () => {
@@ -244,6 +245,8 @@ describe("himaya/security", () => {
 
 describe("CODEOWNERS and reviews", () => {
   it("matches paths the way GitHub does (last match wins, only @users count)", () => {
+    expect(patternRegex("docs/*").test("docs/a.md")).toBe(true);
+    expect(patternRegex("docs/*").test("docs/deep/a.md")).toBe(false);
     const rules = parseCodeowners(
       "* @everyone\n/docs/ @writer\n*.md @org/team @md-person\n/himaya.md @Shop-Owner # owner\n",
     );
@@ -267,5 +270,154 @@ describe("CODEOWNERS and reviews", () => {
       review("a", "COMMENTED", "h"),
     ]) as Review[];
     expect(approvals(r, ["a"], "h", "b").approvedBy).toEqual(["a"]);
+  });
+});
+
+describe("review fixes: what else a pull request could change to get past the gate", () => {
+  it("changing which Himaya is installed (package.json, the lockfile, .npmrc) is protected; other dependency changes aren't", () => {
+    const pkg = (d: string) =>
+      JSON.parse(readFileSync(join(d, "package.json"), "utf8")) as Record<
+        string,
+        Record<string, string>
+      >;
+    const swap = pullRequest("pr-swap", (d) => {
+      const p = pkg(d);
+      p.devDependencies = { ...(p.devDependencies ?? {}), himaya: "file:./tools/h" };
+      writeFileSync(join(d, "package.json"), JSON.stringify(p, null, 2));
+    });
+    const r = protectedFiles(input(swap, []));
+    expect(r.passed).toBe(false);
+    expect(r.problems[0]?.what).toMatch(/which copy of Himaya is installed/);
+    const npmrc = pullRequest("pr-npmrc", (d) =>
+      writeFileSync(join(d, ".npmrc"), "registry=https://example.invalid/\n"),
+    );
+    expect(protectedFiles(input(npmrc, [])).problems.map((p) => p.where)).toEqual([".npmrc"]);
+    const other = pullRequest("pr-dep", (d) => {
+      const p = pkg(d);
+      p.dependencies = { ...(p.dependencies ?? {}), "left-pad": "1.3.0" };
+      writeFileSync(join(d, "package.json"), JSON.stringify(p, null, 2));
+    });
+    expect(protectedFiles(input(other, [])).passed).toBe(true);
+  });
+
+  it("switching all hooks off, in either settings file, is protected", () => {
+    const head = pullRequest("pr-hooks-off", (d) => {
+      mkdirSync(join(d, ".claude"), { recursive: true });
+      writeFileSync(
+        join(d, ".claude/settings.local.json"),
+        JSON.stringify({ disableAllHooks: true }),
+      );
+      // Usually ignored by git, but a pull request can still force-add it.
+      git(d, "add", "-f", ".claude/settings.local.json");
+    });
+    const r = protectedFiles(input(head, []));
+    expect(r.problems.map((p) => p.where)).toEqual([".claude/settings.local.json"]);
+    const broken = pullRequest("pr-hooks-broken", (d) => {
+      mkdirSync(join(d, ".claude"), { recursive: true });
+      writeFileSync(join(d, ".claude/settings.json"), "{ not json");
+    });
+    expect(protectedFiles(input(broken, [])).passed).toBe(false);
+  });
+
+  it("a new workflow, a deleted protected file and a file under himaya/ all count", () => {
+    const head = pullRequest("pr-many", (d) => {
+      writeFileSync(join(d, ".github/workflows/other.yml"), "name: other\n");
+      rmSync(join(d, ".github/workflows/himaya.yml"));
+      mkdirSync(join(d, "himaya"), { recursive: true });
+      writeFileSync(join(d, "himaya/Lure.tsx"), "export {};\n");
+    });
+    expect(
+      protectedFiles(input(head, []))
+        .problems.map((p) => p.where)
+        .sort(),
+    ).toEqual([".github/workflows/himaya.yml", ".github/workflows/other.yml", "himaya/Lure.tsx"]);
+  });
+
+  it("a dismissed approval, or one whose account type isn't given, doesn't count", () => {
+    const head = pullRequest("pr-dismissed", addPromise);
+    const dismissed = protectedFiles(
+      input(head, [
+        review("shop-owner", "APPROVED", head),
+        review("shop-owner", "DISMISSED", head),
+      ]),
+    );
+    expect(dismissed.passed).toBe(false);
+    const untyped = protectedFiles(
+      input(head, [{ user: { login: "shop-owner" }, state: "APPROVED", commit_id: head }]),
+    );
+    expect(untyped.passed).toBe(false);
+    expect(untyped.problems[0]?.what).toMatch(/account type/);
+  });
+
+  it("refuses when git can't list the changes, instead of passing", () => {
+    expect(() => changedFiles(fx.dir, "0".repeat(40), main)).toThrow(CiRefused);
+  });
+
+  it("access the engine couldn't check after the change needs the same approval", async () => {
+    const head = pullRequest("pr-unknown", (d) =>
+      writeFileSync(
+        join(d, "supabase/migrations/20261001000000_pair.sql"),
+        `create table public.pairs (a uuid, b uuid, note text, primary key (a, b));\nalter table public.pairs enable row level security;\ncreate policy "pairs: anyone" on public.pairs for select to anon using (true);\n`,
+      ),
+    );
+    const r = await accessChanges(input(head, []));
+    expect(r.passed).toBe(false);
+    expect(
+      await accessChanges(input(head, [review("shop-owner", "APPROVED", head)])),
+    ).toMatchObject({ passed: true });
+  }, 90_000);
+
+  it("approval_required: any-access-change on the base needs approval for narrowing too", async () => {
+    git(fx.dir, "checkout", "-q", "-f", "-B", "base-any", main);
+    writeFileSync(
+      join(fx.dir, "himaya.md"),
+      readFileSync(join(fx.dir, "himaya.md"), "utf8").replace(
+        "promises:",
+        "approval_required: any-access-change\npromises:",
+      ),
+    );
+    git(fx.dir, "commit", "-qam", "any change needs approval");
+    const base = git(fx.dir, "rev-parse", "HEAD");
+    git(fx.dir, "checkout", "-q", "-b", "pr-any");
+    writeFileSync(
+      join(fx.dir, "supabase/migrations/20261001000000_close.sql"),
+      `drop policy "reviews: anyone can read" on public.reviews;\n`,
+    );
+    git(fx.dir, "add", "-A");
+    git(fx.dir, "commit", "-qm", "narrow");
+    const head = git(fx.dir, "rev-parse", "HEAD");
+    const r = await accessChanges({ ...input(head, []), base });
+    expect(r.passed).toBe(false);
+    expect(r.problems[0]?.what).toMatch(/Access changes/);
+  }, 90_000);
+
+  it("the CLI refuses a bad --only, --reviews without --author, and a head that isn't checked out", async () => {
+    const { ciCommand } = await import("../../src/cli/ci.js");
+    const { parseArgs } = await import("../../src/cli/args.js");
+    const run = async (...a: string[]) => {
+      const out: string[] = [];
+      const w1 = process.stdout.write.bind(process.stdout);
+      const w2 = process.stderr.write.bind(process.stderr);
+      process.stdout.write = (s: string | Uint8Array) => out.push(String(s)) > 0;
+      process.stderr.write = (s: string | Uint8Array) => out.push(String(s)) > 0;
+      try {
+        return { code: await ciCommand(parseArgs([fx.dir, ...a])), out: out.join("") };
+      } finally {
+        process.stdout.write = w1;
+        process.stderr.write = w2;
+      }
+    };
+    git(fx.dir, "checkout", "-q", "-f", "main");
+    expect((await run("--only", "everything")).code).toBe(2);
+    const reviews = join(fx.dir, "..", `reviews-${Date.now()}.json`);
+    writeFileSync(reviews, "[]");
+    const noAuthor = await run("--only", "protected-files", "--base", main, "--reviews", reviews);
+    expect(noAuthor.code).toBe(2);
+    expect(noAuthor.out).toMatch(/--author/);
+    const other = git(fx.dir, "rev-parse", "pr-wider");
+    const notOut = await run("--only", "security", "--base", main, "--head", other);
+    expect(notOut.code).toBe(2);
+    expect(notOut.out).toMatch(/check out the pull request's head/);
+    rmSync(reviews);
   });
 });

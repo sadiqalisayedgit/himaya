@@ -2,14 +2,8 @@
  * The time machine's words (docs/ARCHITECTURE.md: Exposure time machine): "could have", never
  * "did"; commit dates are not deploy dates; no author names unless asked; not legal advice.
  */
-import {
-  appendFileSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { noLinks } from "../engine/links.js";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Commit, HistoryResult, Window } from "./replay.js";
 import { stripControl } from "../engine/text.js";
@@ -111,20 +105,6 @@ export function historyToJson(r: HistoryResult, opts: { authors?: boolean } = {}
 export const REPORTS_DIR = ".himaya/reports";
 
 export class ReportRefused extends Error {}
-
-/** No part of `rel` under `root` may be a link (a hostile repo could point it anywhere). */
-function noLinks(root: string, rel: string): boolean {
-  let at = root;
-  for (const part of rel.split("/")) {
-    at = join(at, part);
-    try {
-      if (lstatSync(at).isSymbolicLink()) return false;
-    } catch {
-      return true;
-    }
-  }
-  return true;
-}
 
 /**
  * Makes sure exposure reports are never committed (they describe weaknesses). Returns whether

@@ -6,6 +6,7 @@
  * ideas". Summaries are kept in `.himaya/hunt-<date>.json` (gitignored) so the owner can answer
  * later; candidates files are deleted after the run, but only from `.himaya/hunt-candidates/`.
  */
+import { noLinks } from "../engine/links.js";
 import {
   appendFileSync,
   existsSync,
@@ -55,20 +56,6 @@ export const CANDIDATES_DIR = ".himaya/hunt-candidates";
 const MAX_KEEPING = 5;
 const MAX_IDEAS = 5;
 const HUNT_FILE = /^hunt-(\d{4}-\d{2}-\d{2})\.json$/;
-
-/** No part of `rel` under `root` may be a link. */
-function noLinks(root: string, rel: string): boolean {
-  let at = root;
-  for (const part of rel.split("/")) {
-    at = join(at, part);
-    try {
-      if (lstatSync(at).isSymbolicLink()) return false;
-    } catch {
-      return true;
-    }
-  }
-  return true;
-}
 
 /** A saved entry (promise or dismissal) back to a spec, checked on its own. */
 function specOf(entry: unknown): PromiseSpec | null {

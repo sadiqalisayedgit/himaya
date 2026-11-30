@@ -268,7 +268,10 @@ describe("himaya init --ci", () => {
     const owners = readFileSync(join(dir, ".github/CODEOWNERS"), "utf8");
     expect(owners).toContain("/himaya.md @shop-owner");
     expect(owners).toContain("/tests/himaya/ @shop-owner");
-    expect(owners).toContain("/.github/workflows/himaya.yml @shop-owner");
+    expect(owners).toContain("/.github/workflows/ @shop-owner");
+    expect(owners).toContain("/.npmrc @shop-owner");
+    // The CODEOWNERS file protects itself, at the path the project uses.
+    expect(owners).toContain("/.github/CODEOWNERS @shop-owner");
     expect(t.said.join("\n")).toContain("Require review from Code Owners");
     expect(t.said.join("\n")).toContain("Dismiss stale pull request approvals");
     const before = files(dir);
@@ -312,10 +315,26 @@ describe("himaya init --ci", () => {
       ["consequences", { contents: "read", "pull-requests": "write" }],
     ]);
     expect(wf.jobs.consequences?.if).toContain("head.repo.full_name == github.repository");
-    // The pinned Himaya runs everywhere; nothing is downloaded at run time.
-    for (const job of Object.values(wf.jobs))
-      for (const s of job.steps)
-        if (s.run?.includes("himaya ")) expect(s.run).toContain("npx --no-install himaya");
+    // Every job installs Himaya from the base commit and runs that copy on the pull request's
+    // files: the pull request can't change the Himaya that judges it.
+    expect((wf.on.pull_request as { types: string[] }).types).toContain("edited");
+    for (const [name, job] of Object.entries(wf.jobs)) {
+      const checkouts = job.steps.filter((s) => s.uses?.startsWith("actions/checkout@"));
+      expect([name, checkouts.length]).toEqual([name, 2]);
+      const install = job.steps.find((s) => s.run?.startsWith("npm ci"));
+      expect(install).toMatchObject({
+        "working-directory": "himaya-base",
+        run: "npm ci --ignore-scripts",
+      });
+      const runs = job.steps.filter((s) => s.run?.includes("ci pr "));
+      expect(runs.length).toBe(1);
+      for (const s of runs) {
+        expect(s.run).toContain('"$GITHUB_WORKSPACE/himaya-base/node_modules/.bin/himaya"');
+        expect(s.run).not.toMatch(/\$\{\{/);
+      }
+    }
+    const upload = wf.jobs.security?.steps.find((s) => s.uses?.includes("upload-sarif"));
+    expect(upload).toMatchObject({ "continue-on-error": true });
   });
 });
 
@@ -356,10 +375,13 @@ describe("the shipped agent files", () => {
     expect(doc).toContain(`~~~markdown\n${shipped("AGENTS.section.md")}~~~`);
   });
 
-  it("the skill starts with its frontmatter, pre-approves only npx himaya, and stays under 500 lines", () => {
+  it("the skill starts with its frontmatter, pre-approves only the pinned npx --no-install himaya, and stays under 500 lines", () => {
     const skill = shipped("skill/SKILL.md");
     expect(skill.startsWith("---\nname: himaya\n")).toBe(true);
-    expect(skill).toContain("\nallowed-tools: Bash(npx himaya *)\n");
+    expect(skill).toContain("\nallowed-tools: Bash(npx --no-install himaya *)\n");
+    // Every command it gives runs the pinned copy, never a download.
+    expect(skill).not.toMatch(/npx himaya/);
+    expect(shipped("AGENTS.section.md")).not.toMatch(/npx himaya/);
     expect(skill.split("\n").length).toBeLessThan(500);
     const fm = /^---\n([\s\S]*?)\n---/.exec(skill)?.[1] ?? "";
     const meta = parse(fm) as { description: string; when_to_use: string };
@@ -387,4 +409,51 @@ describe("himaya explain and profile --template", () => {
     expect(await explainText("DATA-01", dir)).toContain("DATA-01:");
     expect(await explainText("NOPE-99:abc", dir)).toBeNull();
   }, 60_000);
+});
+
+describe("init review fixes", () => {
+  it("adds to an existing root CODEOWNERS and protects that file itself", async () => {
+    const dir = fixture("secure-store");
+    writeFileSync(join(dir, "CODEOWNERS"), "* @team-lead\n");
+    expect(await runInit(dir, opts({ ci: true, owner: "shop-owner" }), io(null))).toBe(0);
+    const text = readFileSync(join(dir, "CODEOWNERS"), "utf8");
+    expect(text.startsWith("* @team-lead\n")).toBe(true);
+    expect(text).toContain("/CODEOWNERS @shop-owner");
+    expect(text).not.toContain("/.github/CODEOWNERS");
+  });
+
+  it("without a package.json, says Guard and CI won't work until Himaya is pinned", async () => {
+    const dir = fixture("secure-store");
+    rmSync(join(dir, "package.json"));
+    const t = io(null);
+    expect(await runInit(dir, opts(), t)).toBe(0);
+    expect(t.said.join("\n")).toMatch(/won't work until himaya is in devDependencies/);
+  });
+
+  it("a CLAUDE.md that is a link is left alone; the rest of init still happens", async () => {
+    const dir = fixture("secure-store");
+    writeFileSync(join(dir, "AGENTS.md"), "# Agents\n");
+    symlinkSync(join(dir, "AGENTS.md"), join(dir, "CLAUDE.md"));
+    const t = io(null);
+    expect(await runInit(dir, opts({ rules: true, yes: true }), t)).toBe(0);
+    expect(lstatSync(join(dir, "CLAUDE.md")).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toContain(
+      "### Security rules (from Himaya)",
+    );
+    expect(t.said.join("\n")).toMatch(/CLAUDE.md is a link/);
+  });
+
+  it("the MCP hunt_check tool accepts a file in the hunt folder and nothing else", async () => {
+    const { TOOLS } = await import("../../src/mcp/server.js");
+    const tool = TOOLS.find((t) => t.name === "hunt_check");
+    expect(tool?.argv({ file: ".himaya/hunt-candidates/run.json" }, "/p")).toEqual([
+      "hunt",
+      "check",
+      "/p/.himaya/hunt-candidates/run.json",
+      "/p",
+      "--json",
+    ]);
+    expect(typeof tool?.argv({ file: ".himaya/hunt-candidates/../../x" }, "/p")).toBe("string");
+    expect(typeof tool?.argv({ file: "/etc/hosts" }, "/p")).toBe("string");
+  });
 });

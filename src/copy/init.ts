@@ -37,7 +37,9 @@ export const INIT_TEXT = {
   needsYes: (what: string) =>
     `Himaya adds ${what} only after a yes. Run this in a terminal, or add --yes once the owner agrees. Nothing was changed.`,
   noPackageJson:
-    "There's no package.json here, so Himaya can't be pinned as a devDependency. Run it with npx himaya instead; Guard and the CI checks need it pinned, so they were skipped.",
+    "There's no package.json here, so Himaya can't be pinned as a devDependency. Guard and the CI checks run the pinned copy, so they won't work until himaya is in devDependencies at an exact version.",
+  claudeLinked:
+    "CLAUDE.md is a link (often to AGENTS.md, which now holds the rules), so Himaya didn't write through it. If you want it, add this line to the file it points to: @.himaya/security-rules.md",
   badPackageJson: "package.json can't be read, so Himaya left it alone.",
   pinned: (version: string, before: string | null) =>
     before

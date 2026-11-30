@@ -1,9 +1,11 @@
 /**
  * What `himaya init --ci` writes (ARCHITECTURE: Deployment gate): the workflow and the CODEOWNERS
  * lines for Himaya-protected files. The workflow runs on pull requests and reviews only (never
- * `pull_request_target`), uses no secrets, pins every action to a full commit, runs the pinned
- * Himaya from devDependencies, and gives write access only where one job needs it. Reviews are
- * fetched by `gh` inside the workflow; Himaya itself never uses the network.
+ * `pull_request_target`), uses no secrets, pins every action to a full commit, and gives write
+ * access only where one job needs it. Himaya is installed from the pull request's BASE commit and
+ * the pull request's own code is checked out beside it only as data to scan: a pull request can't
+ * change the copy of Himaya that judges it. Reviews are fetched by `gh` inside the workflow;
+ * Himaya itself never uses the network.
  */
 export const WORKFLOW_FILE = ".github/workflows/himaya.yml";
 export const COMMENT_MARKER = "<!-- himaya-consequences -->";
@@ -15,13 +17,30 @@ const UPLOAD_SARIF =
 
 const SETUP = `      - uses: ${CHECKOUT}
         with:
+          ref: \${{ github.event.pull_request.base.sha }}
+          path: himaya-base
+          persist-credentials: false
+      - uses: ${CHECKOUT}
+        with:
           ref: \${{ github.event.pull_request.head.sha }}
+          path: pr
           fetch-depth: 0
           persist-credentials: false
       - uses: ${SETUP_NODE}
         with:
           node-version: "22"
-      - run: npm ci --ignore-scripts`;
+      - name: Install Himaya from the base branch
+        working-directory: himaya-base
+        run: npm ci --ignore-scripts`;
+
+/** Runs the base branch's Himaya on the pull request's files (in pr/). */
+const himaya = (args: string) => `|
+          himaya="$GITHUB_WORKSPACE/himaya-base/node_modules/.bin/himaya"
+          if [ ! -x "$himaya" ]; then
+            echo "Himaya is not on the base branch yet: these checks start working once the pull request that adds it is merged."
+            exit 1
+          fi
+          "$himaya" ci pr ${args}`;
 
 const REVIEWS = `      - name: Read the pull request's reviews
         env:
@@ -47,7 +66,7 @@ ${REVIEWS}
       - name: Himaya ${id}
         env:
 ${SHAS}
-        run: npx --no-install himaya ci --only ${id} --base "$BASE_SHA" --head "$HEAD_SHA" --author "$AUTHOR" --reviews "$RUNNER_TEMP/reviews.json"`;
+        run: ${himaya(`--only ${id} --base "$BASE_SHA" --head "$HEAD_SHA" --author "$AUTHOR" --reviews "$RUNNER_TEMP/reviews.json"`)}`;
 
 export const WORKFLOW = `# Himaya's checks on every pull request (written by \`himaya init --ci\`).
 # Changing this file needs a human code owner's approval (himaya/protected-files).
@@ -55,6 +74,8 @@ name: Himaya
 
 on:
   pull_request:
+    # "edited" re-runs the checks when the pull request is pointed at another base branch.
+    types: [opened, synchronize, reopened, edited]
   pull_request_review:
     types: [submitted, dismissed]
 
@@ -74,11 +95,14 @@ ${SETUP}
       - name: Himaya security
         env:
 ${SHAS}
-        run: npx --no-install himaya ci --only security --base "$BASE_SHA" --head "$HEAD_SHA" --sarif-file himaya.sarif
+        run: ${himaya('--only security --base "$BASE_SHA" --head "$HEAD_SHA" --sarif-file "$GITHUB_WORKSPACE/himaya.sarif"')}
       - uses: ${UPLOAD_SARIF}
+        # Fork pull requests can't upload; that never decides the check.
         if: always() && hashFiles('himaya.sarif') != ''
+        continue-on-error: true
         with:
           sarif_file: himaya.sarif
+          checkout_path: pr
 
 ${approvalJob("protected-files")}
 
@@ -97,7 +121,7 @@ ${SETUP}
       - name: Write what this change does
         env:
 ${SHAS}
-        run: npx --no-install himaya ci --comment --base "$BASE_SHA" --head "$HEAD_SHA" > "$RUNNER_TEMP/comment.md"
+        run: ${himaya('--comment --base "$BASE_SHA" --head "$HEAD_SHA" > "$RUNNER_TEMP/comment.md"')}
       - name: Post it, or update the earlier comment
         env:
           GH_TOKEN: \${{ github.token }}
@@ -112,20 +136,26 @@ ${SHAS}
           fi
 `;
 
-/** The CODEOWNERS paths for Himaya-protected files (ARCHITECTURE: Deployment gate). */
+/**
+ * The CODEOWNERS paths for Himaya-protected files (ARCHITECTURE: Deployment gate), plus every
+ * workflow (a new one could report a check under Himaya's name) and `.npmrc` (it decides where
+ * packages, Himaya included, come from). The CODEOWNERS file itself is added by `codeownersLines`
+ * at the path the project actually uses.
+ */
 export const PROTECTED_PATTERNS = [
   "/himaya.md",
   "/tests/himaya/",
   "/.himaya/",
   "/himaya/",
   "/.claude/settings.json",
-  "/.github/workflows/himaya.yml",
-  "/.github/CODEOWNERS",
+  "/.claude/settings.local.json",
+  "/.github/workflows/",
+  "/.npmrc",
 ] as const;
 
 export const CODEOWNERS_HEADER =
   "# Himaya-protected files: changes need this owner's approval (written by himaya init --ci).";
 
-export function codeownersLines(owner: string): string[] {
-  return PROTECTED_PATTERNS.map((p) => `${p} @${owner}`);
+export function codeownersLines(owner: string, codeownersPath: string): string[] {
+  return [...PROTECTED_PATTERNS, `/${codeownersPath}`].map((p) => `${p} @${owner}`);
 }

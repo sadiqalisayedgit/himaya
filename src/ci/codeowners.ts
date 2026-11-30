@@ -33,7 +33,10 @@ export function patternRegex(pattern: string): RegExp {
     else re += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
   }
   const lead = anchored ? "^" : "^(?:.*/)?";
-  return new RegExp(`${lead}${re}${dirOnly ? "/.*" : "(?:/.*)?"}$`);
+  // GitHub: "docs/*" matches files directly in docs/, not deeper; a plain name also covers a folder.
+  const last = p.split("/").pop() ?? "";
+  const tail = dirOnly ? "/.*" : /\*/.test(last) && !last.includes("**") ? "" : "(?:/.*)?";
+  return new RegExp(`${lead}${re}${tail}$`);
 }
 
 export function parseCodeowners(text: string): OwnerRule[] {

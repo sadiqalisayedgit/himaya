@@ -45,6 +45,7 @@ export async function ciCommand(args: Args): Promise<number> {
     if (reviewsPath !== undefined) {
       if (!existsSync(reviewsPath) || !lstatSync(reviewsPath).isFile())
         throw new CiRefused(CI_TEXT.noReviews);
+      if (flagString(args, "author") === undefined) throw new CiRefused(CI_TEXT.needAuthor);
       reviews = reviewsFrom(readFileSync(reviewsPath, "utf8"));
       if (!reviews) throw new CiRefused(CI_TEXT.badReviews);
     }
@@ -60,7 +61,7 @@ export async function ciCommand(args: Args): Promise<number> {
         const sarif = flagString(args, "sarif-file");
         if (sarif !== undefined) {
           if (existsSync(sarif) && lstatSync(sarif).isSymbolicLink())
-            throw new CiRefused(`${stripControl(sarif)} is a link.`);
+            throw new CiRefused(CI_TEXT.isLink(stripControl(sarif)));
           writeFileSync(sarif, toSarif(result, VERSION) + "\n");
         }
         outcomes.push(outcome);

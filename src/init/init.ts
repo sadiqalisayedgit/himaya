@@ -5,8 +5,9 @@
  * AGENTS.md section, writes himaya.md from five questions (in a terminal) with promises the owner
  * confirms, and, only after a yes, the security rules and Himaya Guard. `--ci` adds the workflow and
  * CODEOWNERS. Every change is planned first: if any part must be refused (a link, an unreadable
- * settings file, a missing yes), nothing is written. Existing content is never overwritten; files
- * are created, appended to, or left alone with a message. Running it twice changes nothing.
+ * settings file, a missing yes), nothing is written. Files are created, appended to, or left alone
+ * with a message; the only files rewritten in place are package.json (the himaya pin) and Himaya's
+ * own skill, each with a message saying so. Running it twice changes nothing.
  */
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -197,6 +198,10 @@ function rulesWrites(root: string, f: RulesFor, out: string[]): Write[] {
   const writes: Write[] = [];
   if (now === null)
     writes.push({ path: RULES_FILE, content: text, message: INIT_TEXT.rulesWritten });
+  if (!noLinks(root, "CLAUDE.md")) {
+    out.push(INIT_TEXT.claudeLinked);
+    return writes;
+  }
   const claude = read(root, "CLAUDE.md");
   if (claude === null)
     writes.push({
@@ -246,7 +251,7 @@ function ciWrites(root: string, owner: string, out: string[]): Write[] {
   const path = CODEOWNERS_PATHS.find((p) => read(root, p) !== null) ?? CODEOWNERS_PATHS[0];
   const now = read(root, path) ?? "";
   const have = new Set(now.split(/\r?\n/).map((l) => l.trim()));
-  const missing = codeownersLines(owner).filter((l) => !have.has(l));
+  const missing = codeownersLines(owner, path).filter((l) => !have.has(l));
   if (!missing.length) out.push(INIT_CI_TEXT.codeownersSame(path));
   else
     writes.push({

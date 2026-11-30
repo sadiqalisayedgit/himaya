@@ -17,6 +17,8 @@ import { consequenceDiff, DiffRefused, type DiffResult } from "../diff/run.js";
 import { diffToText } from "../diff/render.js";
 import { parseProfile, PROFILE_FILE } from "../engine/profile.js";
 import { scan, type ScanResult } from "../engine/scan.js";
+import { gate, INCOMPLETE_KINDS } from "../report/gate.js";
+import { scoreFinding } from "../engine/rank.js";
 import { maskSecrets } from "../engine/mask.js";
 import { stripControl } from "../engine/text.js";
 import { CODEOWNERS_PATHS, ownersOf, parseCodeowners, type OwnerRule } from "./codeowners.js";
@@ -65,22 +67,35 @@ export function resolveSides(
   return { base, head };
 }
 
-/** Files whose contents differ between base and head (a file changed and changed back isn't). */
+/**
+ * Files whose contents differ between base and head (a file changed and changed back isn't). Names
+ * come NUL-separated, so no file name can hide behind git's quoting. A git error refuses (the gate
+ * fails closed), and a file unreadable on both sides counts as changed.
+ */
 export function changedFiles(root: string, base: string, head: string): string[] {
   const named = historyGit(root, "log", [
     "-m",
     "--no-renames",
     "--format=",
     "--name-only",
+    "-z",
     `${base}..${head}`,
     "--",
   ]);
-  const paths = [...new Set((named ?? "").split("\n").filter(Boolean))].sort();
-  return paths.filter((p) => fileAt(root, base, p) !== fileAt(root, head, p));
+  if (named === null) throw new CiRefused(CI_TEXT.gitFailed);
+  const paths = [...new Set(named.split(/[\0\n]/).filter(Boolean))].sort();
+  return paths.filter((p) => {
+    const before = fileAt(root, base, p);
+    const after = fileAt(root, head, p);
+    return before !== after || (before === null && after === null);
+  });
 }
 
-/** Himaya's own entries in a Claude Code settings file (any hook whose command names himaya). */
-function himayaEntries(text: string | null): string | null {
+/**
+ * What Guard depends on in a Claude Code settings file: every hook entry that names himaya, and the
+ * switch that turns all hooks off. Null when the file can't be read (counted as changed).
+ */
+function guardSettings(text: string | null): string | null {
   if (text === null) return "[]";
   const parsed = parseJsonc(text);
   if (!parsed.ok || !isRecord(parsed.value)) return null;
@@ -90,8 +105,46 @@ function himayaEntries(text: string | null): string | null {
     if (Array.isArray(entries))
       for (const e of entries)
         if (JSON.stringify(e).toLowerCase().includes("himaya")) out.push([event, e]);
+  if (parsed.value.disableAllHooks !== undefined)
+    out.push(["disableAllHooks", parsed.value.disableAllHooks]);
   return JSON.stringify(out);
 }
+
+/** Which copy of Himaya a manifest or lockfile installs (null when it can't be read). */
+function himayaInstall(path: string, text: string | null): string | null {
+  if (text === null) return "";
+  const parsed = parseJson(text);
+  if (!parsed.ok || !isRecord(parsed.value)) return null;
+  const v = parsed.value;
+  if (path === "package-lock.json") {
+    const pkgs = isRecord(v.packages) ? v.packages : {};
+    const deps = isRecord(v.dependencies) ? v.dependencies : {};
+    return JSON.stringify([pkgs["node_modules/himaya"] ?? null, deps.himaya ?? null]);
+  }
+  const pick = (k: string) => (isRecord(v[k]) ? v[k].himaya : null);
+  return JSON.stringify(
+    ["dependencies", "devDependencies", "optionalDependencies", "overrides", "resolutions"].map(
+      (k) => pick(k) ?? null,
+    ),
+  );
+}
+
+/** Files whose protected part is only some of their content: what to compare, and its label. */
+const PARTLY: Record<
+  string,
+  { part: (path: string, text: string | null) => string | null; label: string }
+> = {
+  ".claude/settings.json": {
+    part: (_p, t) => guardSettings(t),
+    label: CI_TEXT.settingsEntry(".claude/settings.json"),
+  },
+  ".claude/settings.local.json": {
+    part: (_p, t) => guardSettings(t),
+    label: CI_TEXT.settingsEntry(".claude/settings.local.json"),
+  },
+  "package.json": { part: himayaInstall, label: CI_TEXT.installEntry("package.json") },
+  "package-lock.json": { part: himayaInstall, label: CI_TEXT.installEntry("package-lock.json") },
+};
 
 /** Whether a changed path is a Himaya-protected file (ARCHITECTURE: Deployment gate). */
 export function isProtected(path: string): boolean {
@@ -99,8 +152,9 @@ export function isProtected(path: string): boolean {
     path === PROFILE_FILE ||
     path.startsWith("tests/himaya/") ||
     path.startsWith(".himaya/") ||
-    /^himaya\/(shields|tripwire)\.[^/]+$/.test(path) ||
-    path === ".github/workflows/himaya.yml" ||
+    path.startsWith("himaya/") ||
+    path.startsWith(".github/workflows/") ||
+    path === ".npmrc" ||
     (CODEOWNERS_PATHS as readonly string[]).includes(path)
   );
 }
@@ -132,12 +186,13 @@ export function protectedFiles(input: CiInput): CheckOutcome {
   const problems: Problem[] = [];
   for (const path of changedFiles(input.root, input.base, input.head)) {
     let label = path;
-    if (path === ".claude/settings.json") {
-      const before = himayaEntries(fileAt(input.root, input.base, path));
-      const after = himayaEntries(fileAt(input.root, input.head, path));
+    const partly = PARTLY[path];
+    if (partly) {
+      const before = partly.part(path, fileAt(input.root, input.base, path));
+      const after = partly.part(path, fileAt(input.root, input.head, path));
       // Unreadable on either side counts as changed: the gate fails closed.
       if (before !== null && after !== null && before === after) continue;
-      label = CI_TEXT.settingsEntry;
+      label = partly.label;
     } else if (!isProtected(path)) continue;
     const owners = ownersOf(rules, path);
     const p = approvalProblems(
@@ -191,13 +246,16 @@ export async function accessChanges(input: CiInput): Promise<CheckOutcome> {
     mode === "any-access-change" ? c.kind === "wider" || c.kind === "narrower" : c.kind === "wider",
   );
   const problems: Problem[] = [];
-  if (needs.length) {
+  // What the engine couldn't check after the change may have got wider: it needs the same yes.
+  const unknown = diff.unknown.map((u) => CI_TEXT.couldntSee(clean(u)));
+  if (needs.length || unknown.length) {
     const what = needs
       .map((c) =>
         c.kind === "wider"
           ? CI_TEXT.wider(clean(c.sentence))
           : CI_TEXT.anyChange(clean(c.sentence)),
       )
+      .concat(unknown)
       .join(" ");
     const p = approvalProblems(input, owners, what, CI_TEXT.widerFix(owners), PROFILE_FILE);
     if (p) problems.push(p);
@@ -205,6 +263,11 @@ export async function accessChanges(input: CiInput): Promise<CheckOutcome> {
   return { check: "access-changes", passed: problems.length === 0, problems, notes: [] };
 }
 
+/**
+ * The security check is exactly `scan --fail-on fix-now` (the same gate decides), written as one
+ * block per problem: each Fix now item, each broken promise outside them, each ignore that exists
+ * only on this branch, and each part of the project that couldn't be checked.
+ */
 export function securityFrom(r: ScanResult): CheckOutcome {
   const problems: Problem[] = [];
   for (const item of r.ranked.fixNow) {
@@ -228,12 +291,26 @@ export function securityFrom(r: ScanResult): CheckOutcome {
         what: CI_TEXT.promiseBroken(p.id, clean(p.firstFailure ?? p.readBack)),
         fix: CI_TEXT.promiseFix,
       });
-  const notes = r.notes
-    .filter((n) => ["check-error", "time-limit", "schema-failed", "file-limit"].includes(n.kind))
-    .map((n) => clean(n.message));
-  for (const n of notes)
-    problems.push({ where: "", what: n, fix: "Fix: make sure the whole project can be checked." });
-  return { check: "security", passed: problems.length === 0, problems, notes: [r.summaryLine] };
+  for (const x of r.ranked.ignored)
+    if (x.newOnBranch && scoreFinding(x.finding) >= 40)
+      problems.push({
+        where: `${x.finding.location.file}:${x.finding.location.line}`,
+        what: CI_TEXT.branchIgnored(clean(x.finding.title)),
+        fix: CI_TEXT.branchIgnoredFix,
+      });
+  for (const n of r.notes)
+    if (INCOMPLETE_KINDS.has(n.kind))
+      problems.push({ where: n.file ?? "", what: clean(n.message), fix: CI_TEXT.incompleteFix });
+  const g = gate(r, "fix-now");
+  // The gate decides; a block it reports that no line above explains is shown as it says it.
+  if (g.blocked && !problems.length)
+    problems.push({ where: "", what: clean(g.message), fix: CI_TEXT.incompleteFix });
+  return {
+    check: "security",
+    passed: !g.blocked,
+    problems: g.blocked ? problems : [],
+    notes: [r.summaryLine],
+  };
 }
 
 export async function security(

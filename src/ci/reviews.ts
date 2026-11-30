@@ -6,6 +6,7 @@
  * workflow fetched with `gh api` (Himaya itself never uses the network).
  */
 import { isRecord } from "../engine/configs.js";
+import { CI_TEXT } from "../copy/ci.js";
 
 export type Review = { login: string; type: string; state: string; commit: string };
 
@@ -50,13 +51,12 @@ export function approvals(
   const own = new Set(owners);
   for (const r of standing(reviews).values()) {
     if (r.state !== "APPROVED") continue;
-    if (r.type.toLowerCase() === "bot")
-      why.push(`@${r.login} is a bot, and a bot's approval never counts.`);
-    else if (r.login === author.toLowerCase())
-      why.push(`@${r.login} opened this pull request, so their approval doesn't count.`);
-    else if (r.commit !== head)
-      why.push(`@${r.login} approved an older commit; the latest one needs approving.`);
-    else if (!own.has(r.login)) why.push(`@${r.login} isn't a code owner of this file.`);
+    const type = r.type.toLowerCase();
+    if (type === "bot") why.push(CI_TEXT.isBot(r.login));
+    else if (type !== "user") why.push(CI_TEXT.unknownType(r.login));
+    else if (r.login === author.toLowerCase()) why.push(CI_TEXT.isAuthor(r.login));
+    else if (r.commit !== head) why.push(CI_TEXT.olderCommit(r.login));
+    else if (!own.has(r.login)) why.push(CI_TEXT.notOwner(r.login));
     else approvedBy.push(r.login);
   }
   return { approvedBy, why };

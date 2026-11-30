@@ -19,7 +19,21 @@ export const CI_TEXT = {
     owners.length
       ? `Fix: undo the change to this file, or ask a code owner (${owners.map((o) => `@${o}`).join(", ")}) to review and approve the latest commit.`
       : "Fix: undo the change to this file. No user is listed for it in CODEOWNERS on the base branch, so nobody's approval can count yet: add the owner with `npx himaya init --ci` in a separate pull request.",
-  settingsEntry: ".claude/settings.json (Himaya's Guard entries)",
+  settingsEntry: (file: string) =>
+    `${file} (Himaya Guard's hooks, or the switch that turns all hooks off)`,
+  installEntry: (file: string) => `${file} (which copy of Himaya is installed)`,
+  gitFailed:
+    "git couldn't list what this pull request changes, so Himaya can't say no protected file changed.",
+  couldntSee: (what: string) =>
+    `Himaya couldn't check this after the change, so it may now be wider: ${what}`,
+  branchIgnored: (title: string) =>
+    `"${title}" is ignored only on this branch; an ignore counts once it's on the default branch.`,
+  branchIgnoredFix:
+    "Fix: fix the problem instead. If it really is acceptable, a code owner adds the ignore, with its reason, in its own pull request.",
+  incompleteFix: "Fix: make sure the whole project can be checked (see the message above).",
+  needAuthor:
+    "--reviews needs --author (the pull request's author), so their own approval can't count.",
+  isLink: (path: string) => `${path} is a link; Himaya won't write through it.`,
   wider: (sentence: string) => `Access gets wider: 🔓 ${sentence}`,
   anyChange: (sentence: string) => `Access changes: ${sentence}`,
   widerFix: (owners: string[]) =>
@@ -28,6 +42,14 @@ export const CI_TEXT = {
   couldntCheck: (why: string) => `Himaya couldn't work out what this change does to access: ${why}`,
   couldntCheckFix:
     "Fix: make sure the pull request's base and head commits are both fetched (actions/checkout with fetch-depth: 0).",
+  isBot: (login: string) => `@${login} is a bot, and a bot's approval never counts.`,
+  unknownType: (login: string) =>
+    `@${login}'s account type isn't in the review data, so their approval can't count.`,
+  isAuthor: (login: string) =>
+    `@${login} opened this pull request, so their approval doesn't count.`,
+  olderCommit: (login: string) =>
+    `@${login} approved an older commit; the latest one needs approving.`,
+  notOwner: (login: string) => `@${login} isn't a code owner of this file.`,
   whyNot: (lines: string[]) => (lines.length ? `Reviews that don't count: ${lines.join(" ")}` : ""),
   noReviews:
     "This check needs the pull request's reviews (--reviews <file>, as the workflow fetches them) and its author (--author).",
