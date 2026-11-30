@@ -216,3 +216,36 @@ export const PAY_FIX = {
     "Handle refunds and disputes: take back what the payment gave (in proportion for a partial refund), once per refund.",
   ],
 } as const;
+
+export const AI_FIX = {
+  spendLimit:
+    "Set a hard monthly spend limit in your AI provider's dashboard too: Himaya can't see it.",
+  sharedStore:
+    "The added limiter counts per server process: if the app runs on several servers, move it to a shared store (Redis, Upstash or a database table).",
+  formatting:
+    "If answers need formatting, have the model return structured data (or markdown rendered by a sanitising renderer), never raw HTML.",
+  confirmFlow:
+    "Add a confirm step in the app: show the customer their pending proposals, and run each one on the server only after they confirm it (status 'confirmed').",
+  watchEvents:
+    "Watch for bursts of these security events (pattern alerts, `himaya watch add`, can alert you).",
+  ai01: [
+    "Require a login, limit each user and each address, and cap the length of every answer.",
+    "Set a spend limit with the AI provider as well.",
+  ],
+  ai02: ["Show AI answers as text (React escapes it); never put model output into raw HTML."],
+  ai03: [
+    "Take the user from the session, never from the model's arguments; write through the user's own client with an owner filter.",
+    "Money and other irreversible actions become proposals the customer confirms.",
+  ],
+  ai05: [
+    "Remove the power to act alone: every action the assistant takes becomes a proposal the customer confirms in the app.",
+  ],
+  hard02: [
+    "Limit each address (and each email, where there is one) on logins, codes, checkout and forms.",
+  ],
+  hard03: ["Check every field with a schema (zod) before using it; refuse anything else with 400."],
+  hard05: ["Log through logSafe(), which drops emails, phone numbers, tokens and card details."],
+  hard07: [
+    "Record each refused login, permission, signature or code request as one security event, with IDs only.",
+  ],
+} as const;

@@ -17,6 +17,7 @@ import type { FileEdit } from "./diff.js";
 import type { Tree } from "../proofs/tree.js";
 import type { FixPatch, FixSpec, Json, ProbeResult } from "../proofs/types.js";
 import { STATIC_FIX } from "../copy/fix-steps.js";
+import { RATE_LIMIT_HELPER, SECURITY_HELPER } from "./code-edit.js";
 
 // ---------- shared ----------
 
@@ -173,8 +174,14 @@ const sec01 = staticSpec("SEC-01", STATIC_FIX.sec01, (findings, tree) => {
     const name = names[0] ?? "";
     if (
       sf.getDescendantsOfKind(SyntaxKind.Identifier).filter((i) => i.getText() === name).length > 1
-    )
-      return done(null);
+    ) {
+      // Browser code that uses the key itself: in a Vite app with Supabase edge functions, the
+      // function using it moves to an edge function; otherwise it's a person's job.
+      const moved = moveToEdge(tree, file, name, decl.getText());
+      if (!moved) return done(null);
+      edits.push(...moved);
+      continue;
+    }
     const importers = [...code.files.entries()]
       .filter(([p, other]) =>
         other
@@ -227,6 +234,145 @@ const sec01 = staticSpec("SEC-01", STATIC_FIX.sec01, (findings, tree) => {
   }
   return done({ edits: merge(edits), humanSteps: [STATIC_FIX.rotate] });
 });
+
+/**
+ * SEC-01 in a Vite app with Supabase edge functions: the one exported function that uses the key
+ * moves, body unchanged, into an edge function that reads the key from its own secrets, checks the
+ * login and limits use. The browser function becomes a call to it.
+ */
+function moveToEdge(
+  tree: Overlay,
+  file: string,
+  name: string,
+  declText: string,
+): FileEdit[] | null {
+  const d = tree.ctx.discovered;
+  if (!d.vite.present || !d.supabase.present || !file.startsWith("src/")) return null;
+  const variable = /import\.meta\.env\.([A-Za-z0-9_]+)/.exec(declText)?.[1];
+  const bare = variable?.replace(/^VITE_/, "");
+  const text = tree.text(file);
+  if (!variable || !bare || bare === variable || text === null) return null;
+  const sf = new Project({ useInMemoryFileSystem: true }).createSourceFile(`/${file}`, text);
+  const users = sf
+    .getFunctions()
+    .filter(
+      (f) =>
+        f.isExported() &&
+        f.getDescendantsOfKind(SyntaxKind.Identifier).some((i) => i.getText() === name),
+    );
+  const fn = users[0];
+  if (users.length !== 1 || !fn || !fn.getName() || !fn.getBody()) return null;
+  const others = sf
+    .getDescendantsOfKind(SyntaxKind.Identifier)
+    .filter(
+      (i) => i.getText() === name && !(i.getPos() >= fn.getPos() && i.getEnd() <= fn.getEnd()),
+    );
+  if (others.length !== 1) return null; // only the declaration itself
+  const params = fn
+    .getParameters()
+    .map((p) => ({ name: p.getName(), type: p.getTypeNode()?.getText() ?? "unknown" }));
+  if (params.some((p) => !/^[A-Za-z_$][\w$]*$/.test(p.name))) return null;
+  const client = [...tree.ctx.code().files.entries()].find(
+    ([p, x]) =>
+      p.startsWith("src/") &&
+      x
+        .getVariableDeclarations()
+        .some(
+          (v) => v.isExported() && /createClient\s*\(/.test(v.getInitializer()?.getText() ?? ""),
+        ),
+  );
+  const clientName = client?.[1]
+    .getVariableDeclarations()
+    .find((v) => v.isExported())
+    ?.getName();
+  if (!client || !clientName) return null;
+  const fname = fn.getName() ?? "";
+  const slug = fname.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+  const edge = `supabase/functions/${slug}/index.ts`;
+  if (tree.text(edge) !== null) return null;
+  const cors = tree.text("supabase/functions/_shared/cors.ts") !== null;
+  const ret = /^Promise<(.+)>$/.exec(fn.getReturnTypeNode()?.getText() ?? "")?.[1] ?? "unknown";
+  const names = params.map((p) => p.name).join(", ");
+  const edgeText = `import { createClient } from "npm:@supabase/supabase-js@2";
+${cors ? 'import { corsHeaders } from "../_shared/cors.ts";\n' : ""}import { rateLimit } from "../_shared/himaya-rate-limit.ts";
+import { securityEvent } from "../_shared/himaya-security.ts";
+
+/**
+ * Added by Himaya (SEC-01): ${fname} runs here, on the server, so ${bare} never reaches the browser.
+ * Signed-in users only, and a limit per user, so nobody can run up the bill.
+ */
+${cors ? "" : 'const corsHeaders = { "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };\n'}const ${name} = Deno.env.get("${bare}") ?? "";
+
+async function ${fname}(${fn
+    .getParameters()
+    .map((p) => p.getText())
+    .join(
+      ", ",
+    )})${fn.getReturnTypeNode() ? `: ${fn.getReturnTypeNode()?.getText() ?? ""}` : ""} ${fn.getBody()?.getText() ?? "{}"}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  const himayaAuth = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_ANON_KEY") ?? "", {
+    global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } },
+  });
+  const { data: { user } } = await himayaAuth.auth.getUser();
+  if (!user) {
+    securityEvent("auth.denied", { where: "${slug}" });
+    return new Response(JSON.stringify({ error: "Sign in first." }), { status: 401, headers: { ...corsHeaders, "content-type": "application/json" } });
+  }
+  if (!rateLimit(\`${slug}:\${user.id}\`, 20, 60 * 60_000)) {
+    securityEvent("rate.limited", { where: "${slug}" });
+    return new Response(JSON.stringify({ error: "Too many requests. Try again later." }), { status: 429, headers: { ...corsHeaders, "content-type": "application/json" } });
+  }
+  const { ${names} } = (await req.json()) as { ${params.map((p) => `${p.name}: ${p.type}`).join("; ")} };
+  const result = await ${fname}(${names});
+  return new Response(JSON.stringify({ result }), { headers: { ...corsHeaders, "content-type": "application/json" } });
+});
+`;
+  // The browser side: the key goes, and the function asks the edge function instead.
+  fn.setBodyText(`// Himaya SEC-01: ${bare} stays on the server; the ${slug} edge function does this now.
+const { data, error } = await ${clientName}.functions.invoke("${slug}", { body: { ${names} } });
+if (error) throw error;
+return (data as { result: ${ret} }).result;`);
+  for (const st of sf.getVariableStatements())
+    if (st.getDeclarations().some((x) => x.getName() === name)) st.remove();
+  const spec = client[0].replace(/^src\//, "@/").replace(/\.(t|j)sx?$/, "");
+  const usesAlias = /["']@\//.test(text);
+  if (
+    !sf
+      .getImportDeclarations()
+      .some((x) => x.getNamedImports().some((n) => n.getName() === clientName))
+  )
+    sf.insertImportDeclaration(0, {
+      namedImports: [clientName],
+      moduleSpecifier: usesAlias
+        ? spec
+        : `./${
+            client[0]
+              .split("/")
+              .pop()
+              ?.replace(/\.(t|j)sx?$/, "") ?? ""
+          }`,
+    });
+  const sharedHelpers = [
+    { path: "supabase/functions/_shared/himaya-rate-limit.ts", body: RATE_LIMIT_HELPER },
+    { path: "supabase/functions/_shared/himaya-security.ts", body: SECURITY_HELPER },
+  ].filter((h) => tree.text(h.path) === null);
+  const out: FileEdit[] = [
+    { path: file, before: text, after: sf.getFullText() },
+    { path: edge, before: null, after: edgeText },
+    ...sharedHelpers.map((h) => ({ path: h.path, before: null, after: h.body })),
+  ];
+  // The env example names the server-only secret.
+  const ex = tree.text(".env.example");
+  if (ex !== null && new RegExp(`^${variable}=`, "m").test(ex))
+    out.push({
+      path: ".env.example",
+      before: ex,
+      after: ex.replace(new RegExp(`^${variable}=`, "m"), `${bare}=`),
+    });
+  return out;
+}
 
 // ---------- SEC-02 ----------
 

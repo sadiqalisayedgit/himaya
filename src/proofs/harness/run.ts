@@ -11,7 +11,7 @@
  *    project prints is trusted as a result.
  */
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
@@ -184,7 +184,8 @@ const CLAUSE = /import\s+([^'";]+?)\s+from\s*["']([^"']+)["']/g;
 export function buildHarness(tree: Tree): Built {
   const cached = tree.cache.get("harness");
   if (cached) return cached as Built;
-  const dir = mkdtempSync(join(tmpdir(), "himaya-harness-"));
+  // The real path: Node names modules by it (on macOS /var is /private/var), and the hook compares.
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "himaya-harness-")));
   tree.onDispose(() => rmSync(dir, { recursive: true, force: true }));
   const code = tree.ctx.code();
   const write = (rel: string, text: string) => {
