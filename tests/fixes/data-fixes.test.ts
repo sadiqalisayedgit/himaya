@@ -16,7 +16,8 @@ describe("database fixes on vulnerable-store", () => {
   });
   afterAll(() => fx.cleanup());
 
-  it.each(["DATA-01", "DATA-02", "DATA-03", "DATA-04", "DATA-05", "DATA-06"])(
+  // DATA-01 runs once, below, with its proof checked in detail.
+  it.each(["DATA-02", "DATA-03", "DATA-04", "DATA-05", "DATA-06"])(
     "%s: the patch passes verify and the check no longer fires",
     async (check) => {
       const r = await fixEndToEnd(fx.dir, check);
@@ -25,8 +26,9 @@ describe("database fixes on vulnerable-store", () => {
     60_000,
   );
 
-  it("DATA-01's proof names five core attacks and the owner's own use, and leaves no folder behind", async () => {
+  it("DATA-01: the patch passes verify, its proof names five core attacks and the owner's own use, and leaves no folder behind", async () => {
     const r = await fixEndToEnd(fx.dir, "DATA-01");
+    expectPassed(r);
     await releaseBaseTree();
     expect(liveSnapshots()).toEqual([]);
     expect(liveHarnessDirs()).toEqual([]);

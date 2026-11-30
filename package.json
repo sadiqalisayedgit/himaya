@@ -26,7 +26,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json && tsc -p tsconfig.scripts.json && node dist/scripts/gen-tracks.js",
-    "lint": "eslint . && prettier --check .",
+    "lint": "eslint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/ . && prettier --check --cache --cache-strategy content .",
     "format": "prettier --write .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"

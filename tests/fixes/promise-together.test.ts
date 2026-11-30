@@ -127,21 +127,7 @@ describe("verify --together", () => {
     expect(worktrees()).toBe(before);
   }, 180_000);
 
-  it("a merge that widens access fails, even when every listed proof passes", async () => {
-    await branch("DATA-01", "himaya/t-rls");
-    await branch("DATA-05", "himaya/t-definer", (dir) =>
-      writeFileSync(
-        join(dir, "supabase/migrations/20260915000009_open.sql"),
-        `create policy "reviews: anyone edits" on public.reviews for update to anon using (true);\n`,
-      ),
-    );
-    const r = await verifyTogether(fx.dir, ["himaya/t-rls", "himaya/t-definer"]);
-    expect(r.proofs.every((p) => p.outcome?.passed === true)).toBe(true);
-    expect(r.passed).toBe(false);
-    expect(r.problems.some((p) => /widen access|Fix now problem/.test(p))).toBe(true);
-  }, 180_000);
-
-  it("two fixes that work together pass together", async () => {
+  it("two fixes that work together pass together; one more commit that widens access fails", async () => {
     await branch("DATA-01", "himaya/rls-2");
     await branch("DATA-05", "himaya/definer");
     const r = await verifyTogether(fx.dir, ["himaya/rls-2", "himaya/definer"]);
@@ -149,5 +135,19 @@ describe("verify --together", () => {
     expect(r.passed).toBe(true);
     expect(r.proofs.map((p) => p.key)).toEqual(["DATA-01", "DATA-05"]);
     expect(existsSync(join(fx.dir, ".himaya"))).toBe(true);
+
+    // The same pair, with one more commit that opens a table no proof covers: every listed proof
+    // still passes, and the merge fails on what the scan and the consequence diff see.
+    git(fx.dir, "checkout", "-q", "-f", "himaya/definer");
+    writeFileSync(
+      join(fx.dir, "supabase/migrations/20260915000009_open.sql"),
+      `create policy "reviews: anyone edits" on public.reviews for update to anon using (true);\n`,
+    );
+    git(fx.dir, "add", "-A");
+    git(fx.dir, "commit", "-qm", "open reviews");
+    const wider = await verifyTogether(fx.dir, ["himaya/rls-2", "himaya/definer"]);
+    expect(wider.proofs.every((p) => p.outcome?.passed === true)).toBe(true);
+    expect(wider.passed).toBe(false);
+    expect(wider.problems.some((p) => /widen access|Fix now problem/.test(p))).toBe(true);
   }, 180_000);
 });

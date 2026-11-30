@@ -344,7 +344,7 @@ describe("init --guard on disk", () => {
     );
     const r = await run(d, "--yes");
     expect(r.code).toBe(0);
-    expect(r.out).toMatch(/Pin himaya to an exact version/);
+    expect(r.out).toMatch(/Pinned himaya in devDependencies from \^0\.1\.0 to exactly/);
     const again = await run(d, "--yes");
     expect(again.out).toMatch(/already on/);
     const settings = JSON.parse(readFileSync(join(d, ".claude/settings.json"), "utf8")) as {

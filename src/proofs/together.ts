@@ -16,7 +16,7 @@ import {
   showOnBranch,
 } from "../engine/git-branch.js";
 import { defaultBaseCommit, consequenceDiff } from "../diff/run.js";
-import { scan } from "../engine/scan.js";
+import { scan, type ScanResult } from "../engine/scan.js";
 import { isRecord, parseJson } from "../engine/configs.js";
 import { FIX_SPECS } from "../fixes/registry.js";
 import { checkOf, defaultTreeFor, verifyFix, type VerifyOutcome } from "./engine.js";
@@ -105,7 +105,12 @@ export async function verifyTogether(
     // The merge as a whole: nothing new in Fix now, no promise newly broken, no access widened.
     const scanned = await scan(dir, { online: false });
     const baseTree = await defaultTreeFor(root);
-    const baseline = await scan(baseTree?.dir ?? dir, { online: false });
+    // The default branch's scan is kept with its tree: a commit's scan never changes.
+    let baseline = baseTree?.cache.get("scan") as ScanResult | undefined;
+    if (!baseline) {
+      baseline = await scan(baseTree?.dir ?? dir, { online: false });
+      baseTree?.cache.set("scan", baseline);
+    }
     // Against every finding the default branch has, not just its Fix now list: that list shows at
     // most three, so a known problem moves up once the fixes close the ones above it.
     const had = new Set(baseline.findings.map((f) => f.id));

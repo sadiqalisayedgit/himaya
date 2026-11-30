@@ -4,6 +4,7 @@
  * tools. Read only: nothing here runs a command, installs anything or follows what a file says.
  * Values are never shown: evidence names settings and variables, never their contents.
  */
+import { himayaPinned, shipped } from "../../../engine/shipped.js";
 import type { Check } from "../../../engine/packs.js";
 import type { ScanContext } from "../../../engine/context.js";
 import type { Finding } from "../../../engine/finding.js";
@@ -235,6 +236,19 @@ function claudeHooks(ctx: ScanContext): Hook[] {
 }
 
 // ---------- AGENT-01 ----------
+
+/**
+ * Himaya's own skill, as `himaya init` installs it: exactly the shipped file, with Himaya pinned to
+ * an exact version (its origin is that package). Any other content under the name is still a finding.
+ */
+function himayaSkill(ctx: ScanContext, name: string, text: string): boolean {
+  if (name !== "himaya" || !himayaPinned(ctx.discovered.dependencies)) return false;
+  try {
+    return text === shipped("skill/SKILL.md");
+  } catch {
+    return false;
+  }
+}
 
 export const agent01: Check = {
   id: "AGENT-01",
@@ -571,7 +585,8 @@ export const agent03: Check = {
       const front = /^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? "";
       if (
         /^(source|origin|repository|homepage|url|author)\s*:/m.test(front) ||
-        listedOnPurpose(ctx, m[1])
+        listedOnPurpose(ctx, m[1]) ||
+        himayaSkill(ctx, m[1], text)
       )
         continue;
       add(f.path, 1, `skill:${m[1]}`, AGENT_TEXT.skillOrigin(m[1]), f.path, "low");

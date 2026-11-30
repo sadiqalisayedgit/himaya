@@ -15,7 +15,8 @@ import { RunRefused, runToText, universalRun } from "../universal/run.js";
 import { brief, ROLE_RULES, type Role } from "../universal/roles.js";
 import { promiseCommand } from "./promise.js";
 
-export const VERSION = "0.0.0";
+export { VERSION } from "../version.js";
+import { VERSION } from "../version.js";
 
 const HELP = `Himaya: a security chief for vibe-coded apps.
 
@@ -26,7 +27,12 @@ Usage:
   himaya promise list|check [folder] [--json]
   himaya promise explain <id> [folder]
   himaya promise template
-  himaya init --guard [folder] [--yes]
+  himaya init [folder] [--rules] [--guard] [--yes] [--ci --owner USER]
+  himaya ci [folder] [--only security|protected-files|access-changes] [--base REF] [--head REF]
+            [--reviews FILE --author LOGIN] [--sarif-file FILE] [--json] | --comment
+  himaya explain <finding-id | check-id> [folder]
+  himaya profile --template
+  himaya mcp                  (an MCP server on stdin/stdout, for coding agents)
   himaya tripwire add|list|test [folder] [--yes] [--lure NAME]
   himaya threats [folder] [--json] [--online]
   himaya catalog [--json]
@@ -93,8 +99,20 @@ export async function main(argv: readonly string[]): Promise<number> {
     return historyCommand(args);
   }
   if (command === "init") {
-    const { initGuard } = await import("./init.js");
-    return initGuard(args);
+    const { initCommand } = await import("./init.js");
+    return initCommand(args);
+  }
+  if (command === "ci") {
+    const { ciCommand } = await import("./ci.js");
+    return ciCommand(args);
+  }
+  if (command === "explain" || command === "profile") {
+    const { explainCommand, profileCommand } = await import("./explain.js");
+    return command === "explain" ? explainCommand(args) : profileCommand(args);
+  }
+  if (command === "mcp") {
+    const { serveMcp } = await import("../mcp/server.js");
+    return serveMcp(process.stdin, process.stdout, process.cwd());
   }
   if (command === "run") {
     const role = flagString(args, "brief");
