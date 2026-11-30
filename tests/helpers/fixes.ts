@@ -11,7 +11,12 @@ import { FIX_SPECS } from "../../src/fixes/registry.js";
 import { isPromiseKey, promiseIdOf, promiseSpec } from "../../src/proofs/promise.js";
 import { unifiedPatch, type FileEdit } from "../../src/fixes/diff.js";
 import { holdBackSecrets } from "../../src/fixes/secrets.js";
-import { defaultTreeFor, planProof, verifyFix, type VerifyOutcome } from "../../src/proofs/engine.js";
+import {
+  defaultTreeFor,
+  planProof,
+  verifyFix,
+  type VerifyOutcome,
+} from "../../src/proofs/engine.js";
 import { writeProof } from "../../src/proofs/file.js";
 import type { FixPatch, FixSpec } from "../../src/proofs/types.js";
 import { scratchDir } from "./fixture.js";

@@ -48,7 +48,12 @@ const DEFAULT_BASES = ["origin/HEAD", "origin/main", "main", "origin/master", "m
  * which default names exist (in order of preference), HEAD's history, and the base's history.
  */
 export function defaultBaseCommit(root: string): string | null {
-  const listed = historyGit(root, "rev-list", ["--no-walk=unsorted", "--ignore-missing", ...DEFAULT_BASES, "--"]);
+  const listed = historyGit(root, "rev-list", [
+    "--no-walk=unsorted",
+    "--ignore-missing",
+    ...DEFAULT_BASES,
+    "--",
+  ]);
   const first = (listed ?? "").split("\n").find((l) => /^[0-9a-f]{40}$/.test(l));
   if (!first) return null;
   const ancestors = new Set((historyGit(root, "rev-list", [first, "--"]) ?? "").split("\n"));
