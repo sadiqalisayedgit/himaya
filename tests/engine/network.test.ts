@@ -38,6 +38,9 @@ const PROCESS_ALLOWED = new Set<string>([
   "engine/git.ts",
   // Starts himaya/ branches and commits Himaya's own files (tripwires, fixes); never main.
   "engine/git-branch.ts",
+  // M9's proof harness: runs the app's own handlers in a separate Node process (stand-in clients,
+  // network modules refused); its computed import is in the runner script it writes for that process.
+  "proofs/harness/run.ts",
 ]);
 const PROCESS = [
   /from\s+["'](node:)?child_process["']/,
