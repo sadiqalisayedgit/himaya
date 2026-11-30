@@ -31,7 +31,8 @@ Usage:
   himaya threats [folder] [--json] [--online]
   himaya catalog [--json]
   himaya shield list|test [folder] | add <advisory> [folder] [--yes] | remove <advisory> [folder] [--yes]
-  himaya verify SHIELD:<advisory> [folder]
+  himaya fix <finding-id | check-id> [folder] --plan | --patch
+  himaya verify <finding-id | check-id | SHIELD:<advisory>> [folder]
   himaya watch add|list|status|test|remove [folder] [--yes]
   himaya surfaces [folder] [--json] [--max-surfaces N]
   himaya hunt check <candidates.json> [folder] [--json] | confirm <id> [folder] | dismiss <id> [folder] [--reason TEXT]
@@ -68,6 +69,10 @@ export async function main(argv: readonly string[]): Promise<number> {
   if (command === "watch") {
     const { watchCommand } = await import("./watch.js");
     return watchCommand(args);
+  }
+  if (command === "fix") {
+    const { fixCommand } = await import("./fix.js");
+    return fixCommand(args);
   }
   if (command === "shield" || command === "verify") {
     const { shieldCommand, verifyCommand } = await import("./shield.js");

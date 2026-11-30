@@ -11,9 +11,11 @@ export class CantCheck extends Error {}
 
 export type Principal = {
   label: string;
-  role: "anon" | "authenticated";
+  role: "anon" | "authenticated" | "service_role";
   sub?: string;
   appMetadata?: Record<string, unknown>;
+  /** What the user wrote about themselves (editable by them; proofs test rules that trust it). */
+  userMetadata?: Record<string, unknown>;
 };
 export type Row = Record<string, unknown>;
 
@@ -188,13 +190,13 @@ export class World {
     try {
       await this.db.exec(`set local role ${who.role}`);
       const claims =
-        who.role === "anon"
-          ? { role: "anon" }
+        who.role === "anon" || who.role === "service_role"
+          ? { role: who.role }
           : {
               sub: who.sub,
               role: "authenticated",
               app_metadata: who.appMetadata ?? {},
-              user_metadata: {},
+              user_metadata: who.userMetadata ?? {},
             };
       await this.db.query("select set_config('request.jwt.claims', $1, true)", [
         JSON.stringify(claims),
@@ -434,6 +436,7 @@ export class World {
 }
 
 export const VISITOR: Principal = { label: "a visitor who isn't signed in", role: "anon" };
+export const SERVER: Principal = { label: "the app's server (service role)", role: "service_role" };
 export const signedIn = (label: string, sub: string): Principal => ({
   label,
   role: "authenticated",

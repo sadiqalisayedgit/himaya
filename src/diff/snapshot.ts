@@ -32,10 +32,13 @@ export type Snapshot = { dir: string; dispose: () => void; truncated?: boolean }
  * The files a snapshot keeps, in the same order on both sides: migrations and himaya.md first,
  * then everything else by path; at most MAX_FILES.
  */
-function choose<T extends { path: string }>(all: readonly T[]): { files: T[]; truncated: boolean } {
+function choose<T extends { path: string }>(
+  all: readonly T[],
+  everything = false,
+): { files: T[]; truncated: boolean } {
   const rank = (p: string) => (/^supabase\/migrations\/|(^|\/)himaya\.md$/.test(p) ? 0 : 1);
   const sorted = all
-    .filter((f) => SNAPSHOT_FILES.test(f.path) && !SKIP.test(f.path))
+    .filter((f) => (everything || SNAPSHOT_FILES.test(f.path)) && !SKIP.test(f.path))
     .sort(
       (a, b) => rank(a.path) - rank(b.path) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
     );
@@ -91,8 +94,15 @@ export function treeFromLog(root: string, commit: string): Map<string, string> |
   return null;
 }
 
-/** Copies the relevant files of `commit` into a temporary folder. */
-export async function snapshotAt(root: string, commit: string): Promise<Snapshot> {
+/**
+ * Copies the relevant files of `commit` into a temporary folder (every tracked file with
+ * `everything`, as `verify` needs for the default branch).
+ */
+export async function snapshotAt(
+  root: string,
+  commit: string,
+  everything = false,
+): Promise<Snapshot> {
   if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error("A snapshot needs a full commit id.");
   const dir = mkdtempSync(join(tmpdir(), "himaya-snapshot-"));
   // The file list comes from one read of the history (path → blob id along HEAD's first-parent
@@ -115,7 +125,7 @@ export async function snapshotAt(root: string, commit: string): Promise<Snapshot
     };
     walk("");
   }
-  const { files, truncated } = choose(found);
+  const { files, truncated } = choose(found, everything);
   // Files known by blob id are read in one git process; the rest one `show` each.
   const byId = await blobsAsync(
     root,

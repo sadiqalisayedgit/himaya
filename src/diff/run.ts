@@ -43,6 +43,11 @@ export type DiffResult = {
 
 const DEFAULT_BASES = ["origin/HEAD", "origin/main", "main", "origin/master", "master"];
 
+/** Where this branch left the default branch (the merge base), or null without one. */
+export function defaultBaseCommit(root: string): string | null {
+  return DEFAULT_BASES.map((b) => mergeBase(root, b)).find((x) => x !== null) ?? null;
+}
+
 /** Base defaults to the merge base with the default branch; head defaults to the working tree. */
 export async function consequenceDiff(
   root: string,

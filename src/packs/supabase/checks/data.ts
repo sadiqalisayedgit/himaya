@@ -306,7 +306,7 @@ export const data03: Check = {
 
 // ---------- DATA-04 ----------
 
-const PROTECTED = new Set([
+export const PROTECTED_COLUMNS: ReadonlySet<string> = new Set([
   "role",
   "is_admin",
   "admin",
@@ -341,7 +341,8 @@ export const data04: Check = {
       const cols = t.columns
         .map((col) => col.name)
         .filter(
-          (col) => PROTECTED.has(col) || listed.some(([tt, cc]) => tt === t.name && cc === col),
+          (col) =>
+            PROTECTED_COLUMNS.has(col) || listed.some(([tt, cc]) => tt === t.name && cc === col),
         );
       if (!cols.length) continue;
       const owners = [

@@ -93,8 +93,8 @@ export async function verifyCommand(args: Args): Promise<number> {
   const [id, folder = "."] = args.positionals;
   const m = /^SHIELD:(.+)$/i.exec(id ?? "");
   if (!m?.[1]) {
-    process.stderr.write(SHIELD_CLI.verifyLater);
-    return 1;
+    const { verifyFindingCommand } = await import("./fix.js");
+    return verifyFindingCommand(args);
   }
   try {
     return printCases(await testShields(folder, shippedShields(), { only: m[1] }));

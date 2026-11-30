@@ -1,0 +1,138 @@
+/**
+ * `himaya fix <id> --plan | --patch` and `himaya verify <id>` (ARCHITECTURE: Proving fixes).
+ * `fix --plan` writes the engine's proof file; `fix --patch` writes a patch file under
+ * .himaya/patches/ and never edits the project's code (CLAUDE.md rule 3).
+ */
+import { existsSync, lstatSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import type { Args } from "./args.js";
+import { stripControl } from "../engine/text.js";
+import { maskSecrets } from "../engine/mask.js";
+import { checkInfo } from "../engine/checks-list.js";
+import { FIX_SPECS } from "../fixes/registry.js";
+import { unifiedPatch } from "../fixes/diff.js";
+import { checkOf, planProof, verifyFix } from "../proofs/engine.js";
+import { writeProof, proofPath } from "../proofs/file.js";
+import { Tree } from "../proofs/tree.js";
+import { FixRefused, type FixSpec } from "../proofs/types.js";
+import { FIX_TEXT } from "../copy/fixes.js";
+
+const out = (s: string) => process.stdout.write(s);
+const clean = (s: string) => maskSecrets(stripControl(s));
+
+function specFor(id: string): FixSpec {
+  const spec = FIX_SPECS.get(checkOf(id));
+  if (!spec) throw new FixRefused(FIX_TEXT.unknownCheck(clean(id)));
+  return spec;
+}
+
+export const PATCH_DIR = ".himaya/patches";
+
+export async function fixCommand(args: Args): Promise<number> {
+  const [id, folder = "."] = args.positionals;
+  const plan = args.flags.has("plan");
+  const patch = args.flags.has("patch");
+  if (!id || plan === patch) {
+    process.stderr.write(FIX_TEXT.usage);
+    return 2;
+  }
+  const root = resolve(folder);
+  const tree = new Tree(root, FIX_TEXT.fixBranch);
+  try {
+    const spec = specFor(id);
+    const title = checkInfo(spec.checkId)?.title ?? spec.checkId;
+    if (plan) {
+      const p = await planProof(tree, spec, id);
+      const written = writeProof(root, spec.checkId, p.text);
+      out(
+        [
+          FIX_TEXT.planHeading(spec.checkId, title),
+          "",
+          ...spec.steps.map((s, i) => `${i + 1}. ${s}`),
+          "",
+          FIX_TEXT.planFindings(p.findings.length),
+          ...p.findings.map(
+            (f) => `- ${clean(f.id)} at ${clean(f.location.file)}:${f.location.line}`,
+          ),
+          "",
+          FIX_TEXT.planProof(written[0] ?? proofPath(spec.checkId)),
+          FIX_TEXT.planCore,
+          ...p.data.core.map((c) => `- ${clean(c)}`),
+          ...(p.data.legit.length
+            ? [FIX_TEXT.planLegit, ...p.data.legit.map((c) => `- ${clean(c)}`)]
+            : []),
+          FIX_TEXT.planHeldOut(p.data.heldOutPool),
+          "",
+          FIX_TEXT.planNext(spec.checkId),
+          "",
+        ].join("\n"),
+      );
+      return 0;
+    }
+    const findings = await tree.findings(spec.checkId);
+    if (!findings.length) throw new FixRefused(FIX_TEXT.noFindings(spec.checkId, tree.label));
+    const result = await spec.patch(findings, tree);
+    if (!result) {
+      out(
+        `${FIX_TEXT.noPatch(spec.checkId)}\n${spec.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n`,
+      );
+      return 1;
+    }
+    const rel = `${PATCH_DIR}/${spec.checkId}.patch`;
+    const abs = join(root, rel);
+    if (existsSync(abs) && lstatSync(abs).isSymbolicLink())
+      throw new FixRefused(`Refusing to write through a link: ${rel}`);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, unifiedPatch(result.edits));
+    out(
+      [
+        FIX_TEXT.patchWritten(rel),
+        ...(result.humanSteps.length
+          ? ["", FIX_TEXT.humanSteps, ...result.humanSteps.map((h) => `- ${h}`)]
+          : []),
+        "",
+      ].join("\n"),
+    );
+    return 0;
+  } catch (e) {
+    if (e instanceof FixRefused) {
+      process.stderr.write(`${clean(e.message)}\n`);
+      return 1;
+    }
+    throw e;
+  } finally {
+    await tree.dispose();
+  }
+}
+
+export async function verifyFindingCommand(args: Args): Promise<number> {
+  const [id, folder = "."] = args.positionals;
+  if (!id) {
+    process.stderr.write(FIX_TEXT.usage);
+    return 2;
+  }
+  try {
+    const spec = specFor(id);
+    const r = await verifyFix(resolve(folder), id, spec);
+    const show = (ok: boolean | undefined, name: string) => `${ok ? "✓" : "✗"} ${clean(name)}`;
+    out(
+      [
+        ...r.core.map((c) => show(c.after?.held === true && c.before?.held === false, c.name)),
+        ...r.heldOut.map((h) => `${show(h.after?.held === true, h.name)} (held-out)`),
+        ...r.legit.map((l) => `${show(l.after?.held === true, l.name)} (legitimate use)`),
+        "",
+        ...r.problems.map((p) => `- ${clean(p)}`),
+        r.line,
+        r.passed ? FIX_TEXT.verifyPassed : FIX_TEXT.verifyFailed(r.problems.length),
+        "",
+      ].join("\n"),
+    );
+    return r.passed ? 0 : 1;
+  } catch (e) {
+    if (e instanceof FixRefused) {
+      process.stderr.write(`${clean(e.message)}\n`);
+      return 1;
+    }
+    throw e;
+  }
+}
