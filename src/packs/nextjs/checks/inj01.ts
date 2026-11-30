@@ -21,6 +21,26 @@ import {
 import { copyFor } from "../../../copy/checks.js";
 import { authHelpers, checksLogin, resolveCall } from "../auth.js";
 import { serverFunctions } from "./access.js";
+import {
+  FILTER_TEXT_HELPER,
+  PUBLIC_URL_HELPER,
+  hasHimayaGuard,
+} from "../../../engine/himaya-guards.js";
+
+const escapeRe = (s: string) => s.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&");
+
+/** Every `${…}` in a filter's text goes through Himaya's escaper. */
+function allEscaped(argText: string): boolean {
+  const holes = [...argText.matchAll(/\$\{([^}]*)\}/g)].map((m) => m[1] ?? "");
+  return holes.length > 0 && holes.every((h) => /^\s*himayaFilterText\(/.test(h));
+}
+
+/** The fetch is refused unless `if (!himayaPublicUrl(<the same address>))` comes first. */
+function publicOnly(fnText: string, argText: string): boolean {
+  return new RegExp(
+    `if\\s*\\(\\s*!himayaPublicUrl\\(\\s*${escapeRe(argText.trim())}\\s*\\)\\s*\\)`,
+  ).test(fnText);
+}
 
 export type Kind = "query" | "html" | "shell" | "fetch" | "file";
 export type Sink = { kind: Kind; node: Node; args: Node[] };
@@ -163,11 +183,22 @@ export function hostTainted(fn: Node, arg: Node, tainted: Tainted, depth = 0): b
   return tainted(arg);
 }
 
-/** The guard that makes a sink safe, read from the function around it. */
-export function guarded(kind: Kind, rawFnText: string, rawArgText: string): boolean {
+/**
+ * The guard that makes a sink safe, read from the function around it. Himaya's own helpers count
+ * only when the file holds them exactly as Himaya writes them (engine/himaya-guards.ts).
+ */
+export function guarded(kind: Kind, rawFnText: string, rawArgText: string, fileText = ""): boolean {
   // A guard named only in a comment ("// TODO DOMPurify") guards nothing.
   const fnText = stripComments(rawFnText);
   const argText = stripComments(rawArgText);
+  if (kind === "query" && hasHimayaGuard(fileText, FILTER_TEXT_HELPER) && allEscaped(argText))
+    return true;
+  if (
+    kind === "fetch" &&
+    hasHimayaGuard(fileText, PUBLIC_URL_HELPER) &&
+    publicOnly(fnText, argText)
+  )
+    return true;
   if (kind === "html")
     return /DOMPurify|sanitize(Html)?\(|sanitizeHtml|escapeHtml|xss\(/.test(argText + fnText);
   if (kind === "fetch")
@@ -215,7 +246,9 @@ function hitsIn(
     const reach = s.args.filter((a) =>
       s.kind === "fetch" ? hostTainted(fn, a, tainted) : tainted(a) && !narrowed(fn, a),
     );
-    if (!reach.length || guarded(s.kind, fnText, reach.map((a) => a.getText()).join(" "))) continue;
+    const argText = reach.map((a) => a.getText()).join(" ");
+    if (!reach.length || guarded(s.kind, fnText, argText, fn.getSourceFile().getFullText()))
+      continue;
     out.push({ file, node: s.node, kind: s.kind });
   }
   return out;

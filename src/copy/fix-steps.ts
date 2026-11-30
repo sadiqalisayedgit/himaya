@@ -154,3 +154,37 @@ updates:
     "Pin exact versions and note why each new dependency was added.",
   ],
 } as const;
+
+export const CODE_FIX = {
+  adminRole:
+    "Give admins their role from the server (app_metadata in Supabase, or the admin flag in your profiles table set by server code); users can't edit either.",
+  middlewareNote: "Change the login path here if yours isn't /login.",
+  loginPage: "Make sure the app has a login page at /login (or change the path in middleware.ts).",
+  companyEmails:
+    "For an internal tool, limit sign-ups to your company's email domain in Supabase Auth settings.",
+  logErrors:
+    "Errors still need to reach you: log them on the server with logSafe (no secrets or personal details), never in the response.",
+  access01: [
+    "Check the login at the top of the handler with the project's own server-side client, and refuse with 401.",
+    "Record the refusal as a security event.",
+  ],
+  access02: [
+    "Add a server-side requireAdmin() that reads the role from data the user can't edit.",
+    "Call it in every admin action, and in a server layout around admin pages.",
+  ],
+  access03: [
+    "Require a login, and add an owner filter (the row's owner = the signed-in user) to the query.",
+    "Keep row security on the table too (DATA-01).",
+  ],
+  access04: ["Allow only paths on your own site in the login redirect; anything else goes to /."],
+  access05: [
+    "Add a login gate in middleware for every page and route, except the login page and public assets.",
+  ],
+  inj01: [
+    "Escape text that goes into a PostgREST filter (or use .eq() / .ilike() with the value).",
+    "Let the server fetch only public internet addresses, and don't follow redirects.",
+  ],
+  hard06: [
+    "Return a generic message instead of the error's details; log the details on the server.",
+  ],
+} as const;
