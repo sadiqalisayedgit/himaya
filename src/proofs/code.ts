@@ -144,10 +144,14 @@ export const consoleLines = (r: HarnessResult) =>
 
 export const call = (r: HarnessResult, i = 0): CallResult => r.calls[i] ?? { thrown: "no result" };
 export const status = (r: HarnessResult, i = 0) => call(r, i).status ?? 0;
-/** Refused: a 4xx response, a thrown error, a redirect away (login) or not-found. */
-export const refused = (c: CallResult) =>
+/**
+ * Refused: a 4xx response. For a server action or a page, a thrown error, a redirect away or
+ * not-found also refuses; for a route a thrown error is a crash (a 500), never a refusal.
+ */
+export const refused = (c: CallResult, kind: "route" | "function") =>
   (c.status !== undefined && c.status >= 400 && c.status < 500) ||
-  (c.status === undefined &&
+  (kind === "function" &&
+    c.status === undefined &&
     (c.thrown !== undefined || c.redirect !== undefined || c.notFound === true));
 export const ok = (c: CallResult) =>
   c.status !== undefined && c.status >= 200 && c.status < 300 && c.thrown === undefined;

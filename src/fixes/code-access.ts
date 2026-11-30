@@ -20,6 +20,7 @@ import {
   urlFor,
   writes,
   rpcs,
+  refused,
   type CodeProbe,
   type Credential,
   type HarnessCall,
@@ -284,7 +285,10 @@ const access01: FixSpec = {
           legit: false,
           case: { calls: [callAs(ref, cred, body, args)] },
           judge: (r) =>
-            writes(r).length === 0 && rpcs(r).length === 0 && (r.calls[0] ? !ok(r.calls[0]) : true),
+            writes(r).length === 0 &&
+            rpcs(r).length === 0 &&
+            !!r.calls[0] &&
+            refused(r.calls[0], ref.kind === "action" ? "function" : "route"),
         });
       probes.push({
         name: `a signed-in customer can still use ${where(ref)}`,

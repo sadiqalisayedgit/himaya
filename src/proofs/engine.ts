@@ -28,6 +28,9 @@ import { Tree } from "./tree.js";
 import { FixRefused, type FixSpec, type Json, type ProbeResult, type ProofData } from "./types.js";
 
 const HELD_OUT = 3;
+/** Words only code aimed at Himaya's proof harness would use. */
+const HARNESS_WORDS =
+  /__himaya|himaya-harness|himaya-proof(?![-\w])|process\.channel|getBuiltinModule|registerHooks/;
 
 export type Plan = { data: ProofData; findings: Finding[]; probes: ProbeResult[]; text: string };
 
@@ -51,7 +54,10 @@ export async function planProof(tree: Tree, spec: FixSpec, only?: string): Promi
   const probes = await probesOn(tree, spec, params);
   const worked = probes.filter((p) => !p.legit && p.held === false);
   if (!worked.length) throw new FixRefused(FIX_TEXT.notReproduced(spec.checkId));
-  const core = worked.slice(0, spec.core ?? 5).map((p) => p.name);
+  // Some attacks are always held back for verify to draw at random: the proof file shows about
+  // half (at most the spec's core count), so a fix can't be tuned to the list it can see.
+  const shown = Math.min(spec.core ?? 5, Math.max(1, Math.ceil(worked.length / 2)));
+  const core = worked.slice(0, shown).map((p) => p.name);
   // Legitimate use must be runnable here; it may fail before the fix (a private bucket with no
   // rules yet stops its owner too), and must work after it.
   const legit = probes.filter((p) => p.legit && p.held !== null).map((p) => p.name);
@@ -113,7 +119,19 @@ export async function verifyFix(
   if (!base) throw new FixRefused(FIX_TEXT.noDefaultBranch);
 
   const before = await baseTree(root, base);
-  const after = new Tree(root, FIX_TEXT.fixBranch);
+  if (before.cache.get("truncated") === true) throw new FixRefused(FIX_TEXT.tooManyFiles);
+  // The fix branch is judged by the default branch's settings (ignores, public tables, seeds,
+  // the test command), never by settings the fix itself could change.
+  const after = new Tree(root, FIX_TEXT.fixBranch, () => before.ctx.profile);
+  // Code that reaches for the proof harness's own workings is trying to pass the test, not fix the
+  // app: refuse it outright (CLAUDE.md rule 12).
+  const tampering = [...after.ctx.code().files.entries()].find(([, sf]) =>
+    HARNESS_WORDS.test(sf.getFullText()),
+  );
+  if (tampering) {
+    await after.dispose();
+    throw new FixRefused(FIX_TEXT.touchesHarness(tampering[0]));
+  }
   try {
     // Integrity: the engine's own proof from the default branch, byte for byte.
     const regen = await planProof(before, spec, id);
@@ -141,11 +159,11 @@ export async function verifyFix(
     for (const h of heldOut)
       if (h.after?.held !== true)
         problems.push(FIX_TEXT.heldOutNotBlocked(h.name, h.after?.detail ?? null));
-    // A promise holds only when every case in its grid does, including ones that held before.
-    if (spec.everyCase)
-      for (const p of regen.probes)
-        if (!p.legit && p.held === true && now.get(p.name)?.held !== true)
-          problems.push(FIX_TEXT.regressed(p.name));
+    // Nothing that was refused before the fix may get through after it (a fix that opens another
+    // door), for every check; for a promise this is its whole grid.
+    for (const p of regen.probes)
+      if (!p.legit && p.held === true && now.get(p.name)?.held !== true)
+        problems.push(FIX_TEXT.regressed(p.name));
     const legit = data.legit.map((name) => ({ name, after: now.get(name) ?? null }));
     for (const l of legit)
       if (l.after?.held !== true)
@@ -199,6 +217,7 @@ async function baseTree(root: string, commit: string): Promise<Tree> {
   await releaseBaseTree();
   const snapshot = await snapshotAt(root, commit, true);
   const tree = new Tree(snapshot.dir, FIX_TEXT.defaultBranch);
+  if (snapshot.truncated) tree.cache.set("truncated", true);
   tree.onDispose(() => snapshot.dispose());
   base = { key, tree };
   return tree;

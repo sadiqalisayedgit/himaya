@@ -26,7 +26,7 @@ describe("handler fixes on vulnerable-store", () => {
 
   it("ACCESS-04's proof tries every way out of the site it names", async () => {
     const r = await fixEndToEnd(fx.dir, "ACCESS-04");
-    expect(r.core.length).toBeGreaterThanOrEqual(5);
+    expect(r.core.length + r.heldOut.length).toBeGreaterThanOrEqual(5);
     expect(r.legit.map((l) => l.name)).toEqual([
       "the login link still returns a user to /orders",
       "the login link still returns a user to /orders?id=5",

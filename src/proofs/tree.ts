@@ -6,6 +6,7 @@
 import type { ScanContext } from "../engine/context.js";
 import type { Finding } from "../engine/finding.js";
 import type { Schema } from "../engine/schema.js";
+import type { Profile } from "../engine/profile.js";
 import { createContext } from "../engine/scan.js";
 import { PACKS } from "../packs/index.js";
 import { ignoreEntryFor } from "../engine/rank.js";
@@ -21,11 +22,18 @@ export class Tree {
     readonly dir: string,
     /** What the tree is, for messages: "the default branch" or "the fix branch". */
     readonly label: string,
+    /**
+     * The owner's settings to use instead of this tree's own himaya.md. `verify` reads them from the
+     * default branch: a fix branch can't ignore its own finding, change what counts as public, or
+     * swap the test command (CLAUDE.md rules 12 and 16).
+     */
+    private readonly profileFrom?: () => Profile,
   ) {}
 
   get ctx(): ScanContext {
     this.made ??= (() => {
       const c = createContext(this.dir, { online: false });
+      if (this.profileFrom) c.ctx.profile = this.profileFrom();
       return { ctx: c.ctx, dispose: c.dispose };
     })();
     return this.made.ctx;

@@ -73,9 +73,11 @@ export async function fixCommand(args: Args): Promise<number> {
       );
       return 0;
     }
-    const findings = await openFindings(tree, spec);
-    if (!findings.length) throw new FixRefused(FIX_TEXT.noFindings(spec.checkId, tree.label));
-    const result = await spec.patch(findings, tree);
+    // Planned on the default branch, like the proof, so the patch and the proof cover the same findings.
+    const from = (await defaultTreeFor(root)) ?? tree;
+    const findings = await openFindings(from, spec);
+    if (!findings.length) throw new FixRefused(FIX_TEXT.noFindings(spec.checkId, from.label));
+    const result = await spec.patch(findings, from);
     if (!result) {
       out(
         `${FIX_TEXT.noPatch(spec.checkId)}\n${spec.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n`,
@@ -87,7 +89,7 @@ export async function fixCommand(args: Args): Promise<number> {
     if (existsSync(abs) && lstatSync(abs).isSymbolicLink())
       throw new FixRefused(`Refusing to write through a link: ${rel}`);
     mkdirSync(dirname(abs), { recursive: true });
-    const split = holdBackSecrets(result.edits, tree.ctx.knownSecrets);
+    const split = holdBackSecrets(result.edits, from.ctx.knownSecrets);
     writeFileSync(abs, unifiedPatch(split.patch));
     out(
       [
@@ -95,7 +97,7 @@ export async function fixCommand(args: Args): Promise<number> {
         ...split.heldBack.flatMap((e) => [
           "",
           FIX_TEXT.heldBack(clean(e.path)),
-          maskedChange(e, tree.ctx.knownSecrets).trimEnd(),
+          maskedChange(e, from.ctx.knownSecrets).trimEnd(),
         ]),
         ...(result.humanSteps.length
           ? ["", FIX_TEXT.humanSteps, ...result.humanSteps.map((h) => `- ${h}`)]

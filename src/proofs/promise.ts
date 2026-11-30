@@ -58,7 +58,6 @@ export function promiseSpec(id: string): FixSpec {
     checkId: key,
     kind: "database",
     title: `Promise ${id}`,
-    everyCase: true,
     steps: PROMISE_FIX.steps,
     async findings(tree) {
       const p = promiseIn(tree, id);

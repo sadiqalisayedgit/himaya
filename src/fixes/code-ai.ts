@@ -20,6 +20,7 @@ import {
   ok,
   pays,
   razorpaySignature,
+  refused,
   runCodeProbes,
   urlFor,
   writes,
@@ -991,12 +992,7 @@ const hard03: FixSpec = {
         writes(r).length === 0 && aiCalls(r).length === 0 && pays(r).length === 0;
       const refusedInput = (r: HarnessResult) => {
         const c = r.calls[0];
-        return (
-          !!c &&
-          (c.thrown !== undefined ||
-            (c.status !== undefined && c.status >= 400 && c.status < 500)) &&
-          nothingDone(r)
-        );
+        return !!c && refused(c, ref.kind === "action" ? "function" : "route") && nothingDone(r);
       };
       const first = names[0] ?? "";
       const cases: [string, Record<string, Json>][] = [

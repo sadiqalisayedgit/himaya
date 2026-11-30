@@ -127,6 +127,20 @@ describe("verify --together", () => {
     expect(worktrees()).toBe(before);
   }, 180_000);
 
+  it("a merge that widens access fails, even when every listed proof passes", async () => {
+    await branch("DATA-01", "himaya/t-rls");
+    await branch("DATA-05", "himaya/t-definer", (dir) =>
+      writeFileSync(
+        join(dir, "supabase/migrations/20260915000009_open.sql"),
+        `create policy "reviews: anyone edits" on public.reviews for update to anon using (true);\n`,
+      ),
+    );
+    const r = await verifyTogether(fx.dir, ["himaya/t-rls", "himaya/t-definer"]);
+    expect(r.proofs.every((p) => p.outcome?.passed === true)).toBe(true);
+    expect(r.passed).toBe(false);
+    expect(r.problems.some((p) => /widen access|Fix now problem/.test(p))).toBe(true);
+  }, 180_000);
+
   it("two fixes that work together pass together", async () => {
     await branch("DATA-01", "himaya/rls-2");
     await branch("DATA-05", "himaya/definer");

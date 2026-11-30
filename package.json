@@ -8,6 +8,10 @@
   "bin": {
     "himaya": "dist/cli/index.js"
   },
+  "exports": {
+    "./proof": "./dist/proofs/runtime.js",
+    "./package.json": "./package.json"
+  },
   "engines": {
     "node": ">=22"
   },

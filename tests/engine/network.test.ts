@@ -50,6 +50,9 @@ const PROCESS = [
 
 const HARNESS = "proofs/harness/run.ts";
 const FETCH_SWAP = "globalThis.fetch = async (input, init) => {";
+/** The harness takes the browser-style sockets away from the app's code: it names them to remove them. */
+const SOCKETS_GONE =
+  'for (const g of ["WebSocket", "EventSource", "WebSocketStream"]) try { Object.defineProperty(globalThis, g, { value: undefined, configurable: false, writable: false }); } catch {}';
 
 /** Template files written into users' apps may send alerts (tripwires, pattern alerts) from the user's app. */
 const ALLOWED = new Set(["net/registry.ts"]);
@@ -66,7 +69,7 @@ describe("network use (product rule 4)", () => {
       // The proof harness replaces fetch with its recording stand-in (tested below); that one line only.
       const text = readFileSync(file, "utf8")
         .split("\n")
-        .filter((l) => !(rel === HARNESS && l.trim() === FETCH_SWAP))
+        .filter((l) => !(rel === HARNESS && (l.trim() === FETCH_SWAP || l.trim() === SOCKETS_GONE)))
         .join("\n");
       for (const re of NETWORK) if (re.test(text)) offenders.push(`${rel}: ${re.source}`);
     }

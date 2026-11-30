@@ -19,7 +19,7 @@ import { defaultBaseCommit, consequenceDiff } from "../diff/run.js";
 import { scan } from "../engine/scan.js";
 import { isRecord, parseJson } from "../engine/configs.js";
 import { FIX_SPECS } from "../fixes/registry.js";
-import { checkOf, verifyFix, type VerifyOutcome } from "./engine.js";
+import { checkOf, defaultTreeFor, verifyFix, type VerifyOutcome } from "./engine.js";
 import { PROOFS_RECORD, readProofRecord } from "./file.js";
 import { isPromiseKey, promiseIdOf, promiseSpec } from "./promise.js";
 import { FixRefused, type FixSpec } from "./types.js";
@@ -102,10 +102,32 @@ export async function verifyTogether(
         problems.push(FIX_TEXT.togetherFailed(key, message));
       }
     }
+    // The merge as a whole: nothing new in Fix now, no promise newly broken, no access widened.
     const scanned = await scan(dir, { online: false });
+    const baseTree = await defaultTreeFor(root);
+    const baseline = await scan(baseTree?.dir ?? dir, { online: false });
+    // Against every finding the default branch has, not just its Fix now list: that list shows at
+    // most three, so a known problem moves up once the fixes close the ones above it.
+    const had = new Set(baseline.findings.map((f) => f.id));
+    for (const i of scanned.ranked.fixNow)
+      for (const f of i.findings)
+        if (!had.has(f.id))
+          problems.push(
+            FIX_TEXT.togetherNewFixNow(f.title, `${f.location.file}:${f.location.line}`),
+          );
+    const wasBroken = new Set(
+      baseline.promises.filter((p) => p.status === "broken").map((p) => p.id),
+    );
+    for (const p of scanned.promises)
+      if (p.status === "broken" && !wasBroken.has(p.id))
+        problems.push(FIX_TEXT.togetherPromise(p.id));
     let changes = 0;
     try {
-      changes = (await consequenceDiff(dir)).changes.length;
+      const diff = await consequenceDiff(dir);
+      changes = diff.changes.length;
+      for (const c of diff.changes)
+        if (c.kind === "wider" || c.kind === "broken-promise")
+          problems.push(FIX_TEXT.togetherWider(c.sentence));
     } catch {
       changes = 0;
     }

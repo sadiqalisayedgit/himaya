@@ -60,10 +60,18 @@ export const FIX_TEXT = {
         ? []
         : [r.ownTests ? "the project's own tests passed" : "the project's own tests failed"]),
     ].join(" · "),
+  touchesHarness: (file: string) =>
+    `${file} on this branch refers to the workings of Himaya's test harness, so verify refuses: a fix changes the app, never the test.`,
+  tooManyFiles:
+    "This project has more files than Himaya copies for the before-the-fix run (3,000), so verify can't test the default branch whole. Verify fixes on a smaller checkout.",
   togetherNeedsTwo: "verify --together needs at least two branches, separated by commas.",
   togetherConflict: (n: number) =>
     `The branches don't merge cleanly (${n} file${n === 1 ? "" : "s"} in conflict), so they can't be verified together. Fix them one after another instead.`,
   togetherFailed: (key: string, why: string) => `Together, ${key} no longer passes: ${why}`,
+  togetherNewFixNow: (title: string, where: string) =>
+    `Together, the branches add a Fix now problem the default branch doesn't have: ${title} (${where}).`,
+  togetherPromise: (id: string) => `Together, the branches break the promise ${id}.`,
+  togetherWider: (sentence: string) => `Together, the branches widen access: ${sentence}`,
   togetherHeading: (branches: readonly string[]) =>
     `VERIFY TOGETHER · ${branches.join(" + ")} (merged in a temporary copy; your branches are unchanged)`,
   togetherScan: (line: string, changes: number) =>
@@ -83,7 +91,7 @@ export const FIX_TEXT = {
   planHeldOut: (count: number) =>
     count
       ? `verify also runs up to 3 held-out variants, picked at random from ${count} more the engine keeps back.`
-      : "This check has no held-out variants beyond the ones above.",
+      : "This check has only one attack Himaya can reproduce here, so there's nothing to hold back.",
   planNext: (id: string) =>
     `Make the fix on a himaya/ branch, then run \`himaya verify ${id}\`. \`himaya fix ${id} --patch\` writes Himaya's own fix as a patch file when it has one.`,
   patchWritten: (path: string) =>

@@ -5,12 +5,15 @@
  * the case's log, and answers from the case's seeded data or scripted replies. Network modules
  * refuse outright, and `fetch` only records the address (CLAUDE.md product rule 2).
  *
- * Every module reads the case's state from `globalThis.__himaya`, set by the runner before each call.
+ * Every module reads the case's state through `state.mjs`, set by the runner before each case; the
+ * app's own code may not import it (the runner's hook refuses).
  */
 
 /** Shared helpers every stand-in imports. */
 const STATE = String.raw`
-export const H = () => globalThis.__himaya;
+let current = null;
+export const H = () => current;
+export function setState(s) { current = s; }
 export function log(entry) { H().log.push(entry); }
 export function missing(pkg, name) {
   const f = function () { throw new Error("Himaya has no stand-in for " + pkg + "." + name); };

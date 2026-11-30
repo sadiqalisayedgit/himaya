@@ -11,14 +11,14 @@
  *    project prints is trusted as a result.
  */
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
-import { pathToFileURL } from "node:url";
 import { ts } from "ts-morph";
 import type { Tree } from "../tree.js";
 import type { Json } from "../types.js";
+import { isRecord } from "../../engine/configs.js";
 import { BLOCKED_BUILTINS, MOCKS, NETWORK_SOURCE, STATE_SOURCE } from "./mocks.js";
 import { egressEnv } from "../../universal/egress.js";
 
@@ -73,24 +73,43 @@ export type LogEntry = Record<string, Json>;
 
 export type HarnessResult = { id: string; calls: CallResult[]; log: LogEntry[]; error?: string };
 
-const HOOKS = (root: string) => String.raw`
-const ROOT = ${JSON.stringify(root)};
-export async function resolve(specifier, context, next) {
-  const r = await next(specifier, context);
-  const parent = context.parentURL || "";
-  const m = /[?&]c=(\d+)/.exec(parent);
-  if (m && r.url.startsWith(ROOT) && !r.url.includes("?")) return { ...r, url: r.url + "?c=" + m[1], shortCircuit: true };
-  return r;
-}
-`;
-
+/**
+ * The child's entry point, written into the harness folder's own `__himaya/` (so the hook can tell
+ * Himaya's code from the app's). It runs with Node's permission model (read only the harness
+ * folder, write nothing, no processes or workers), takes network modules and globals away from the
+ * app's code, and talks to the engine only over a private IPC channel the app can't reach.
+ */
 const RUNNER = String.raw`
-import { register } from "node:module";
-import { readFileSync, writeFileSync } from "node:fs";
-register("./hooks.mjs", import.meta.url);
-const [casesPath, outPath] = process.argv.slice(2);
-const cases = JSON.parse(readFileSync(casesPath, "utf8"));
-const root = new URL("./", import.meta.url);
+import { registerHooks } from "node:module";
+const HIMAYA = new URL("./", import.meta.url).href;
+const ROOT = new URL("../", import.meta.url).href;
+const BLOCKED = new Set(["net", "tls", "http", "https", "http2", "dgram", "dns", "child_process", "worker_threads", "cluster", "inspector", "vm", "module", "repl", "wasi"]);
+const talk = typeof process.send === "function" ? process.send.bind(process) : null;
+const blockedName = (s) => BLOCKED.has(String(s).replace(/^node:/, "").split("/")[0]);
+if (!talk) process.exit(3);
+if (typeof registerHooks !== "function") { talk({ fatal: "Handler proofs need Node 22.15 or newer." }, undefined, undefined, () => process.exit(0)); }
+registerHooks({
+  resolve(specifier, context, next) {
+    const parent = context.parentURL || "";
+    const fromApp = parent.startsWith(ROOT) && !parent.startsWith(HIMAYA);
+    if (fromApp && blockedName(specifier)) throw new Error("Himaya proofs refuse " + specifier);
+    const r = next(specifier, context);
+    if (fromApp && r.url.startsWith(HIMAYA) && !r.url.startsWith(HIMAYA + "mocks/") && !r.url.startsWith(HIMAYA + "network.mjs")) throw new Error("Himaya proofs refuse " + specifier);
+    const m = /[?&]c=(\d+)/.exec(parent);
+    if (m && r.url.startsWith(ROOT) && !r.url.includes("?")) return { ...r, url: r.url + "?c=" + m[1], shortCircuit: true };
+    return r;
+  },
+});
+// Ways to the network or the process that don't go through an import.
+const builtin = process.getBuiltinModule;
+process.getBuiltinModule = (name) => { if (blockedName(name)) throw new Error("Himaya proofs refuse " + name); return builtin ? builtin.call(process, name) : undefined; };
+process.binding = () => { throw new Error("Himaya proofs refuse process.binding"); };
+process._linkedBinding = process.binding;
+for (const g of ["WebSocket", "EventSource", "WebSocketStream"]) try { Object.defineProperty(globalThis, g, { value: undefined, configurable: false, writable: false }); } catch {}
+// The engine keeps the last result it hears for each case, and the runner sends the real one only
+// after the case has finished, so a message the app's code forged earlier is overwritten.
+for (const k of ["send", "disconnect"]) try { Object.defineProperty(process, k, { value: undefined, configurable: false, writable: false }); } catch {}
+process.argv = [process.argv[0] || "node", "himaya-proof"];
 const plain = (v, depth = 0) => {
   if (depth > 8) return null;
   if (v === null || v === undefined) return null;
@@ -108,51 +127,59 @@ async function response(res) {
   return { status: res.status, headers, body };
 }
 const request = (call) => new Request(call.url, { method: call.method, headers: call.headers || {}, ...(call.body !== undefined && call.method !== "GET" && call.method !== "HEAD" ? { body: call.body } : {}) });
-for (let i = 0; i < cases.length; i++) {
-  const c = cases[i];
-  const st = { db: c.db, sessions: c.sessions, env: c.env, ai: (c.ai || []).slice(), unique: c.unique || {}, rpc: {}, payments: c.payments || {}, log: [], request: null, failDb: c.failDb || null, edge: null };
-  globalThis.__himaya = st;
-  for (const k of Object.keys(process.env)) delete process.env[k];
-  Object.assign(process.env, c.env);
-  globalThis.fetch = async (input, init) => {
-    const url = typeof input === "string" ? input : (input && input.url) || String(input);
-    st.log.push({ kind: "fetch", url, method: (init && init.method) || "GET" });
-    return new Response(c.fetchReply === undefined ? "<html><head><title>Example page</title></head></html>" : c.fetchReply, { status: 200, headers: { "content-type": "text/html" } });
-  };
-  globalThis.Deno = { serve: (a, b) => { st.edge = typeof a === "function" ? a : b; return { finished: Promise.resolve() }; }, env: { get: (k) => st.env[k], toObject: () => ({ ...st.env }) } };
-  for (const level of ["log", "info", "warn", "error", "debug"]) console[level] = (...args) => { st.log.push({ kind: "console", level, text: args.map((a) => { try { return typeof a === "string" ? a : JSON.stringify(a); } catch { return String(a); } }).join(" ").slice(0, 4000) }); };
-  const out = { id: c.id, calls: [], log: [] };
-  for (const call of c.calls) {
-    st.request = call.kind === "function" || call.kind === "component" ? call.request || null : { method: call.method, url: call.url, headers: call.headers || {} };
-    try {
-      const mod = await import(new URL(call.file + ".mjs?c=" + i, root).href);
-      if (call.kind === "route") {
-        const fn = mod[call.method];
-        if (typeof fn !== "function") { out.calls.push({ thrown: "no " + call.method + " handler" }); continue; }
-        const p = call.params || {};
-        out.calls.push(await response(await fn(request(call), { params: Object.assign(Promise.resolve(p), p) })));
-      } else if (call.kind === "edge") {
-        if (typeof st.edge !== "function") { out.calls.push({ thrown: "no Deno.serve handler" }); continue; }
-        out.calls.push(await response(await st.edge(request(call))));
-      } else if (call.kind === "middleware") {
-        const fn = mod.middleware || mod.default;
-        const { NextRequest } = await import(new URL("__himaya/mocks/next__server.mjs?c=" + i, root).href);
-        if (typeof fn !== "function") { out.calls.push({ status: 200, headers: { "x-middleware-next": "1" }, body: "" }); continue; }
-        out.calls.push(await response(await fn(new NextRequest(call.url, { method: call.method, headers: call.headers || {} }))));
-      } else {
-        const fn = mod[call.export];
-        if (typeof fn !== "function") { out.calls.push({ thrown: "no export " + call.export }); continue; }
-        const v = call.kind === "component" ? await fn(call.props) : await fn(...(call.args || []));
-        out.calls.push(v instanceof Response ? await response(v) : { value: plain(v) });
+const env = { ...process.env };
+async function run(cases) {
+  for (let i = 0; i < cases.length; i++) {
+    const c = cases[i];
+    const st = { db: c.db, sessions: c.sessions, env: c.env, ai: (c.ai || []).slice(), unique: c.unique || {}, rpc: {}, payments: c.payments || {}, log: [], request: null, failDb: c.failDb || null, edge: null };
+    // The case's state lives in a module only Himaya's stand-ins may import (fresh per case).
+    (await import(HIMAYA + "state.mjs?c=" + i)).setState(st);
+    for (const k of Object.keys(process.env)) delete process.env[k];
+    Object.assign(process.env, c.env);
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : (input && input.url) || String(input);
+      st.log.push({ kind: "fetch", url, method: (init && init.method) || "GET" });
+      return new Response(c.fetchReply === undefined ? "<html><head><title>Example page</title></head></html>" : c.fetchReply, { status: 200, headers: { "content-type": "text/html" } });
+    };
+    globalThis.Deno = { serve: (a, b) => { st.edge = typeof a === "function" ? a : b; return { finished: Promise.resolve() }; }, env: { get: (k) => st.env[k], toObject: () => ({ ...st.env }) } };
+    for (const level of ["log", "info", "warn", "error", "debug"]) console[level] = (...args) => { st.log.push({ kind: "console", level, text: args.map((a) => { try { return typeof a === "string" ? a : JSON.stringify(a); } catch { return String(a); } }).join(" ").slice(0, 4000) }); };
+    const out = { id: c.id, calls: [], log: [] };
+    for (const call of c.calls) {
+      st.request = call.kind === "function" || call.kind === "component" ? call.request || null : { method: call.method, url: call.url, headers: call.headers || {} };
+      try {
+        const mod = await import(new URL(call.file + ".mjs?c=" + i, ROOT).href);
+        if (call.kind === "route") {
+          const fn = mod[call.method];
+          if (typeof fn !== "function") { out.calls.push({ thrown: "no " + call.method + " handler" }); continue; }
+          const p = call.params || {};
+          out.calls.push(await response(await fn(request(call), { params: Object.assign(Promise.resolve(p), p) })));
+        } else if (call.kind === "edge") {
+          if (typeof st.edge !== "function") { out.calls.push({ thrown: "no Deno.serve handler" }); continue; }
+          out.calls.push(await response(await st.edge(request(call))));
+        } else if (call.kind === "middleware") {
+          const fn = mod.middleware || mod.default;
+          const { NextRequest } = await import(HIMAYA + "mocks/next__server.mjs?c=" + i);
+          if (typeof fn !== "function") { out.calls.push({ status: 200, headers: { "x-middleware-next": "1" }, body: "" }); continue; }
+          out.calls.push(await response(await fn(new NextRequest(call.url, { method: call.method, headers: call.headers || {} }))));
+        } else {
+          const fn = mod[call.export];
+          if (typeof fn !== "function") { out.calls.push({ thrown: "no export " + call.export }); continue; }
+          const v = call.kind === "component" ? await fn(call.props) : await fn(...(call.args || []));
+          out.calls.push(v instanceof Response ? await response(v) : { value: plain(v) });
+        }
+      } catch (e) {
+        out.calls.push({ thrown: String((e && e.message) || e).slice(0, 500), redirect: e && e.himayaRedirect, notFound: !!(e && e.himayaNotFound) });
       }
-    } catch (e) {
-      out.calls.push({ thrown: String((e && e.message) || e).slice(0, 500), redirect: e && e.himayaRedirect, notFound: !!(e && e.himayaNotFound) });
     }
+    out.log = plain(st.log);
+    // Sends are asynchronous: wait until each result has gone before the next case (and the exit).
+    await new Promise((resolve) => talk({ index: i, result: out }, undefined, undefined, () => resolve(undefined)));
   }
-  out.log = plain(st.log);
-  writeFileSync(outPath + "." + i, JSON.stringify(out));
+  await new Promise((resolve) => talk({ done: true }, undefined, undefined, () => resolve(undefined)));
+  process.exit(0);
 }
-process.exit(0);
+void env;
+process.once("message", (cases) => { void run(Array.isArray(cases) ? cases : []); });
 `;
 
 /** Harness folders still on disk (each is removed with its tree; tests check none are left). */
@@ -281,35 +308,55 @@ export function buildHarness(tree: Tree): Built {
     const file = `__himaya/mocks/${safeName(pkg)}.mjs`;
     if (!written.has(file)) write(file, m.source);
   }
-  write("hooks.mjs", HOOKS(pathToFileURL(dir + "/").href));
-  write("runner.mjs", RUNNER);
-  const built = { dir, runner: join(dir, "runner.mjs") };
+  write("__himaya/runner.mjs", RUNNER);
+  const built = { dir, runner: join(dir, "__himaya", "runner.mjs") };
   tree.cache.set("harness", built);
   return built;
 }
 
-let runs = 0;
+/** Which flag switches on Node's permission model (22 accepts both; newer versions only the first). */
+const PERMISSION = process.allowedNodeEnvironmentFlags.has("--permission")
+  ? "--permission"
+  : "--experimental-permission";
 
-/** Runs the cases in a child process (60 s at most); a case that never answers comes back as an error. */
+/**
+ * Runs the cases in a child process (60 s at most) under Node's permission model: it may read only
+ * the harness folder and write nothing. Cases go in and results come out over IPC; a case that
+ * never answers comes back as an error.
+ */
 export async function runHarness(
   tree: Tree,
   cases: readonly HarnessCase[],
 ): Promise<HarnessResult[]> {
   if (!cases.length) return [];
   const h = buildHarness(tree);
-  const n = ++runs;
-  const casesPath = join(h.dir, `cases-${n}.json`);
-  const outPath = join(h.dir, `out-${n}.json`);
-  writeFileSync(casesPath, JSON.stringify(cases));
+  const got = new Map<number, HarnessResult>();
+  let fatal = "";
   const stderr = await new Promise<string>((resolveRun) => {
-    const child = spawn(process.execPath, ["--no-warnings", h.runner, casesPath, outPath], {
-      cwd: h.dir,
-      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: h.dir, ...egressEnv() },
-      stdio: ["ignore", "ignore", "pipe"],
-    });
+    const child = spawn(
+      process.execPath,
+      [PERMISSION, `--allow-fs-read=${h.dir}`, "--no-warnings", h.runner],
+      {
+        cwd: h.dir,
+        env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: h.dir, ...egressEnv() },
+        stdio: ["ignore", "ignore", "pipe", "ipc"],
+      },
+    );
     let err = "";
-    child.stderr.on("data", (d: Buffer) => {
+    child.stderr?.on("data", (d: Buffer) => {
       if (err.length < 4000) err += d.toString("utf8");
+    });
+    child.on("message", (m: unknown) => {
+      if (!isRecord(m)) return;
+      if (typeof m.fatal === "string") fatal = m.fatal;
+      if (typeof m.index === "number" && isRecord(m.result)) {
+        const r = m.result;
+        got.set(m.index, {
+          id: typeof r.id === "string" ? r.id : String(m.index),
+          calls: Array.isArray(r.calls) ? (r.calls as CallResult[]) : [],
+          log: Array.isArray(r.log) ? (r.log as LogEntry[]) : [],
+        });
+      }
     });
     const timer = setTimeout(() => child.kill("SIGKILL"), 60_000);
     child.on("close", () => {
@@ -320,22 +367,16 @@ export async function runHarness(
       clearTimeout(timer);
       resolveRun(e.message);
     });
+    child.send([...cases]);
   });
   return cases.map((c, i): HarnessResult => {
-    try {
-      const parsed = JSON.parse(readFileSync(`${outPath}.${i}`, "utf8")) as HarnessResult;
-      return {
-        id: c.id,
-        calls: Array.isArray(parsed.calls) ? parsed.calls : [],
-        log: Array.isArray(parsed.log) ? parsed.log : [],
-      };
-    } catch {
-      return {
-        id: c.id,
-        calls: [],
-        log: [],
-        error: stderr.split("\n").slice(0, 3).join(" ") || "the case didn't finish",
-      };
-    }
+    const r = got.get(i);
+    if (r) return { ...r, id: c.id };
+    return {
+      id: c.id,
+      calls: [],
+      log: [],
+      error: fatal || stderr.split("\n").slice(0, 3).join(" ") || "the case didn't finish",
+    };
   });
 }
