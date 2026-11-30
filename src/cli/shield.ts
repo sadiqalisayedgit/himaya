@@ -90,6 +90,10 @@ export async function shieldCommand(args: Args): Promise<number> {
 }
 
 export async function verifyCommand(args: Args): Promise<number> {
+  if (args.flags.has("together")) {
+    const { verifyFindingCommand } = await import("./fix.js");
+    return verifyFindingCommand(args);
+  }
   const [id, folder = "."] = args.positionals;
   const m = /^SHIELD:(.+)$/i.exec(id ?? "");
   if (!m?.[1]) {

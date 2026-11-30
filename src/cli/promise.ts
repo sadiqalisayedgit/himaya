@@ -8,7 +8,7 @@ import { stripControl } from "../engine/text.js";
 import { maskSecrets } from "../engine/mask.js";
 import { parsePromises } from "../promises/schema.js";
 import { readBack } from "../promises/readback.js";
-import { PROMISE_STATUS, PROMISE_TEMPLATE } from "../copy/promises.js";
+import { PROMISE_STATUS, PROMISE_TEMPLATE, PROMISE_TEST } from "../copy/promises.js";
 
 const USAGE =
   "Usage: himaya promise list|check [folder] [--json] · promise explain <id> [folder] · promise template\n";
@@ -32,6 +32,16 @@ export async function promiseCommand(args: Args): Promise<number> {
   if (sub === "template") {
     out(PROMISE_TEMPLATE);
     return 0;
+  }
+  if (sub === "test") {
+    const { testCodePromises } = await import("../proofs/promise-test.js");
+    const results = await testCodePromises(rest[0] ?? ".");
+    if (!results.length) out(PROMISE_TEST.none);
+    for (const r of results)
+      out(
+        `${PROMISE_TEST.line(r.id, r.status, r.how, r.cases)}${r.firstFailure ? `: ${maskSecrets(stripControl(r.firstFailure))}` : ""}\n`,
+      );
+    return results.some((r) => r.status === "broken") ? 1 : 0;
   }
   if (sub === "explain") {
     const [id, folder = "."] = rest;

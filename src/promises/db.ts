@@ -974,6 +974,52 @@ async function publicReadAdminWrite(
   return cases;
 }
 
+/** The grid's cases for a promise: who tries what, and whether it should be refused. */
+async function buildCases(w: World, profile: Profile, p: PromiseSpec): Promise<Case[]> {
+  let cases: Case[];
+  switch (p.kind) {
+    case "own-rows":
+      cases = await ownRows(w, p);
+      break;
+    case "parties-only":
+      cases = await partiesOnly(w, p);
+      break;
+    case "shared-with":
+      cases = await sharedWith(w, p);
+      break;
+    case "append-only":
+      cases = await appendOnly(w, p, profile);
+      break;
+    case "own-files":
+      cases = await ownFiles(w, p);
+      break;
+    case "audience":
+      cases = await audience(w, p);
+      break;
+    case "hidden-columns":
+      cases = await hiddenColumns(w, p, profile);
+      break;
+    case "subscribers-only":
+      cases = await subscribersOnly(w, p);
+      break;
+    case "blocks":
+      cases = await blocks(w, p);
+      break;
+    case "role-only-column":
+      cases = await roleOnlyColumn(w, p, profile);
+      break;
+    case "tenant-isolation":
+      cases = await tenantIsolation(w, p);
+      break;
+    case "public-read-admin-write":
+      cases = await publicReadAdminWrite(w, p, profile);
+      break;
+    default:
+      throw new CantCheck("not a database promise");
+  }
+  return cases;
+}
+
 /** Runs one database promise's grid. Never leaves anything behind in the schema. */
 export async function checkDatabasePromise(
   schema: Schema,
@@ -983,47 +1029,7 @@ export async function checkDatabasePromise(
   const w = new World(schema.db, schema, profile.seed);
   await w.begin();
   try {
-    let cases: Case[];
-    switch (p.kind) {
-      case "own-rows":
-        cases = await ownRows(w, p);
-        break;
-      case "parties-only":
-        cases = await partiesOnly(w, p);
-        break;
-      case "shared-with":
-        cases = await sharedWith(w, p);
-        break;
-      case "append-only":
-        cases = await appendOnly(w, p, profile);
-        break;
-      case "own-files":
-        cases = await ownFiles(w, p);
-        break;
-      case "audience":
-        cases = await audience(w, p);
-        break;
-      case "hidden-columns":
-        cases = await hiddenColumns(w, p, profile);
-        break;
-      case "subscribers-only":
-        cases = await subscribersOnly(w, p);
-        break;
-      case "blocks":
-        cases = await blocks(w, p);
-        break;
-      case "role-only-column":
-        cases = await roleOnlyColumn(w, p, profile);
-        break;
-      case "tenant-isolation":
-        cases = await tenantIsolation(w, p);
-        break;
-      case "public-read-admin-write":
-        cases = await publicReadAdminWrite(w, p, profile);
-        break;
-      default:
-        throw new CantCheck("not a database promise");
-    }
+    const cases = await buildCases(w, profile, p);
     return await runCases(cases);
   } catch (e) {
     if (e instanceof CantCheck)
@@ -1034,6 +1040,45 @@ export async function checkDatabasePromise(
       reason: `Himaya couldn't set up the check (${e instanceof Error ? (e.message.split("\n")[0] ?? "") : "error"})`,
       visitorCanBreak: false,
     };
+  } finally {
+    await w.end();
+  }
+}
+
+export type PromiseCase = { says: string; legit: boolean; held: boolean | null; detail?: string };
+
+/**
+ * Every case of a database promise's grid, each run on its own (M9 promise proofs): what a proof
+ * file names. An empty list means the grid couldn't be set up here.
+ */
+export async function promiseCases(
+  schema: Schema,
+  profile: Profile,
+  p: PromiseSpec,
+): Promise<PromiseCase[]> {
+  const w = new World(schema.db, schema, profile.seed);
+  await w.begin();
+  try {
+    let cases: Case[];
+    try {
+      cases = await buildCases(w, profile, p);
+    } catch (e) {
+      if (e instanceof CantCheck) return [];
+      throw e;
+    }
+    const out: PromiseCase[] = [];
+    for (const c of cases)
+      try {
+        out.push({ says: c.says, legit: c.legit === true, held: await c.held() });
+      } catch (e) {
+        out.push({
+          says: c.says,
+          legit: c.legit === true,
+          held: null,
+          detail: e instanceof Error ? (e.message.split("\n")[0] ?? "") : "couldn't run",
+        });
+      }
+    return out;
   } finally {
     await w.end();
   }

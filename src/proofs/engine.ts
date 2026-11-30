@@ -14,6 +14,7 @@
  * homework (CLAUDE.md rule 12): nothing here trusts the agent's account of its fix.
  */
 import { randomInt } from "node:crypto";
+import { realpathSync } from "node:fs";
 import type { Finding } from "../engine/finding.js";
 import { checkInfo } from "../engine/checks-list.js";
 import { defaultBaseCommit } from "../diff/run.js";
@@ -24,11 +25,16 @@ import { egressEnv } from "../universal/egress.js";
 import { FIX_TEXT } from "../copy/fixes.js";
 import { parseProof, readProof, renderProof } from "./file.js";
 import { Tree } from "./tree.js";
-import { FixRefused, type FixSpec, type ProbeResult, type ProofData } from "./types.js";
+import { FixRefused, type FixSpec, type Json, type ProbeResult, type ProofData } from "./types.js";
 
 const HELD_OUT = 3;
 
 export type Plan = { data: ProofData; findings: Finding[]; probes: ProbeResult[]; text: string };
+
+/** What's still open on a tree for this fix: the check's findings, or the spec's own (a promise). */
+export function openFindings(tree: Tree, spec: FixSpec): Promise<Finding[]> {
+  return spec.findings ? spec.findings(tree) : tree.findings(spec.checkId);
+}
 
 /** The check a finding ID or check ID names ("DATA-01:3fa2c1" or "DATA-01"). */
 export function checkOf(id: string): string {
@@ -37,12 +43,12 @@ export function checkOf(id: string): string {
 
 /** The proof for every finding of the check on this tree (siblings included: verify needs all closed). */
 export async function planProof(tree: Tree, spec: FixSpec, only?: string): Promise<Plan> {
-  const findings = await tree.findings(spec.checkId);
+  const findings = await openFindings(tree, spec);
   if (!findings.length) throw new FixRefused(FIX_TEXT.noFindings(spec.checkId, tree.label));
   if (only && only.includes(":") && !findings.some((f) => f.id === only))
     throw new FixRefused(FIX_TEXT.unknownFinding(only, tree.label));
   const params = await spec.params(findings, tree);
-  const probes = await spec.probes(tree, params);
+  const probes = await probesOn(tree, spec, params);
   const worked = probes.filter((p) => !p.legit && p.held === false);
   if (!worked.length) throw new FixRefused(FIX_TEXT.notReproduced(spec.checkId));
   const core = worked.slice(0, spec.core ?? 5).map((p) => p.name);
@@ -60,7 +66,7 @@ export async function planProof(tree: Tree, spec: FixSpec, only?: string): Promi
     legit,
     heldOutPool: worked.length - core.length,
   };
-  const title = checkInfo(spec.checkId)?.title ?? spec.checkId;
+  const title = spec.title ?? checkInfo(spec.checkId)?.title ?? spec.checkId;
   return { data, findings, probes, text: renderProof(spec.checkId, title, data) };
 }
 
@@ -106,9 +112,7 @@ export async function verifyFix(
   const base = defaultBaseCommit(root);
   if (!base) throw new FixRefused(FIX_TEXT.noDefaultBranch);
 
-  const snapshot = await snapshotAt(root, base, true);
-  const before = new Tree(snapshot.dir, FIX_TEXT.defaultBranch);
-  before.onDispose(() => snapshot.dispose());
+  const before = await baseTree(root, base);
   const after = new Tree(root, FIX_TEXT.fixBranch);
   try {
     // Integrity: the engine's own proof from the default branch, byte for byte.
@@ -137,11 +141,16 @@ export async function verifyFix(
     for (const h of heldOut)
       if (h.after?.held !== true)
         problems.push(FIX_TEXT.heldOutNotBlocked(h.name, h.after?.detail ?? null));
+    // A promise holds only when every case in its grid does, including ones that held before.
+    if (spec.everyCase)
+      for (const p of regen.probes)
+        if (!p.legit && p.held === true && now.get(p.name)?.held !== true)
+          problems.push(FIX_TEXT.regressed(p.name));
     const legit = data.legit.map((name) => ({ name, after: now.get(name) ?? null }));
     for (const l of legit)
       if (l.after?.held !== true)
         problems.push(FIX_TEXT.legitFailed(l.name, l.after?.detail ?? null));
-    const stillOpen = await after.findings(check);
+    const stillOpen = await openFindings(after, spec);
     for (const f of stillOpen) problems.push(FIX_TEXT.stillOpen(f.location.file, f.location.line));
     const ownTests = await runOwnTests(after);
     if (ownTests && (ownTests.exitCode !== 0 || ownTests.timedOut))
@@ -172,9 +181,55 @@ export async function verifyFix(
       ownTests,
     };
   } finally {
-    await before.dispose();
     await after.dispose();
   }
+}
+
+/**
+ * The default branch as a tree, kept for the next verify of the same project and commit: a snapshot
+ * of a commit never changes, so its database, transpiled code and probe results can be reused
+ * (several fixes verified in a row, or together). One at a time; released on a new one, on
+ * `releaseBaseTree()`, or when the process ends.
+ */
+let base: { key: string; tree: Tree } | null = null;
+
+async function baseTree(root: string, commit: string): Promise<Tree> {
+  const key = `${realpathSync(root)}#${commit}`;
+  if (base?.key === key) return base.tree;
+  await releaseBaseTree();
+  const snapshot = await snapshotAt(root, commit, true);
+  const tree = new Tree(snapshot.dir, FIX_TEXT.defaultBranch);
+  tree.onDispose(() => snapshot.dispose());
+  base = { key, tree };
+  return tree;
+}
+
+/**
+ * The tree a proof is planned on: the default branch when there is one (verify regenerates the
+ * proof from it, so planning anywhere else could only produce a proof verify refuses), else null.
+ */
+export async function defaultTreeFor(root: string): Promise<Tree | null> {
+  const commit = defaultBaseCommit(root);
+  return commit ? baseTree(root, commit) : null;
+}
+
+export async function releaseBaseTree(): Promise<void> {
+  const held = base;
+  base = null;
+  if (held) await held.tree.dispose();
+}
+
+process.once("beforeExit", () => void releaseBaseTree());
+
+/** A spec's probes on a tree, remembered for a tree that never changes (the default branch). */
+async function probesOn(tree: Tree, spec: FixSpec, params: Json): Promise<ProbeResult[]> {
+  if (tree.label !== FIX_TEXT.defaultBranch) return spec.probes(tree, params);
+  const key = `probes:${spec.checkId}:${JSON.stringify(params)}`;
+  const hit = tree.cache.get(key);
+  if (Array.isArray(hit)) return hit as ProbeResult[];
+  const out = await spec.probes(tree, params);
+  tree.cache.set(key, out);
+  return out;
 }
 
 /** The project's own tests, when the owner confirmed the command (himaya.md `test_command`). */

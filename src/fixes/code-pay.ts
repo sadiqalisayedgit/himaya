@@ -179,8 +179,16 @@ const PRICE_COLUMN =
   /^(price_paise|price_cents|unit_price_paise|unit_price_cents|price|unit_price|unit_amount|amount)$/;
 
 function priceTable(schema: Schema | null): { table: string; column: string } | null {
-  for (const t of schema?.tables ?? []) {
-    if (t.schema !== "public" || !/product|item|plan|price|catalog|sku/i.test(t.name)) continue;
+  // The catalogue first (products, plans), never a table of what was ordered.
+  const rank = (n: string) => (/^(products?|plans?|prices?|catalog|skus?|items)$/i.test(n) ? 0 : 1);
+  const tables = [...(schema?.tables ?? [])].sort((a, b) => rank(a.name) - rank(b.name));
+  for (const t of tables) {
+    if (
+      t.schema !== "public" ||
+      /order|cart|invoice|payment/i.test(t.name) ||
+      !/product|item|plan|price|catalog|sku/i.test(t.name)
+    )
+      continue;
     const c = t.columns.find((x) => PRICE_COLUMN.test(x.name));
     if (c) return { table: t.name, column: c.name };
   }
@@ -206,8 +214,18 @@ const pay01: FixSpec = {
     const column = str(p.column) || "price_paise";
     const db = {
       [table]: [
-        { id: "p-1", name: "Rose hamper", active: true, [column]: 249900 },
-        { id: "p-2", name: "Tea set", active: true, [column]: 99900 },
+        {
+          id: "00000000-0000-4000-8000-000000000101",
+          name: "Rose hamper",
+          active: true,
+          [column]: 249900,
+        },
+        {
+          id: "00000000-0000-4000-8000-000000000102",
+          name: "Tea set",
+          active: true,
+          [column]: 99900,
+        },
       ],
     };
     const expected = 2 * 249900;
@@ -230,14 +248,20 @@ const pay01: FixSpec = {
       const rightOrNone = (want: number) => (r: HarnessResult) =>
         amounts(r).every((a) => a === want);
       const none = (r: HarnessResult) => orders(r).length === 0;
-      const cart = [{ productId: "p-1", quantity: 2 }];
+      const cart = [{ productId: "00000000-0000-4000-8000-000000000101", quantity: 2 }];
       const carts: [string, Record<string, Json>, (r: HarnessResult) => boolean][] = [
         ["a cart that says it costs one paisa", { items: cart, amount: 1 }, rightOrNone(expected)],
         [
           "a cart with a changed unit price",
           {
             items: [
-              { productId: "p-1", quantity: 2, price: 100, price_paise: 100, unitPrice: 100 },
+              {
+                productId: "00000000-0000-4000-8000-000000000101",
+                quantity: 2,
+                price: 100,
+                price_paise: 100,
+                unitPrice: 100,
+              },
             ],
             amount: 200,
           },
@@ -245,22 +269,34 @@ const pay01: FixSpec = {
         ],
         [
           "a cart with a negative quantity",
-          { items: [...cart, { productId: "p-2", quantity: -5 }], amount: expected - 5 * 99900 },
+          {
+            items: [...cart, { productId: "00000000-0000-4000-8000-000000000102", quantity: -5 }],
+            amount: expected - 5 * 99900,
+          },
           none,
         ],
         [
           "a cart with a zero quantity",
-          { items: [{ productId: "p-1", quantity: 0 }], amount: 0 },
+          {
+            items: [{ productId: "00000000-0000-4000-8000-000000000101", quantity: 0 }],
+            amount: 0,
+          },
           none,
         ],
         [
           "a cart with a product that doesn't exist",
-          { items: [{ productId: "p-unknown", quantity: 1 }], amount: 1 },
+          {
+            items: [{ productId: "00000000-0000-4000-8000-0000000001ff", quantity: 1 }],
+            amount: 1,
+          },
           none,
         ],
         [
           "a cart with half a hamper",
-          { items: [{ productId: "p-1", quantity: 0.5 }], amount: 124950 },
+          {
+            items: [{ productId: "00000000-0000-4000-8000-000000000101", quantity: 0.5 }],
+            amount: 124950,
+          },
           none,
         ],
         [

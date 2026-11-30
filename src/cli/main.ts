@@ -31,8 +31,10 @@ Usage:
   himaya threats [folder] [--json] [--online]
   himaya catalog [--json]
   himaya shield list|test [folder] | add <advisory> [folder] [--yes] | remove <advisory> [folder] [--yes]
-  himaya fix <finding-id | check-id> [folder] --plan | --patch
-  himaya verify <finding-id | check-id | SHIELD:<advisory>> [folder]
+  himaya fix <finding-id | check-id | PROMISE:<id>> [folder] --plan | --patch
+  himaya verify <finding-id | check-id | PROMISE:<id> | SHIELD:<advisory>> [folder]
+  himaya verify --together <branch>,<branch> [folder]
+  himaya promise test [folder]
   himaya watch add|list|status|test|remove [folder] [--yes]
   himaya surfaces [folder] [--json] [--max-surfaces N]
   himaya hunt check <candidates.json> [folder] [--json] | confirm <id> [folder] | dismiss <id> [folder] [--reason TEXT]

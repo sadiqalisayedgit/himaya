@@ -159,3 +159,67 @@ export function ignoredByGit(root: string, path: string): boolean {
     return false;
   }
 }
+
+// ---------- verify --together: a temporary worktree outside the project ----------
+
+const IDENTITY = ["-c", "user.name=Himaya", "-c", "user.email=himaya@localhost.invalid"];
+const REFNAME = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$/;
+
+/** A detached worktree of `commit` at `dir` (outside the project); the user's branches don't move. */
+export function addWorktree(root: string, dir: string, commit: string): void {
+  if (!/^[0-9a-f]{40}$/.test(commit)) throw new GitRefused("A worktree needs a full commit id.");
+  run(root, ["worktree", "add", "--quiet", "--detach", dir, commit]);
+}
+
+export function removeWorktree(root: string, dir: string): void {
+  try {
+    run(root, ["worktree", "remove", "--force", dir]);
+  } catch {
+    // Already gone; prune any record of it.
+  }
+  try {
+    run(root, ["worktree", "prune"]);
+  } catch {
+    // Nothing to prune.
+  }
+}
+
+/**
+ * Merges a branch into the temporary worktree's detached HEAD (never into a branch). Returns the
+ * files left in conflict, empty when the merge went through.
+ */
+export function mergeInWorktree(dir: string, branch: string): string[] {
+  if (!REFNAME.test(branch) || branch.includes(".."))
+    throw new GitRefused(`Not a branch name: ${branch}.`);
+  try {
+    run(dir, [
+      ...IDENTITY,
+      "merge",
+      "--quiet",
+      "--no-ff",
+      "--no-edit",
+      "--no-verify",
+      `refs/heads/${branch}`,
+    ]);
+    return [];
+  } catch {
+    const out = run(dir, ["diff", "--name-only", "--diff-filter=U"]);
+    return out.split("\n").filter(Boolean);
+  }
+}
+
+/** Stages files after Himaya resolved them in the temporary worktree, and finishes the merge. */
+export function finishWorktreeMerge(dir: string, paths: readonly string[]): void {
+  run(dir, ["add", "--", ...paths]);
+  run(dir, [...IDENTITY, "commit", "--quiet", "--no-verify", "--no-edit"]);
+}
+
+/** A file as it is on a branch (read only). */
+export function showOnBranch(root: string, branch: string, path: string): string | null {
+  if (!REFNAME.test(branch) || branch.includes("..")) return null;
+  try {
+    return run(root, ["show", `refs/heads/${branch}:${path}`]);
+  } catch {
+    return null;
+  }
+}

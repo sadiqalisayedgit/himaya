@@ -5,6 +5,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { tempFixture, type TempFixture } from "../helpers/fixture.js";
 import { expectPassed, fixEndToEnd } from "../helpers/fixes.js";
+import { liveSnapshots } from "../../src/diff/snapshot.js";
+import { releaseBaseTree } from "../../src/proofs/engine.js";
+import { liveHarnessDirs } from "../../src/proofs/harness/run.js";
 
 describe("database fixes on vulnerable-store", () => {
   let fx: TempFixture;
@@ -22,8 +25,11 @@ describe("database fixes on vulnerable-store", () => {
     60_000,
   );
 
-  it("DATA-01's proof names five core attacks and the owner's own use", async () => {
+  it("DATA-01's proof names five core attacks and the owner's own use, and leaves no folder behind", async () => {
     const r = await fixEndToEnd(fx.dir, "DATA-01");
+    await releaseBaseTree();
+    expect(liveSnapshots()).toEqual([]);
+    expect(liveHarnessDirs()).toEqual([]);
     expect(r.core.map((c) => c.name)).toEqual([
       "another signed-in customer could read a customer's orders",
       "a visitor who isn't signed in could read a customer's orders",

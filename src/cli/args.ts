@@ -18,6 +18,7 @@ export function parseArgs(argv: readonly string[]): Args {
     "brief",
     "lure",
     "reason",
+    "together",
   ]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] ?? "";

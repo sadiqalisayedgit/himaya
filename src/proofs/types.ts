@@ -43,6 +43,12 @@ export type FixSpec = {
   patch(findings: readonly Finding[], tree: Tree): Promise<FixPatch | null>;
   /** Plain-English steps for the fix (the agent's plan). */
   steps: readonly string[];
+  /** What's open on a tree, when it isn't the check's own findings (a broken promise). */
+  findings?(tree: Tree): Promise<Finding[]>;
+  /** The proof file's title, when the check catalogue doesn't have one. */
+  title?: string;
+  /** Every attack case must hold after the fix, not only the ones that worked before (promises). */
+  everyCase?: boolean;
 };
 
 /** The data a proof file carries (also what `verify` regenerates and compares). */

@@ -92,6 +92,18 @@ export const PROMISE_STATUS = {
   invalid: "Invalid",
 } as const;
 
+/** `himaya promise test`: code promises run against the app's handlers (or read, and said so). */
+export const PROMISE_TEST = {
+  none: "This app has no code promises to test (server-price, admin-only-action, no-secrets-in-browser, ai-asks-first).\n",
+  line: (
+    id: string,
+    status: "kept" | "broken" | "cant-check",
+    how: "run" | "read",
+    cases: number,
+  ) =>
+    `${id}: ${PROMISE_STATUS[status]} (${cases} case${cases === 1 ? "" : "s"} ${how === "run" ? "run against the app's own handlers" : "checked by reading the code"})`,
+} as const;
+
 /** First failing cases of code promises, in the owner's terms (docs/PROMISES.md). */
 export const CODE_PROMISE_FAILURES = {
   noRoute: (routes: readonly string[]) =>

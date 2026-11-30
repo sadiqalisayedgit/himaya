@@ -35,6 +35,8 @@ export const FIX_TEXT = {
     `Not blocked (held-out variant): ${name}${detail ? ` (${detail})` : ""}.`,
   legitFailed: (name: string, detail: string | null) =>
     `Legitimate use broke: ${name}${detail ? ` (${detail})` : ""}. A fix that blocks everyone doesn't pass.`,
+  regressed: (name: string) =>
+    `This held before the fix and doesn't now: ${name}. A promise holds only when every case does.`,
   stillOpen: (file: string, line: number) =>
     `The same problem is still open at ${file}:${line} (related path).`,
   ownTestsFailed: "The project's own tests failed on this branch.",
@@ -58,6 +60,17 @@ export const FIX_TEXT = {
         ? []
         : [r.ownTests ? "the project's own tests passed" : "the project's own tests failed"]),
     ].join(" · "),
+  togetherNeedsTwo: "verify --together needs at least two branches, separated by commas.",
+  togetherConflict: (n: number) =>
+    `The branches don't merge cleanly (${n} file${n === 1 ? "" : "s"} in conflict), so they can't be verified together. Fix them one after another instead.`,
+  togetherFailed: (key: string, why: string) => `Together, ${key} no longer passes: ${why}`,
+  togetherHeading: (branches: readonly string[]) =>
+    `VERIFY TOGETHER · ${branches.join(" + ")} (merged in a temporary copy; your branches are unchanged)`,
+  togetherScan: (line: string, changes: number) =>
+    `${line} · ${changes} access change${changes === 1 ? "" : "s"} against the default branch (run himaya diff on the merge for details)`,
+  togetherPassed: "verify --together: passed. Each fix still becomes its own pull request.",
+  togetherFailedLine: (n: number) =>
+    `verify --together: failed (${n} problem${n === 1 ? "" : "s"}).`,
   verifyPassed: "verify: passed.",
   verifyFailed: (count: number) => `verify: failed (${n(count, "problem", "problems")}).`,
   planHeading: (check: string, title: string) => `FIX PLAN · ${check} · ${title}`,

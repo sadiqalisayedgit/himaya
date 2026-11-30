@@ -249,3 +249,13 @@ export const AI_FIX = {
     "Record each refused login, permission, signature or code request as one security event, with IDs only.",
   ],
 } as const;
+
+export const PROMISE_FIX = {
+  header: (id: string) =>
+    `-- Himaya fix for promise ${id}: each rule that let the wrong person in now checks the row's owner.`,
+  broken: (id: string) => `Promise ${id} is broken: a case in its grid failed.`,
+  steps: [
+    "Rewrite each rule on the promised table that let the wrong person in, so it checks the row's owner (through the promise's owner path).",
+    "Keep the owner's own access working.",
+  ],
+} as const;

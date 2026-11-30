@@ -11,7 +11,7 @@ import {
   snapshotWorkingTree,
   type Snapshot,
 } from "./snapshot.js";
-import { hasHistory } from "../history/git.js";
+import { hasHistory, historyGit } from "../history/git.js";
 import { readFileSync } from "node:fs";
 import { walkProject } from "../engine/files.js";
 import { sha256 } from "../engine/hash.js";
@@ -43,9 +43,17 @@ export type DiffResult = {
 
 const DEFAULT_BASES = ["origin/HEAD", "origin/main", "main", "origin/master", "master"];
 
-/** Where this branch left the default branch (the merge base), or null without one. */
+/**
+ * Where this branch left the default branch (the merge base), or null without one. Three git calls:
+ * which default names exist (in order of preference), HEAD's history, and the base's history.
+ */
 export function defaultBaseCommit(root: string): string | null {
-  return DEFAULT_BASES.map((b) => mergeBase(root, b)).find((x) => x !== null) ?? null;
+  const listed = historyGit(root, "rev-list", ["--no-walk=unsorted", "--ignore-missing", ...DEFAULT_BASES, "--"]);
+  const first = (listed ?? "").split("\n").find((l) => /^[0-9a-f]{40}$/.test(l));
+  if (!first) return null;
+  const ancestors = new Set((historyGit(root, "rev-list", [first, "--"]) ?? "").split("\n"));
+  const head = (historyGit(root, "rev-list", ["HEAD", "--"]) ?? "").split("\n");
+  return head.find((c) => ancestors.has(c)) ?? null;
 }
 
 /** Base defaults to the merge base with the default branch; head defaults to the working tree. */

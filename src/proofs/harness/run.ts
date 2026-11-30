@@ -155,6 +155,10 @@ for (let i = 0; i < cases.length; i++) {
 process.exit(0);
 `;
 
+/** Harness folders still on disk (each is removed with its tree; tests check none are left). */
+const LIVE = new Set<string>();
+export const liveHarnessDirs = (): string[] => [...LIVE];
+
 const safeName = (pkg: string) => pkg.replace(/[^A-Za-z0-9]+/g, "__").replace(/^_+|_+$/g, "");
 
 /** A package name from a specifier: "npm:stripe@16", "https://esm.sh/stripe@14", "@a/b/c" → "@a/b". */
@@ -186,7 +190,11 @@ export function buildHarness(tree: Tree): Built {
   if (cached) return cached as Built;
   // The real path: Node names modules by it (on macOS /var is /private/var), and the hook compares.
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "himaya-harness-")));
-  tree.onDispose(() => rmSync(dir, { recursive: true, force: true }));
+  LIVE.add(dir);
+  tree.onDispose(() => {
+    rmSync(dir, { recursive: true, force: true });
+    LIVE.delete(dir);
+  });
   const code = tree.ctx.code();
   const write = (rel: string, text: string) => {
     const abs = join(dir, rel);

@@ -53,6 +53,9 @@ const live = new Set<string>();
 process.once("exit", () => {
   for (const d of live) rmSync(d, { recursive: true, force: true });
 });
+/** Snapshot folders still on disk (tests check none are left after a run). */
+export const liveSnapshots = (): string[] => [...live];
+
 function track(dir: string): Snapshot {
   live.add(dir);
   return {

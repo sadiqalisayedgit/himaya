@@ -10,9 +10,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { tempFixture, type TempFixture } from "../helpers/fixture.js";
 import { freshBranch, git, spec } from "../helpers/fixes.js";
-import { planProof, verifyFix, type VerifyOutcome } from "../../src/proofs/engine.js";
+import {
+  defaultTreeFor,
+  planProof,
+  verifyFix,
+  type VerifyOutcome,
+} from "../../src/proofs/engine.js";
 import { PROOFS_RECORD, proofPath, writeProof } from "../../src/proofs/file.js";
-import { Tree } from "../../src/proofs/tree.js";
 import { FixRefused } from "../../src/proofs/types.js";
 
 let fx: TempFixture;
@@ -26,12 +30,9 @@ const MIGRATION = "supabase/migrations/20261001000000_weak_fix.sql";
 /** Plans the real proof, then commits the given change instead of Himaya's fix, and verifies. */
 async function tryFix(check: string, change: (dir: string) => void): Promise<VerifyOutcome> {
   freshBranch(fx.dir, check);
-  const tree = new Tree(fx.dir, "this branch");
-  try {
-    writeProof(fx.dir, check, (await planProof(tree, spec(check))).text);
-  } finally {
-    await tree.dispose();
-  }
+  const tree = await defaultTreeFor(fx.dir);
+  if (!tree) throw new Error("no default branch");
+  writeProof(fx.dir, check, (await planProof(tree, spec(check))).text);
   change(fx.dir);
   git(fx.dir, "add", "-A");
   git(fx.dir, "commit", "-qm", `weak fix ${check}`);
@@ -205,12 +206,9 @@ describe("fixes that block everyone fail legitimate use", () => {
 describe("verify refuses a proof the fixer changed", () => {
   it("an edited proof file (hash no longer matches)", async () => {
     freshBranch(fx.dir, "DATA-01");
-    const tree = new Tree(fx.dir, "x");
-    try {
-      writeProof(fx.dir, "DATA-01", (await planProof(tree, spec("DATA-01"))).text);
-    } finally {
-      await tree.dispose();
-    }
+    const tree = await defaultTreeFor(fx.dir);
+    if (!tree) throw new Error("no default branch");
+    writeProof(fx.dir, "DATA-01", (await planProof(tree, spec("DATA-01"))).text);
     edit(
       fx.dir,
       proofPath("DATA-01"),
@@ -227,13 +225,9 @@ describe("verify refuses a proof the fixer changed", () => {
 
   it("an edited proof with its hash updated to match (still not the engine's proof)", async () => {
     freshBranch(fx.dir, "DATA-01");
-    const tree = new Tree(fx.dir, "x");
-    let text: string;
-    try {
-      text = (await planProof(tree, spec("DATA-01"))).text;
-    } finally {
-      await tree.dispose();
-    }
+    const tree = await defaultTreeFor(fx.dir);
+    if (!tree) throw new Error("no default branch");
+    const text = (await planProof(tree, spec("DATA-01"))).text;
     // Drop a core attack from the data and re-record the hash, as a fixer covering tracks would.
     const weaker = text.replace(
       /"another signed-in customer could read a customer's orders",/g,

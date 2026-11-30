@@ -8,11 +8,11 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect } from "vitest";
 import { FIX_SPECS } from "../../src/fixes/registry.js";
+import { isPromiseKey, promiseIdOf, promiseSpec } from "../../src/proofs/promise.js";
 import { unifiedPatch, type FileEdit } from "../../src/fixes/diff.js";
 import { holdBackSecrets } from "../../src/fixes/secrets.js";
-import { planProof, verifyFix, type VerifyOutcome } from "../../src/proofs/engine.js";
+import { defaultTreeFor, planProof, verifyFix, type VerifyOutcome } from "../../src/proofs/engine.js";
 import { writeProof } from "../../src/proofs/file.js";
-import { Tree } from "../../src/proofs/tree.js";
 import type { FixPatch, FixSpec } from "../../src/proofs/types.js";
 import { scratchDir } from "./fixture.js";
 
@@ -32,6 +32,7 @@ export const git = (dir: string, ...args: string[]) =>
   ).trim();
 
 export function spec(check: string): FixSpec {
+  if (isPromiseKey(check)) return promiseSpec(promiseIdOf(check));
   const s = FIX_SPECS.get(check);
   if (!s) throw new Error(`no fix spec for ${check}`);
   return s;
@@ -41,22 +42,28 @@ export function spec(check: string): FixSpec {
 export function freshBranch(dir: string, check: string): void {
   git(dir, "checkout", "-q", "-f", "main");
   git(dir, "clean", "-qfdx", "-e", "node_modules");
-  git(dir, "checkout", "-q", "-B", `himaya/fix-${check.toLowerCase()}`, "main");
+  git(
+    dir,
+    "checkout",
+    "-q",
+    "-B",
+    `himaya/fix-${check.toLowerCase().replace(/[^a-z0-9-]/g, "-")}`,
+    "main",
+  );
 }
 
 /** `fix --plan` and `fix --patch`, in process: the proof is written, the patch returned. */
 export async function planAndPatch(dir: string, check: string): Promise<FixPatch> {
-  const tree = new Tree(dir, "this branch");
-  try {
-    const s = spec(check);
-    const plan = await planProof(tree, s);
-    writeProof(dir, check, plan.text);
-    const patch = await s.patch(plan.findings, tree);
-    if (!patch) throw new Error(`Himaya wrote no patch for ${check}`);
-    return patch;
-  } finally {
-    await tree.dispose();
-  }
+  // The branch is fresh from main here, so the default branch's tree (kept between runs) is the
+  // same project: plan and patch on it, as `fix --plan` does.
+  const tree = await defaultTreeFor(dir);
+  if (!tree) throw new Error("no default branch");
+  const s = spec(check);
+  const plan = await planProof(tree, s);
+  writeProof(dir, check, plan.text);
+  const patch = await s.patch(plan.findings, tree);
+  if (!patch) throw new Error(`Himaya wrote no patch for ${check}`);
+  return patch;
 }
 
 /** Writes edits straight to the tree: the owner making a held-back change by hand. */

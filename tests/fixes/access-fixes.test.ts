@@ -5,6 +5,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { tempFixture, type TempFixture } from "../helpers/fixture.js";
 import { expectPassed, fixEndToEnd } from "../helpers/fixes.js";
+import { liveSnapshots } from "../../src/diff/snapshot.js";
+import { releaseBaseTree } from "../../src/proofs/engine.js";
+import { liveHarnessDirs } from "../../src/proofs/harness/run.js";
 
 describe("handler fixes on vulnerable-store", () => {
   let fx: TempFixture;
@@ -56,5 +59,9 @@ describe("handler fixes on the other fixtures", () => {
 
   it("ACCESS-01 on lovable-app: the edge function checks the caller's token", async () => {
     expectPassed(await fixEndToEnd(copy("lovable-app"), "ACCESS-01"));
+    // The harness ran the app's code in a temporary folder, removed with the run.
+    await releaseBaseTree();
+    expect(liveHarnessDirs()).toEqual([]);
+    expect(liveSnapshots()).toEqual([]);
   }, 60_000);
 });
