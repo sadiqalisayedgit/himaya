@@ -3,6 +3,12 @@ import { parseArgs, flagString } from "./args.js";
 import { scan, ScanError } from "../engine/scan.js";
 import { toJson } from "../report/json.js";
 import { toTerminal } from "../report/terminal.js";
+import { toSarif } from "../report/sarif.js";
+import { gate, isFailOn } from "../report/gate.js";
+import { CHECK_IDS } from "../engine/checks-list.js";
+import { REPORT_TEXT } from "../copy/report.js";
+import { stripControl } from "../engine/text.js";
+import { maskSecrets } from "../engine/mask.js";
 import { buildMap, mapToText, saveCommands } from "../universal/map.js";
 import { parseCommand } from "../universal/commands.js";
 import { RunRefused, runToText, universalRun } from "../universal/run.js";
@@ -14,7 +20,8 @@ export const VERSION = "0.0.0";
 const HELP = `Himaya: a security chief for vibe-coded apps.
 
 Usage:
-  himaya scan [folder] [--json] [--checks ID,ID] [--online] [--verbose]
+  himaya scan [folder] [--json | --sarif] [--checks ID,ID] [--online] [--verbose]
+              [--fail-on fix-now|next-up|any]   (exit code 1 when such items exist)
   himaya map [folder] [--json]
   himaya promise list|check [folder] [--json]
   himaya promise explain <id> [folder]
@@ -47,22 +54,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     return 0;
   }
   const args = parseArgs(rest);
-  if (command === "scan") {
-    const checks = flagString(args, "checks")
-      ?.split(",")
-      .map((s) => s.trim().toUpperCase())
-      .filter(Boolean);
-    const result = await scan(args.positionals[0] ?? ".", {
-      online: args.flags.has("online"),
-      ...(checks ? { checks } : {}),
-    });
-    process.stdout.write(
-      args.flags.has("json")
-        ? toJson(result) + "\n"
-        : toTerminal(result, { verbose: args.flags.has("verbose") }),
-    );
-    return 0;
-  }
+  if (command === "scan") return scanCommand(args);
   if (command === "promise") return promiseCommand(args);
   if (command === "tripwire" || command === "threats") {
     const { tripwireCommand, threatsCommand } = await import("./tripwire.js");
@@ -151,6 +143,71 @@ export async function main(argv: readonly string[]): Promise<number> {
   }
   process.stderr.write(`Unknown command: ${command}\n${HELP}`);
   return 1;
+}
+
+/** `himaya scan`: exit 0, 1 when `--fail-on` finds something, 2 for a usage error or a crash. */
+const SCAN_FLAGS = ["json", "sarif", "checks", "online", "verbose", "fail-on"];
+
+async function scanCommand(args: ReturnType<typeof parseArgs>): Promise<number> {
+  // A mistyped option (--failon) must not quietly switch the gate off.
+  for (const flag of args.flags.keys())
+    if (!SCAN_FLAGS.includes(flag)) {
+      process.stderr.write(
+        REPORT_TEXT.unknownFlag(stripControl(flag), SCAN_FLAGS.map((f) => `--${f}`).join(", ")) +
+          "\n",
+      );
+      return 2;
+    }
+  if (args.positionals.length > 1) {
+    process.stderr.write(REPORT_TEXT.extraFolder + "\n");
+    return 2;
+  }
+  const rawChecks = args.flags.get("checks");
+  const checks =
+    rawChecks === undefined
+      ? undefined
+      : (typeof rawChecks === "string" ? rawChecks : "")
+          .split(",")
+          .map((s) => s.trim().toUpperCase())
+          .filter(Boolean);
+  if (checks !== undefined) {
+    const unknown = checks.filter((c) => !CHECK_IDS.includes(c)).map((c) => stripControl(c));
+    if (checks.length === 0) {
+      process.stderr.write(REPORT_TEXT.noChecks(CHECK_IDS.join(", ")) + "\n");
+      return 2;
+    }
+    if (unknown.length) {
+      process.stderr.write(REPORT_TEXT.unknownChecks(unknown, CHECK_IDS.join(", ")) + "\n");
+      return 2;
+    }
+  }
+  const failOnRaw = args.flags.get("fail-on");
+  const failOn =
+    failOnRaw === undefined ? undefined : typeof failOnRaw === "string" ? failOnRaw : "";
+  if (failOn !== undefined && !isFailOn(failOn)) {
+    process.stderr.write(REPORT_TEXT.badFailOn(stripControl(failOn)) + "\n");
+    return 2;
+  }
+  if (args.flags.has("json") && args.flags.has("sarif")) {
+    process.stderr.write(REPORT_TEXT.jsonAndSarif + "\n");
+    return 2;
+  }
+  const result = await scan(args.positionals[0] ?? ".", {
+    online: args.flags.has("online"),
+    ...(checks ? { checks } : {}),
+  });
+  process.stdout.write(
+    args.flags.has("json")
+      ? toJson(result) + "\n"
+      : args.flags.has("sarif")
+        ? toSarif(result, VERSION) + "\n"
+        : toTerminal(result, { verbose: args.flags.has("verbose") }),
+  );
+  if (failOn === undefined) return 0;
+  const g = gate(result, failOn);
+  // The gate's verdict goes to stderr, so --json and --sarif output stays clean.
+  process.stderr.write(maskSecrets(stripControl(g.message)) + "\n");
+  return g.blocked ? 1 : 0;
 }
 
 export function reportCrash(e: unknown): void {

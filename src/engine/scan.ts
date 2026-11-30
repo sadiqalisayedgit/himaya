@@ -1,6 +1,8 @@
 /** Runs a scan: discover the project, run the packs that apply, rank, and summarise. */
-import { existsSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { join, relative, resolve, isAbsolute } from "node:path";
+import { isRecord, parseJsonc } from "./configs.js";
+import { hasGuard } from "../guard/install.js";
 import { createTextReader, walkProject, type ProjectFile } from "./files.js";
 import { discover, describeStack } from "./discover.js";
 import { loadProfile } from "./profile.js";
@@ -12,7 +14,13 @@ import type { PackRun } from "./packs.js";
 import { rank, type Ranked } from "./rank.js";
 import { PACKS } from "../packs/index.js";
 import { checkPromises, promiseSummary, type PromiseResult } from "../promises/check.js";
-import { promiseChanges } from "../promises/changes.js";
+import {
+  defaultBranchProfile,
+  ignoreChanges,
+  newIgnoreEntries,
+  promiseChanges,
+} from "../promises/changes.js";
+import { platformChecklist, type PlatformChecklist } from "../copy/platforms.js";
 import { readRecord, tripwireProblems } from "../tripwires/manager.js";
 import { openSince, type OpenFor } from "../history/since.js";
 import { pendingHunt } from "../hunt/merge.js";
@@ -29,6 +37,8 @@ export type ScanResult = {
   tableCount: number | null;
   migrationNote: string | null;
   checksRun: string[];
+  /** The checks `--checks` asked for, or null for a full scan. */
+  checksRequested: string[] | null;
   checksFine: string[];
   findings: Finding[];
   ranked: Ranked;
@@ -36,12 +46,20 @@ export type ScanResult = {
   profileErrors: string[];
   /** The owner's promises and what happened to each (empty when there are none). */
   promises: PromiseResult[];
-  /** Promises added, changed or removed on this branch: reported first, in every format. */
+  /** Ignores and Guard red lines added, changed or removed on this branch: reported first. */
+  ignoreChanges: string[];
+  /** Promises added, changed or removed on this branch: reported next, in every format. */
   promiseChanges: string[];
+  /** The builder's "check this yourself" reminders: never findings, never counted. */
+  platformChecklist: PlatformChecklist | null;
+  /** Protection the owner says the host provides (ACCESS-05 is off): a reminder, with the reason. */
+  accessGate: { type: "host"; reason: string } | null;
   /** For data and secrets Fix now items, how long the line behind them has been there (git). */
   openFor: Record<string, OpenFor>;
   /** Tripwires set in this app (decoys and lures) and anything wrong with them. */
   tripwires: { set: number; problems: string[] };
+  /** Whether .claude/settings.json runs Himaya Guard (both its entries, as init writes them). */
+  guardOn: boolean;
   /** Guard red lines the owner switched off in himaya.md, each with its reason. */
   guardIgnored: { rule: string; reason: string }[];
   online: boolean;
@@ -252,6 +270,9 @@ export async function scan(
     const ranked = rank([...findings, ...promised.items], ctx.profile);
     const partial = { ranked, checksFine };
     const tripwires = options.replay ? { set: 0, problems: [] } : tripwireStatus(ctx);
+    const baseProfile = options.replay ? null : defaultBranchProfile(ctx.root);
+    const fresh = newIgnoreEntries(baseProfile, ctx.profile);
+    for (const x of ranked.ignored) if (fresh.has(x.entry)) x.newOnBranch = true;
     return {
       root: ctx.root,
       stack: describeStack(d),
@@ -263,15 +284,20 @@ export async function scan(
           ? "No supabase/migrations folder: database checks were skipped. Export your schema with `supabase db pull` so Himaya can read it."
           : null,
       checksRun,
+      checksRequested: options.checks ? [...options.checks] : null,
       checksFine,
       findings,
       ranked,
       notes: ctx.notes,
       profileErrors: [...ctx.profile.errors, ...promised.errors],
       promises: promised.results,
-      promiseChanges: options.checks || options.replay ? [] : promiseChanges(ctx.root, ctx.profile),
+      ignoreChanges: ignoreChanges(baseProfile, ctx.profile),
+      promiseChanges: promiseChanges(baseProfile, ctx.profile),
+      platformChecklist: platformChecklist(ctx.profile.builder),
+      accessGate: ctx.profile.accessGate ?? null,
       tripwires,
       openFor: options.checks || options.replay ? {} : openForFixNow(ctx.root, ranked.fixNow),
+      guardOn: guardInstalled(ctx.root),
       guardIgnored: ctx.profile.guardIgnore.map((g) => ({ rule: g.rule, reason: g.reason })),
       online: options.online,
       onlineChecksRun: [...new Set(ctx.onlineChecksRun)],
@@ -285,5 +311,23 @@ export async function scan(
     };
   } finally {
     await dispose();
+  }
+}
+
+/**
+ * Reads .claude/settings.json for Guard's two entries: a regular file only, never a link, and
+ * never outside the project (a linked .claude folder pointing elsewhere counts as no Guard).
+ */
+function guardInstalled(root: string): boolean {
+  const path = join(root, ".claude", "settings.json");
+  try {
+    const st = lstatSync(path);
+    if (!st.isFile() || st.size > 1_000_000) return false;
+    const rel = relative(realpathSync(root), realpathSync(path));
+    if (rel.startsWith("..") || isAbsolute(rel)) return false;
+    const parsed = parseJsonc(readFileSync(path, "utf8"));
+    return parsed.ok && isRecord(parsed.value) && hasGuard(parsed.value.hooks);
+  } catch {
+    return false;
   }
 }

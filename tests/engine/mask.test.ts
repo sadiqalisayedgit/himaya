@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { maskSecrets, maskValue } from "../../src/engine/mask.js";
 import { untrusted, type Finding } from "../../src/engine/finding.js";
 import { toJson } from "../../src/report/json.js";
+import { toSarif } from "../../src/report/sarif.js";
 import { toTerminal } from "../../src/report/terminal.js";
 import type { ScanResult } from "../../src/engine/scan.js";
 
@@ -28,9 +29,21 @@ function result(findings: Finding[]): ScanResult {
     tableCount: null,
     migrationNote: null,
     checksRun: ["SEC-02"],
+    checksRequested: null,
     checksFine: [],
     findings,
-    ranked: { fixNow: [item], nextUp: [], later: [], ignored: [] },
+    ranked: {
+      fixNow: [item],
+      nextUp: [],
+      later: [],
+      // Reasons come from himaya.md: an owner may paste a key into one by mistake.
+      ignored: (findings[0] ? [findings[0]] : []).map((finding) => ({
+        finding,
+        reason: `test key ${SECRETS[1] ?? ""}`,
+        entry: { check: "SEC-02", reason: `test key ${SECRETS[1] ?? ""}` },
+      })),
+    },
+    guardOn: false,
     notes: [
       {
         kind: "x",
@@ -41,8 +54,11 @@ function result(findings: Finding[]): ScanResult {
     online: false,
     onlineChecksRun: [],
     promises: [],
+    ignoreChanges: [],
     promiseChanges: [],
-    guardIgnored: [],
+    platformChecklist: null,
+    accessGate: { type: "host", reason: `the key ${SECRETS[0] ?? ""} is only for staging` },
+    guardIgnored: [{ rule: "SEC-01", reason: `demo ${SECRETS[2] ?? ""}` }],
     tripwires: { set: 0, problems: [] },
     openFor: {},
     summaryLine: "Himaya engine: 1 fix now · 0 next up · 0 later · 0 ignored · 0 checks fine",
@@ -89,7 +105,7 @@ describe("secret masking (M2)", () => {
       fix: { available: true },
     }));
     const r = result(findings);
-    const out = toJson(r) + toTerminal(r, { verbose: true });
+    const out = toJson(r) + toTerminal(r, { verbose: true }) + toSarif(r, "0.0.0");
     for (const s of SECRETS) expect(out).not.toContain(s);
   });
 

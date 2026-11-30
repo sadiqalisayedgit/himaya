@@ -106,7 +106,8 @@ describe("defaultBranchProfile", () => {
     // `master` has no himaya.md; `main` (preferred) has none either; then `master` gets one.
     g("branch", "master");
     g("branch", "main");
-    expect(defaultBranchProfile(d)).toBeNull();
+    // A default branch without himaya.md compares as an empty profile: everything here is new.
+    expect(defaultBranchProfile(d)).toBe("");
     g("checkout", "-q", "master");
     writeFileSync(join(d, "himaya.md"), "# From master\n");
     g("add", "himaya.md");

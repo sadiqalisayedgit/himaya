@@ -4,7 +4,7 @@
  */
 import type { Finding } from "./finding.js";
 import { CHECK_IDS } from "./checks-list.js";
-import type { Profile } from "./profile.js";
+import type { IgnoreEntry, Profile } from "./profile.js";
 
 export const SEVERITY_SCORE = { critical: 100, high: 60, medium: 25, low: 5 } as const;
 export const EXPOSURE_FACTOR = {
@@ -80,15 +80,28 @@ export type Ranked = {
   fixNow: RankedItem[];
   nextUp: RankedItem[];
   later: RankedItem[];
-  ignored: { finding: Finding; reason: string }[];
+  ignored: IgnoredFinding[];
 };
 
-export function isIgnored(f: Finding, profile: Profile): string | null {
+export type IgnoredFinding = {
+  finding: Finding;
+  reason: string;
+  entry: IgnoreEntry;
+  /** True when the ignore entry isn't on the default branch yet (added or re-reasoned here). */
+  newOnBranch?: boolean;
+};
+
+/**
+ * The ignore entry that matches a finding, if any. A finding that breaks one of the owner's
+ * promises is never ignored: a promise can only be changed, never ignored (PROMISES.md).
+ */
+export function ignoreEntryFor(f: Finding, profile: Profile): IgnoreEntry | null {
+  if (f.breaksPromises?.length) return null;
   for (const entry of profile.ignore) {
     if (entry.check !== f.checkId) continue;
     if (entry.id && entry.id !== f.id) continue;
     if (entry.file && entry.file !== f.location.file) continue;
-    return entry.reason;
+    return entry;
   }
   return null;
 }
@@ -97,9 +110,9 @@ export function rank(findings: readonly Finding[], profile: Profile): Ranked {
   const ignored: Ranked["ignored"] = [];
   const groups = new Map<string, Finding[]>();
   for (const f of findings) {
-    const reason = isIgnored(f, profile);
-    if (reason !== null) {
-      ignored.push({ finding: f, reason });
+    const entry = ignoreEntryFor(f, profile);
+    if (entry !== null) {
+      ignored.push({ finding: f, reason: entry.reason, entry });
       continue;
     }
     const list = groups.get(f.checkId) ?? [];

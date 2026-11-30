@@ -7,36 +7,19 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { join } from "node:path";
 import type { Args } from "./args.js";
 import { isRecord, parseJson, parseJsonc } from "../engine/configs.js";
+import {
+  GUARD_COMMAND,
+  GUARD_MATCHER,
+  STOP_COMMAND,
+  hasCommand,
+  hasGuard,
+} from "../guard/install.js";
 import { ensureReportsIgnored } from "../history/report.js";
 
-export const GUARD_MATCHER = "Edit|Write|MultiEdit|Bash";
-export const GUARD_COMMAND = "npx --no-install himaya guard";
-export const STOP_COMMAND = "npx --no-install himaya guard --stop";
+export { GUARD_COMMAND, GUARD_MATCHER, STOP_COMMAND } from "../guard/install.js";
 
 const ASK =
   "Himaya Guard checks each edit your coding agent makes and blocks a few dangerous ones (switching off row security, putting secret keys in the browser, changing Himaya's own tests, installing known-bad packages). It's a seatbelt, not a guarantee: scan and verify are still the real checks.\nAdd it to .claude/settings.json? (y/N) ";
-
-type HookEntry = { matcher?: unknown; hooks?: unknown };
-
-function hasCommand(entries: unknown, command: string): boolean {
-  return (
-    Array.isArray(entries) &&
-    entries.some(
-      (e: HookEntry) =>
-        isRecord(e) &&
-        Array.isArray(e.hooks) &&
-        e.hooks.some((h: unknown) => isRecord(h) && h.command === command),
-    )
-  );
-}
-
-function hasGuard(hooks: unknown): boolean {
-  return (
-    isRecord(hooks) &&
-    hasCommand(hooks.PreToolUse, GUARD_COMMAND) &&
-    hasCommand(hooks.Stop, STOP_COMMAND)
-  );
-}
 
 /**
  * Adds Guard's two entries (the edit gate on PreToolUse, the done gate on Stop) to a settings

@@ -637,6 +637,36 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | The helper refuses to call the database from a browser (no `document`); in a Next.js app without the `server-only` package, SEC-01's rule on secrets read in browser code is what catches it being imported by browser code | The review: SEC-03 can't see a key used with fetch. |
 | Alerts held back by the 5-a-minute limit are reported with the next alert that gets through ("and N more"), not by a timer | Serverless apps have no reliable timers; recorded as weaker than "then one summary". |
 
+## Added (30 Nov 2026): ranking and reports (M8)
+
+| Decision | Why |
+|---|---|
+| **New dev dependencies:** `ajv` 8.20.0 and `ajv-draft-04` 1.0.0, test-only, to validate SARIF output against the official schema | The SARIF 2.1.0 schema is JSON Schema draft-04, which plain Ajv 8 no longer reads; both are pure JavaScript. 8.20.0 is the first Ajv without the `$data` ReDoS advisory (GHSA-2g4f-4pwh-qvx6). |
+| The official SARIF 2.1.0 schema is kept in `tests/data/sarif/` as published by OASIS (`oasis-tcs/sarif-spec`), excluded from Prettier | Tests validate offline, against the standard itself, not a copy we edited. |
+| `scan` exit codes: 0 done, 1 when `--fail-on` finds something at its level, 2 for a usage error (unknown `--fail-on` level, unknown check ID, `--json` with `--sarif`) or a crash | CI can tell "blocked by a finding" from "the command was wrong". |
+| `--fail-on` levels: `fix-now` blocks on any Fix now item or any broken promise (merged or not); `next-up` adds Next up; `any` adds Later. Ignored findings never block | ARCHITECTURE: a broken promise counts as Fix now. |
+| `--fail-on` also blocks when part of the project wasn't checked: a check that couldn't finish, the scan time limit, migrations that couldn't be loaded (`schema-failed`, which skips every DATA check) or the file limit. A single skipped migration statement or an over-size file is a note, not a block | A gate that can't see everything must not say "clear"; only Guard fails open (product rule 13). The independent review showed one unparseable migration statement would otherwise hide DATA-01. A skipped statement is already reported and the rest of the schema is still checked. |
+| An ignore that isn't on the default branch exactly as written (new, or with a new reason) doesn't let its finding through `--fail-on`, and its SARIF result gets no suppression; the terminal marks it "new on this branch". It takes effect once merged. M10's `protected-files` check adds the human approval | A branch must not wave its own findings through. The review showed an agent could add one ignore and get a clean gate and a dismissed alert. |
+| The gate's verdict starts with the ignore-list headline and any promise changes, and says when `--checks` limited the scan | "Reported first in every format" includes the gate's own output. |
+| A finding that breaks one of the owner's promises is never ignored | Promises can be changed, never ignored; otherwise ignoring the check a promise merged into would drop the broken promise from Fix now. |
+| Besides ignores and `guard_ignore` (added, removed, reason changed), the change report lists every profile setting that switches a check off or downgrades it (`access_gate`, `intentionally_public`, `public_tables`, `public_write_tables`, `shared_tables`, `public_buckets`, `public_files`, `public_ai`, `public_channels`, `allowed_packages`, `allowed_extensions`, `approved_proxies`, `intentional_definer_functions`, `protected_columns`, `sensitive_tables`, `repo`). Lists compare as sets | Each can silence a finding as surely as an ignore. |
+| `access_gate: host` is shown under "You need to check this yourself" with the owner's reason, in every format | CHECKS.md ACCESS-05: the protection is outside the code, so the owner must confirm it. |
+| Every piece of `himaya.md` text in the reports is cut to one line (and capped) before output; JSON wraps and masks it as untrusted | A newline in a reason could otherwise print a forged summary line. |
+| `scan` rejects unknown options and a second folder (exit 2) | A typo such as `--failon` must not quietly switch the gate off. |
+| A SARIF rule takes the highest severity among its findings | GitHub applies the rule's `security-severity` to every result of that rule. |
+| SARIF validation checks structure; the schema's `format` keywords (uri, date-time) aren't enforced (no `ajv-formats`); paths are checked by their own unit test | One more dependency for little gain. |
+| PROMISES comes after NEXT UP and LATER in the terminal report | ARCHITECTURE: Next up comes straight after Fix now. |
+| The gate's verdict is printed to stderr | `--json` and `--sarif` output stays a valid document on stdout. |
+| SARIF: one result per finding, rules per check, GitHub's `security-severity` from severity (critical 9.5, high 7.5, medium 5.0, low 2.0); Fix now and Next up are `error`, Later is `warning` (critical or high) or `note`; ignored findings stay in with an `external` suppression carrying the owner's reason; `partialFingerprints` use the stable finding ID | Code scanning shows the same priorities as the terminal, and an ignore shows as dismissed rather than vanishing. |
+| Ignore-list changes include `guard_ignore` (Guard red lines switched off), reason changes and removals, and are computed even for `--checks` scans | Each is a way to weaken Himaya from a branch; one git call is cheap. |
+| When the default branch exists but has no `himaya.md`, the branch's profile is compared with an empty one, so everything in it is reported as new. With no git history or no default branch, nothing is reported | A profile added on a branch can carry ignores too (found by the review). |
+| An ignore entry naming a check Himaya doesn't have is a profile error, and check IDs in `ignore` are matched case-insensitively | A typo would otherwise ignore nothing, silently. |
+| `builder` must be one of the listed builders (or `other`); anything else is a profile error and no checklist is shown | The checklist only exists for named builders. |
+| Platform reminders name what to check and why, never exact menu paths | Builders' screens change often; a wrong path is worse than none. Reviewed dates are shown so stale reminders are visible. |
+| The terminal header says "Guard on" when `.claude/settings.json` (a regular file inside the project) has both Guard entries as `init` writes them; the webhook count in SPEC's example isn't shown yet. Guard's settings helpers live in `src/guard/install.ts` | Guard is detectable from the repo; webhook counting has no engine source yet. |
+| `builder` is read case-insensitively | Owners write "Lovable". |
+| The fixture Done-when tests run inside the promise test file, on its two full scans | Keeps the suite from paying for those scans twice. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

@@ -5,6 +5,9 @@
 import type { ProjectFile, TextReader } from "./files.js";
 import { asString, asStringArray, isRecord, parseYaml } from "./configs.js";
 import { FIXED_RULES, GUARD_RULES } from "../guard/rules.js";
+import { CHECK_IDS } from "./checks-list.js";
+import { oneLine } from "./text.js";
+import { BUILDERS, isBuilder } from "../copy/platforms.js";
 
 export type RoleMembership =
   | { table: string; userColumn: string; where?: Record<string, unknown> }
@@ -207,7 +210,11 @@ export function parseProfile(markdown: string, file: string | null = PROFILE_FIL
 
   profile.handles = asStringArray(y.handles);
   profile.payments = asString(y.payments);
-  profile.builder = asString(y.builder);
+  profile.builder = asString(y.builder)?.trim().toLowerCase();
+  if (profile.builder !== undefined && !isBuilder(profile.builder)) {
+    e.push(`builder must be one of ${BUILDERS.join(", ")}.`);
+    delete profile.builder;
+  }
   const repo = asString(y.repo);
   if (repo !== undefined && repo !== "public" && repo !== "private")
     e.push('repo must be "public" or "private".');
@@ -290,7 +297,11 @@ export function parseProfile(markdown: string, file: string | null = PROFILE_FIL
           e.push("Each ignore entry needs a check.");
           continue;
         }
-        const check = asString(item.check) ?? "";
+        const check = (asString(item.check) ?? "").trim().toUpperCase();
+        if (!CHECK_IDS.includes(check)) {
+          e.push(`The ignore entry for ${oneLine(check, 40)} names a check Himaya doesn't have.`);
+          continue;
+        }
         const reason = asString(item.reason);
         if (!reason || !reason.trim()) {
           e.push(`The ignore entry for ${check} needs a reason.`);

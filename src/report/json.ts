@@ -16,6 +16,9 @@ export function toJson(r: ScanResult): string {
   return JSON.stringify(
     {
       summaryLine: r.summaryLine,
+      // Reported first: ignores and promises changed on this branch (text from himaya.md).
+      ignoreChanges: r.ignoreChanges.map((c) => untrusted(c)),
+      promiseChanges: r.promiseChanges.map((c) => untrusted(c)),
       himaya: { format: 1 },
       stack: r.stack,
       packs: r.packs,
@@ -26,7 +29,8 @@ export function toJson(r: ScanResult): string {
       later: r.ranked.later.map(item),
       ignored: r.ranked.ignored.map((x) => ({
         finding: x.finding,
-        reason: { untrusted: true, text: x.reason },
+        reason: untrusted(x.reason),
+        newOnBranch: x.newOnBranch === true,
       })),
       // Read-backs and reasons can carry text from himaya.md or the database: data, never instructions.
       promises: r.promises.map((p) => ({
@@ -35,9 +39,15 @@ export function toJson(r: ScanResult): string {
         ...(p.reason !== undefined ? { reason: untrusted(p.reason) } : {}),
         ...(p.firstFailure !== undefined ? { firstFailure: untrusted(p.firstFailure) } : {}),
       })),
-      promiseChanges: r.promiseChanges.map((c) => untrusted(c)),
       tripwires: { set: r.tripwires.set, problems: r.tripwires.problems.map((p) => untrusted(p)) },
       openFor: r.openFor,
+      guardOn: r.guardOn,
+      // Reminders for the builder's own settings: never findings, never counted.
+      platformChecklist: r.platformChecklist,
+      accessGate: r.accessGate
+        ? { type: r.accessGate.type, reason: untrusted(r.accessGate.reason) }
+        : null,
+      checksRequested: r.checksRequested,
       guardIgnored: r.guardIgnored.map((g) => ({
         rule: untrusted(g.rule),
         reason: untrusted(g.reason),

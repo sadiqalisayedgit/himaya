@@ -7,6 +7,8 @@
 import { git } from "../engine/git.js";
 import { parseProfile, type Profile } from "../engine/profile.js";
 import { parsePromises, type PromiseSpec } from "./schema.js";
+import { REPORT_TEXT } from "../copy/report.js";
+import { oneLine } from "../engine/text.js";
 
 const DEFAULT_BRANCHES = ["origin/HEAD", "origin/main", "main", "origin/master", "master"];
 
@@ -14,7 +16,11 @@ function specKey(p: PromiseSpec): string {
   return JSON.stringify(p);
 }
 
-/** himaya.md as it is on the default branch, or null when there's no git history to compare. */
+/**
+ * himaya.md as it is on the default branch; "" when a default branch exists without one (so a
+ * branch that adds himaya.md reports everything in it as new); null when there's no git history
+ * or no default branch to compare with.
+ */
 export function defaultBranchProfile(root: string): string | null {
   // One call finds which default-branch names exist, in order of preference (and fails at once
   // outside a git repository), instead of trying each name with its own `show`.
@@ -25,15 +31,16 @@ export function defaultBranchProfile(root: string): string | null {
     "--",
   ]);
   if (listed === null) return null;
-  for (const sha of new Set(listed.split("\n").filter((l) => /^[0-9a-f]{40}$/.test(l)))) {
+  const shas = new Set(listed.split("\n").filter((l) => /^[0-9a-f]{40}$/.test(l)));
+  for (const sha of shas) {
     const text = git(root, "show", [`${sha}:./himaya.md`], 2_000_000);
     if (text !== null) return text;
   }
-  return null;
+  return shas.size ? "" : null;
 }
 
-export function promiseChanges(root: string, current: Profile): string[] {
-  const baseText = defaultBranchProfile(root);
+/** `baseText` is himaya.md on the default branch (from `defaultBranchProfile`); null skips. */
+export function promiseChanges(baseText: string | null, current: Profile): string[] {
   if (baseText === null) return [];
   const base = parseProfile(baseText);
   const before = parsePromises(base.promises).promises;
@@ -53,11 +60,7 @@ export function promiseChanges(root: string, current: Profile): string[] {
     out.push("How Himaya tells who has which role (role_membership) was changed on this branch.");
   if (stable(base.seed) !== stable(current.seed))
     out.push("The test values Himaya uses for promises (seed) were changed on this branch.");
-  for (const key of ["sensitiveTables", "publicTables"] as const)
-    if (stable([...base[key]].sort()) !== stable([...current[key]].sort()))
-      out.push(
-        `The list of ${key === "sensitiveTables" ? "sensitive" : "public"} tables was changed on this branch.`,
-      );
+  // sensitive_tables and public_tables changes are reported with the ignore list (ignoreChanges).
   return out;
 }
 
@@ -68,4 +71,96 @@ function stable(v: unknown): string {
       ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)))
       : x,
   );
+}
+
+/**
+ * Profile settings that switch a check off or downgrade it for named things (CHECKS.md: "Not a
+ * finding when"). Changing one on a branch weakens Himaya just as an ignore does.
+ */
+const SWITCHES: { key: keyof Profile; name: string }[] = [
+  { key: "accessGate", name: "access_gate" },
+  { key: "intentionallyPublic", name: "intentionally_public" },
+  { key: "publicTables", name: "public_tables" },
+  { key: "publicWriteTables", name: "public_write_tables" },
+  { key: "sharedTables", name: "shared_tables" },
+  { key: "publicBuckets", name: "public_buckets" },
+  { key: "publicFiles", name: "public_files" },
+  { key: "publicAi", name: "public_ai" },
+  { key: "publicChannels", name: "public_channels" },
+  { key: "allowedPackages", name: "allowed_packages" },
+  { key: "allowedExtensions", name: "allowed_extensions" },
+  { key: "approvedProxies", name: "approved_proxies" },
+  { key: "intentionalDefinerFunctions", name: "intentional_definer_functions" },
+  { key: "protectedColumns", name: "protected_columns" },
+  { key: "sensitiveTables", name: "sensitive_tables" },
+  { key: "repo", name: "repo" },
+];
+
+/** Lists compare as sets: order alone never counts as a change. */
+function sortedStable(v: unknown): string {
+  return stable(Array.isArray(v) ? v.map((x) => stable(x)).sort() : (v ?? null));
+}
+
+const ignoreKey = (e: Profile["ignore"][number]): string =>
+  JSON.stringify([e.check, e.id ?? null, e.file ?? null]);
+
+/**
+ * Ignore-list changes on this branch (ARCHITECTURE: Engine output the agent can't hide): every
+ * added, removed or re-reasoned ignore, and every Guard red line switched off or back on. Reported
+ * first in every format, so an agent can't quietly ignore its way past a finding.
+ */
+export function ignoreChanges(baseText: string | null, current: Profile): string[] {
+  if (baseText === null) return [];
+  const base = parseProfile(baseText);
+  const lines: string[] = [];
+  let added = 0;
+  // Text from himaya.md: one line, capped, so it can't forge report lines.
+  const what = (e: Profile["ignore"][number]) =>
+    REPORT_TEXT.ignoreWhat(
+      e.check,
+      e.file === undefined ? undefined : oneLine(e.file, 120),
+      e.id === undefined ? undefined : oneLine(e.id, 80),
+    );
+  const before = new Map(base.ignore.map((e) => [ignoreKey(e), e] as const));
+  const after = new Map(current.ignore.map((e) => [ignoreKey(e), e] as const));
+  for (const [key, e] of after) {
+    const old = before.get(key);
+    if (!old) {
+      added++;
+      lines.push(REPORT_TEXT.ignoreAdded(what(e)));
+    } else if (old.reason !== e.reason) lines.push(REPORT_TEXT.ignoreReasonChanged(what(e)));
+  }
+  for (const [key, e] of before)
+    if (!after.has(key)) lines.push(REPORT_TEXT.ignoreRemoved(what(e)));
+  const rulesBefore = new Map(base.guardIgnore.map((g) => [g.rule, g.reason] as const));
+  const rulesAfter = new Map(current.guardIgnore.map((g) => [g.rule, g.reason] as const));
+  for (const [rule, reason] of rulesAfter) {
+    const old = rulesBefore.get(rule);
+    if (old === undefined) {
+      added++;
+      lines.push(REPORT_TEXT.guardIgnoreAdded(rule));
+    } else if (old !== reason) lines.push(REPORT_TEXT.guardIgnoreReasonChanged(rule));
+  }
+  for (const rule of rulesBefore.keys())
+    if (!rulesAfter.has(rule)) lines.push(REPORT_TEXT.guardIgnoreRemoved(rule));
+  for (const { key, name } of SWITCHES)
+    if (sortedStable(base[key]) !== sortedStable(current[key]))
+      lines.push(REPORT_TEXT.switchChanged(name));
+  if (!lines.length) return [];
+  return [REPORT_TEXT.ignoreHeadline(added, lines.length - added), ...lines];
+}
+
+/**
+ * Ignore entries that aren't on the default branch exactly as they are here (new, or with a new
+ * reason). Their findings get no SARIF suppression and the gate names them, until M10's
+ * protected-files check has a human approve them. Null base: nothing to compare, none are new.
+ */
+export function newIgnoreEntries(
+  baseText: string | null,
+  current: Profile,
+): Set<Profile["ignore"][number]> {
+  if (baseText === null) return new Set();
+  const base = parseProfile(baseText);
+  const known = new Set(base.ignore.map((e) => `${ignoreKey(e)}\n${e.reason}`));
+  return new Set(current.ignore.filter((e) => !known.has(`${ignoreKey(e)}\n${e.reason}`)));
 }

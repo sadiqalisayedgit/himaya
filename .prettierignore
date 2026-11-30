@@ -11,3 +11,6 @@ package-lock.json
 
 # Raw records of live runs: kept byte for byte as they were produced.
 tests/hunt/live-run-*/
+
+# Vendored standards file (SARIF 2.1.0 schema), kept byte for byte as published.
+tests/data/sarif/

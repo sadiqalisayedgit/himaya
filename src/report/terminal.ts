@@ -1,11 +1,17 @@
 /** The plain-English terminal report (SPEC: Output). All project text is stripped of control characters. */
 import type { ScanResult } from "../engine/scan.js";
 import type { RankedItem } from "../engine/rank.js";
-import { stripControl } from "../engine/text.js";
+import { oneLine, stripControl } from "../engine/text.js";
 import { maskSecrets } from "../engine/mask.js";
+import { REPORT_TEXT } from "../copy/report.js";
 
-/** Every piece of project text is cleaned and masked before it reaches the terminal. */
-const safe = (t: string): string => maskSecrets(stripControl(t));
+/**
+ * Every piece of project text is cleaned and masked before it reaches the terminal, and each
+ * entry stays on one line: text from himaya.md or the project can't start a line of its own (a
+ * forged summary line, say).
+ */
+const safe = (t: string): string =>
+  maskSecrets(stripControl(t)).replace(/[\r\n\u0085\u2028\u2029]+/g, " ");
 
 function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -20,6 +26,8 @@ function headline(i: RankedItem): string {
 export function toTerminal(r: ScanResult, opts: { verbose?: boolean } = {}): string {
   const out: string[] = [];
   out.push(r.summaryLine);
+  // Ignore-list changes first, then promise changes (ARCHITECTURE: Engine output the agent can't hide).
+  for (const c of r.ignoreChanges) out.push(`⚠ ${c}`);
   for (const c of r.promiseChanges) out.push(`⚠ ${c}`);
   const counts = [plural(r.fileCount, "file")];
   if (r.tableCount !== null) counts.push(plural(r.tableCount, "table"));
@@ -28,8 +36,12 @@ export function toTerminal(r: ScanResult, opts: { verbose?: boolean } = {}): str
     : r.onlineChecksRun.length
       ? `Online checks ran (${r.onlineChecksRun.join(", ")}): package names and versions were sent to the npm registry.`
       : "Online mode was on, but no online check applied.";
+  const layers = [
+    r.guardOn ? "Guard on" : "",
+    r.tripwires.set ? `${plural(r.tripwires.set, "tripwire")} set` : "",
+  ].filter(Boolean);
   out.push(
-    `Checked ${counts.join(", ")}. ${online}${r.tripwires.set ? ` ${plural(r.tripwires.set, "tripwire")} set.` : ""}`,
+    `Checked ${counts.join(", ")}. ${online}${layers.length ? ` ${layers.join(" · ")}.` : ""}`,
   );
   for (const p of r.tripwires.problems) out.push(`⚠ ${p}`);
   out.push(`Stack: ${r.stack.length ? r.stack.join(" · ") : "nothing Himaya recognises yet"}`);
@@ -65,6 +77,11 @@ export function toTerminal(r: ScanResult, opts: { verbose?: boolean } = {}): str
     });
     out.push("");
   }
+  if (r.ranked.nextUp.length)
+    out.push(`NEXT UP (${r.ranked.nextUp.length}) ${r.ranked.nextUp.map(headline).join(" · ")}`);
+  if (r.ranked.later.length)
+    out.push(`LATER (${r.ranked.later.length})   ${r.ranked.later.map(headline).join(" · ")}`);
+  if (r.ranked.nextUp.length || r.ranked.later.length) out.push("");
   if (r.promises.length) {
     out.push("PROMISES");
     for (const p of r.promises) {
@@ -82,16 +99,37 @@ export function toTerminal(r: ScanResult, opts: { verbose?: boolean } = {}): str
     }
     out.push("");
   }
-  if (r.ranked.nextUp.length)
-    out.push(`NEXT UP (${r.ranked.nextUp.length}) ${r.ranked.nextUp.map(headline).join(" · ")}`);
-  if (r.ranked.later.length)
-    out.push(`LATER (${r.ranked.later.length})   ${r.ranked.later.map(headline).join(" · ")}`);
-  if (r.ranked.ignored.length) out.push(`IGNORED (${r.ranked.ignored.length})`);
+  if (r.ranked.ignored.length) {
+    out.push(`IGNORED (${r.ranked.ignored.length})`);
+    for (const x of r.ranked.ignored)
+      out.push(
+        REPORT_TEXT.ignoredLine(
+          x.finding.checkId,
+          x.finding.location.file,
+          x.finding.location.line,
+          oneLine(x.reason, 200),
+        ) + (x.newOnBranch ? REPORT_TEXT.ignoredNew : ""),
+      );
+  }
   if (r.guardIgnored.length)
     out.push(
-      `GUARD RED LINES SWITCHED OFF (${r.guardIgnored.length}) ${r.guardIgnored.map((g) => `${g.rule}: ${g.reason}`).join(" · ")}`,
+      `GUARD RED LINES SWITCHED OFF (${r.guardIgnored.length}) ${r.guardIgnored.map((g) => `${g.rule}: ${oneLine(g.reason, 200)}`).join(" · ")}`,
     );
-  out.push(`CHECKED AND FINE (${r.checksFine.length})`);
+  out.push(
+    `CHECKED AND FINE (${r.checksFine.length})${opts.verbose && r.checksFine.length ? ` ${r.checksFine.join(", ")}` : ""}`,
+  );
+  if (r.platformChecklist) {
+    const p = r.platformChecklist;
+    out.push("");
+    out.push(REPORT_TEXT.platformHeading(p.name));
+    for (const item of p.items) out.push(`- ${item}`);
+    out.push(REPORT_TEXT.platformFooter(p.name, p.reviewed));
+  }
+  if (r.accessGate) {
+    out.push("");
+    out.push(REPORT_TEXT.accessGateHeading);
+    out.push(REPORT_TEXT.accessGate(oneLine(r.accessGate.reason, 200)));
+  }
 
   if (opts.verbose) {
     out.push("");
