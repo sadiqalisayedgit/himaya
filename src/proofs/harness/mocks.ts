@@ -415,6 +415,8 @@ export default class Stripe {
   get refunds() { return { create: async (o) => { log({ kind: "pay", op: "stripe.refunds.create", args: clone(o) }); return { id: "re_himaya" }; } }; }
 }
 Stripe.Stripe = Stripe;
+Stripe.createSubtleCryptoProvider = () => ({});
+Stripe.createFetchHttpClient = () => ({});
 export { Stripe };
 `;
 

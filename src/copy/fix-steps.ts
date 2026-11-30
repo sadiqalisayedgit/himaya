@@ -188,3 +188,31 @@ export const CODE_FIX = {
     "Return a generic message instead of the error's details; log the details on the server.",
   ],
 } as const;
+
+export const PAY_FIX = {
+  coupons:
+    "If the app has coupons or discounts, apply them on the server too, from your own table, and check each code is valid and unused.",
+  webhookSecret:
+    "Put the webhook signing secret from your Stripe dashboard in STRIPE_WEBHOOK_SECRET on the server (never in the browser).",
+  review:
+    "A payment that doesn't match its order now leaves the order unpaid: check your payment dashboard for those and refund or follow up by hand.",
+  pending:
+    "Consider holding new rewards as pending until your return window closes, so they can't be spent before a refund.",
+  pay01: [
+    "Work out the total on the server from your own product prices and the quantities, in whole paise or cents.",
+    "Ignore any amount the browser sends, and refuse carts with unknown products or odd quantities.",
+  ],
+  pay02: [
+    "Read the raw body and check the provider's signature with your webhook secret before parsing anything.",
+    "Refuse with 400 when it doesn't match.",
+  ],
+  pay03: [
+    "Mark an order paid only when the payment's amount and currency match the order, and the order is still pending.",
+  ],
+  pay04: [
+    "Record each payment event's ID in a table with a unique key before acting on it; skip it if it's already there.",
+  ],
+  pay05: [
+    "Handle refunds and disputes: take back what the payment gave (in proportion for a partial refund), once per refund.",
+  ],
+} as const;
