@@ -8,6 +8,11 @@ import type { Exposure, Finding } from "../engine/finding.js";
 import type { Schema } from "../engine/schema.js";
 import { untrusted } from "../engine/finding.js";
 import { CODE_KINDS, DATABASE_KINDS, parsePromises, type PromiseSpec } from "./schema.js";
+
+/** The threat track a promise belongs to (THREATS.md: Beyond checks). */
+export function promiseTrack(kind: string): string {
+  return kind === "ai-asks-first" ? "TT-05" : "TT-02";
+}
 import { readBack } from "./readback.js";
 import { checkDatabasePromise } from "./db.js";
 import { checkCodePromise } from "./code.js";
@@ -231,11 +236,7 @@ export async function checkPromises(
           id: `PROMISE:${p.id}`,
           checkId: `PROMISE:${p.id}`,
           pack: "promises",
-          tracks: DATABASE_KINDS.has(p.kind)
-            ? ["TT-02"]
-            : p.kind === "ai-asks-first"
-              ? ["TT-05"]
-              : ["TT-02"],
+          tracks: [promiseTrack(p.kind)],
           title: `Broken promise ${p.id}: ${result.firstFailure ?? "a case failed"}.`,
           severity: "critical",
           confidence: "certain",

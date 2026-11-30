@@ -17,7 +17,8 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseArgs } from "../../src/cli/args.js";
-import { threatsCommand, tripwireCommand } from "../../src/cli/tripwire.js";
+import { tripwireCommand } from "../../src/cli/tripwire.js";
+import { threatsCommand } from "../../src/cli/threats.js";
 import { scan } from "../../src/engine/scan.js";
 import { planTripwires, readRecord, testTripwires } from "../../src/tripwires/manager.js";
 import { appRoutes, matchesRoute } from "../../src/tripwires/routes.js";
@@ -130,14 +131,18 @@ describe("M4c done-when: tripwire add on secure-store", () => {
     expect(r.tripwires.problems).toEqual([]);
   }, 60_000);
 
-  it("threats shows tripwires as detection on TT-02 and TT-06, never Defended", async () => {
+  it("threats shows tripwires as a detection layer on TT-02 and TT-06", async () => {
     const r = await capture(() => threatsCommand(parseArgs([fx.dir])));
-    expect(r.out).toMatch(
-      /TT-02 .*Tripwires: \d+ set, tested; Pattern alerts: not added \(detection, not defence\)/,
-    );
-    expect(r.out).toMatch(/TT-03 .*Pattern alerts: not added \(detection, not defence\)/);
-    expect(r.out).toMatch(/TT-06 .*Tripwires: \d+ set, tested/);
-    expect(r.out).not.toMatch(/\bDefended\b(?! \/)/);
+    const block = (id: string) => r.out.split("\n\n").find((b) => b.startsWith(id)) ?? "";
+    const n = readRecord(fx.dir);
+    const set = (n?.decoys.length ?? 0) + (n?.lures.length ?? 0);
+    for (const id of ["TT-02", "TT-06"])
+      expect(block(id)).toContain(`Tripwires: ${set} set, tested (detection, not defence)`);
+    expect(block("TT-03")).toContain("Pattern alerts: not added (detection, not defence)");
+    expect(block("TT-03")).not.toContain("Tripwires");
+    // Defended here comes from the checks (this is secure-store): tests/threats show a layer never
+    // changes a status.
+    expect(r.out.split("\n").filter((l) => /^TT-\d\d · /.test(l))).toHaveLength(7);
   });
 
   it("list names the decoys and the lure without its value", async () => {

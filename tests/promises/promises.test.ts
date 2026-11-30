@@ -9,6 +9,7 @@ import { readBack } from "../../src/promises/readback.js";
 import { PROMISE_TEMPLATE } from "../../src/copy/promises.js";
 import { FIXTURES, tempFixture, type TempFixture } from "../helpers/fixture.js";
 import { fixtureResultTests } from "../report/fixture-results.js";
+import { threatResultTests } from "../threats/fixture-threats.js";
 
 type Status = ScanResult["promises"][number]["status"];
 const statuses = (r: ScanResult): Record<string, Status> =>
@@ -300,3 +301,6 @@ describe("promise CLI", () => {
 
 // M8: ranking and reports on the same two full scans (vulnerable-store, secure-store).
 fixtureResultTests(run);
+
+// M8b: threat tracks on the same two scans.
+threatResultTests(run);

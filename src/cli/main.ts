@@ -28,7 +28,8 @@ Usage:
   himaya promise template
   himaya init --guard [folder] [--yes]
   himaya tripwire add|list|test [folder] [--yes] [--lure NAME]
-  himaya threats [folder]
+  himaya threats [folder] [--json] [--online]
+  himaya catalog [--json]
   himaya shield list|test [folder] | add <advisory> [folder] [--yes] | remove <advisory> [folder] [--yes]
   himaya verify SHIELD:<advisory> [folder]
   himaya watch add|list|status|test|remove [folder] [--yes]
@@ -56,9 +57,13 @@ export async function main(argv: readonly string[]): Promise<number> {
   const args = parseArgs(rest);
   if (command === "scan") return scanCommand(args);
   if (command === "promise") return promiseCommand(args);
-  if (command === "tripwire" || command === "threats") {
-    const { tripwireCommand, threatsCommand } = await import("./tripwire.js");
-    return command === "tripwire" ? tripwireCommand(args) : threatsCommand(args);
+  if (command === "tripwire") {
+    const { tripwireCommand } = await import("./tripwire.js");
+    return tripwireCommand(args);
+  }
+  if (command === "threats" || command === "catalog") {
+    const { threatsCommand, catalogCommand } = await import("./threats.js");
+    return command === "threats" ? threatsCommand(args) : catalogCommand(args);
   }
   if (command === "watch") {
     const { watchCommand } = await import("./watch.js");

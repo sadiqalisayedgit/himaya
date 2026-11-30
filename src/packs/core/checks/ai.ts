@@ -159,7 +159,7 @@ const providerOf = (code: CodeModel, calls: readonly CallExpression[]) => {
 };
 
 /** Whether the app uses AI at all: an SDK in package.json, or a fetch to a provider's API. */
-const usesAi = (ctx: ScanContext) =>
+export const usesAi = (ctx: ScanContext): boolean =>
   ctx.discovered.aiSdks.length > 0 ||
   [...ctx.code().files.values()].some((sf) => AI_HOSTS.test(sf.getFullText()));
 

@@ -1,0 +1,281 @@
+# Generated from docs/THREATS.md by scripts/gen-tracks.ts during `npm run build`.
+# Don't edit by hand: change docs/THREATS.md (through the threat watch) and rebuild.
+reviewed: 2026-11-22
+tracks:
+  - id: TT-01
+    title: Patch-to-exploit in hours
+    attackers: Turn a security patch into a working exploit within hours
+    meaning: When Next.js, a Supabase library or any dependency ships a security fix, an attacker's agent may have a working exploit before you've read the release notes. Manual "update when I remember" no longer works.
+    checks:
+      - DEPS-01
+      - DEPS-02
+      - DEPS-03
+    planned: []
+    layers:
+      - shields
+    gaps:
+      - DEPS-02 needs --online for full coverage, which is off by default because it contacts the npm registry. Without it, Himaya sees only advisories that have a shipped shield. Shields exist only where an app-layer block genuinely holds; some flaws (for example ones that bypass middleware) need the host or proxy, and Himaya can only give manual steps for those. Until the v0.2 shield feed, new shields arrive with releases, not within hours.
+    keywords:
+      - exploit_agent
+  - id: TT-02
+    title: Plain-language attack frameworks
+    attackers: Plain-language attack frameworks sweep apps for known mistakes
+    meaning: Small apps rarely get hit by novel zero-days. They get hit because an automated framework can test thousands of apps for the same common mistakes in an afternoon.
+    checks:
+      - SEC-01
+      - SEC-02
+      - SEC-03
+      - ACCESS-01
+      - ACCESS-02
+      - ACCESS-03
+      - ACCESS-04
+      - ACCESS-05
+      - PAY-01
+      - PAY-02
+      - PAY-03
+      - PAY-04
+      - PAY-05
+      - DATA-01
+      - DATA-02
+      - DATA-03
+      - DATA-04
+      - DATA-05
+      - DATA-07
+      - INJ-01
+      - HARD-01
+      - HARD-02
+      - HARD-03
+      - HARD-04
+      - HARD-05
+      - HARD-06
+      - HARD-07
+      - HARD-08
+      - HARD-09
+    planned: []
+    layers:
+      - promises
+      - guard
+      - tripwires
+      - pattern-alerts
+    gaps:
+      - Himaya's checks read the code; they don't watch the running app. Once the owner adds them, tripwires alert when an attack tool touches a decoy, and pattern alerts flag a few known misuse patterns after a learning week; both only alert, neither blocks.
+    keywords:
+      - ARTEX
+      - CAIRN
+      - CyberStrikeAI
+      - PentAGI
+      - HexStrike AI
+  - id: TT-03
+    title: LLMjacking and denial of wallet
+    attackers: Steal AI and cloud keys, or abuse open AI endpoints, to burn your money
+    meaning: Many vibe-coded apps call OpenAI, Anthropic or Gemini. A key in browser code or in git, or a public /api/chat route with no login and no limit, lets a stranger spend your money.
+    checks:
+      - SEC-01
+      - SEC-02
+      - AI-01
+    planned: []
+    layers:
+      - pattern-alerts
+    gaps:
+      - Himaya can't see your provider dashboard. It always tells the user to set a hard monthly spend limit there, as a human step.
+    keywords:
+      - LLMjacking
+  - id: TT-04
+    title: Hijacking the developer's coding agent
+    attackers: Hijack the developer's own coding agent and tools
+    meaning: The developer's machine holds every key to the app. Attackers increasingly go after the agent that builds the app rather than the app itself. A config file in the repo can be the way in.
+    checks:
+      - AGENT-01
+      - AGENT-02
+      - AGENT-03
+      - AGENT-05
+      - DEPS-04
+      - SEC-02
+    planned:
+      - AGENT-04
+    layers:
+      - guard
+    gaps:
+      - "Himaya can't inspect configs outside the repo (~/.cursor/mcp.json, global settings) without being asked; v0.2 may add an opt-in local check. v0.2 adds AGENT-04: public error-reporting tokens combined with an agent integration that reads that data."
+    keywords:
+      - Agentjacking
+      - MCP tool poisoning
+      - IDE auto-execution
+      - TrustFall
+      - Miasma worm
+      - Poisoned agent settings
+      - .claude/settings.json
+      - Instruction-file poisoning
+  - id: TT-05
+    title: Hijacking the app's own AI features
+    attackers: Hijack the AI features inside the app
+    meaning: A support chatbot that can look up orders, or an "AI assistant" that can edit records, is a new door. If a user, or a document the AI reads, can talk it into acting for someone else, the attacker no longer needs a code bug.
+    checks:
+      - AI-02
+      - AI-03
+      - AI-05
+    planned:
+      - AI-04
+    layers:
+      - promises
+      - guard
+    gaps:
+      - Prompt injection cannot be fully prevented by code checks today, and Himaya says so. Its approach is to limit what a hijacked AI can do (AI-03) and what its output can reach (AI-02). AI-04 (untrusted text mixed into system instructions) is planned for v0.2 because reliable detection needs more research.
+    keywords:
+      - Agent Goal Hijack
+      - Tool Misuse
+      - Identity & Privilege Abuse
+      - Unexpected Code Execution
+      - Memory & Context Poisoning
+  - id: TT-06
+    title: Brute force at machine speed
+    attackers: Brute-force logins and codes at machine speed
+    meaning: ""
+    checks:
+      - HARD-02
+      - HARD-07
+      - HARD-08
+    planned: []
+    layers:
+      - tripwires
+      - pattern-alerts
+    gaps: []
+    keywords: []
+  - id: TT-07
+    title: Side-channel leaks of hidden data
+    attackers: Work out hidden data from side effects such as query timing
+    meaning: It matters mainly when many customers or organisations share one table and users can search it. A typical single-shop app is not affected.
+    checks:
+      - DATA-06
+    planned: []
+    layers: []
+    gaps:
+      - DATA-06 checks the conditions that enable the leak; it doesn't measure timing. The paper notes the recommended fixes closed the leak in its tests but are not a general guarantee.
+    keywords: []
+checks:
+  SEC-01:
+    title: Server secret exposed to the browser
+    says: Your [provider] secret key is sent to every visitor's browser.
+  SEC-02:
+    title: Secret committed to the repository
+    says: A secret key is saved in your code repository.
+  SEC-03:
+    title: Admin database client reachable from browser code
+    says: Code that bypasses all your database protections can be loaded in the browser.
+  DATA-01:
+    title: Table without row security
+    says: Anyone on the internet can read [every customer's orders].
+  DATA-02:
+    title: Policy that lets the wrong people in
+    says: Anyone can [change other customers' addresses].
+  DATA-03:
+    title: Private files in a public storage bucket
+    says: Customers' [invoices] can be opened by anyone who guesses the link.
+  DATA-04:
+    title: Users can change their own role, plan or credits
+    says: Any customer can make themselves an admin.
+  DATA-05:
+    title: Database functions or views that skip row security
+    says: A database shortcut lets people see data your security rules should hide.
+  DATA-06:
+    title: Hidden rows may leak through query timing
+    says: With the right searches, someone could slowly work out data from other organisations.
+  DATA-07:
+    title: Live channels anyone signed in can join
+    says: Anyone signed in to your app can listen in on private [chats / rooms / games].
+  ACCESS-01:
+    title: Server write with no login check
+    says: Anyone can [create orders] without logging in.
+  ACCESS-02:
+    title: Admin area protected only in the interface
+    says: A normal customer can use your admin functions if they know the address.
+  ACCESS-03:
+    title: Record fetched by ID without an owner check
+    says: Changing the number in the address bar shows [another customer's order].
+  ACCESS-04:
+    title: Login redirect to any website
+    says: Your login page can be used to send people to a fake website.
+  ACCESS-05:
+    title: App with private data and no login at all
+    says: "Anyone with the link can open this app and see [data]: there's no login."
+  INJ-01:
+    title: User input reaches SQL, raw HTML, shell or a server-side fetch
+    says: Text typed by a visitor can reach [your database query / your web page] directly.
+  PAY-01:
+    title: Price trusted from the browser
+    says: A buyer can change the price before paying.
+  PAY-02:
+    title: Payment webhook without signature check
+    says: Anyone can tell your shop an order was paid when it wasn't.
+  PAY-03:
+    title: Order marked paid without matching amount and currency
+    says: An order can be marked paid after paying less than its price.
+  PAY-04:
+    title: Same payment event processed twice
+    says: If the payment provider retries a message, the order may be processed twice.
+  PAY-05:
+    title: Refund doesn't take back what the order gave
+    says: A customer can get a full refund and keep the [points / credit / cashback].
+  HARD-01:
+    title: Missing security headers
+    says: Your site is missing standard browser protections.
+  HARD-02:
+    title: No rate limit on login, codes or checkout
+    says: Someone can [send thousands of login codes / spam your checkout] automatically.
+  HARD-03:
+    title: Server input not validated
+    says: Your server accepts whatever data it's sent without checking it.
+  HARD-04:
+    title: Production source maps public
+    says: Your app's original source code can be downloaded by visitors.
+  HARD-05:
+    title: Secrets or personal data written to logs
+    says: Passwords, tokens or customer details are being written to your logs.
+  HARD-06:
+    title: Error details shown to users
+    says: Error messages reveal how your app works inside.
+  HARD-07:
+    title: Security events not recorded
+    says: If someone hammers your login or admin pages, nothing records it.
+  HARD-08:
+    title: Guessable tokens or home-made crypto
+    says: Login codes or links can be guessed.
+  HARD-09:
+    title: Private files served to the public
+    says: Anyone can download your [.env file / database backup] from your website.
+  AI-01:
+    title: AI endpoint open to anyone, with no limit
+    says: Anyone can use your AI feature as much as they like, and you pay for it.
+  AI-02:
+    title: AI output passed into code, SQL or raw HTML
+    says: Text written by your AI goes straight into [your web page / your database query]. A tricked AI could break things.
+  AI-03:
+    title: AI tool can change data beyond the signed-in user
+    says: Someone could talk your AI assistant into [changing another customer's order].
+  AI-05:
+    title: AI agent holds all three risky powers at once
+    says: Your AI assistant reads things strangers write, can see private data, and can act on its own. A planted message could make it leak data or [send money].
+  AGENT-01:
+    title: Project config runs code when the folder is opened
+    says: Opening this project in your coding tool can run code you didn't write.
+  AGENT-02:
+    title: Coding agent given unattended full powers
+    says: Your coding agent is allowed to run anything without asking, and anyone who can change what it reads can steer it.
+  AGENT-03:
+    title: Unpinned or unverified agent extensions
+    says: Your coding tools load extensions that can change without warning.
+  AGENT-05:
+    title: Hidden or planted instructions for AI agents
+    says: Hidden instructions for AI tools are planted in your project.
+  DEPS-01:
+    title: Automatic security updates not switched on
+    says: When a security fix comes out for a library you use, nothing tells you. Attackers now act within hours.
+  DEPS-02:
+    title: Dependency with a known vulnerability (online mode)
+    says: You're using a version of [package] with a publicly known security hole.
+  DEPS-03:
+    title: Lockfile missing or not committed
+    says: Each install can pull different library versions, including a poisoned one.
+  DEPS-04:
+    title: Package that may be fake or AI-invented
+    says: "[package] may be a fake package. AI tools sometimes invent package names, and attackers register them."

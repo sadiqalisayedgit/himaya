@@ -26,6 +26,8 @@ import { openSince, type OpenFor } from "../history/since.js";
 import { pendingHunt } from "../hunt/merge.js";
 import type { RankedItem } from "./rank.js";
 import { oneLine } from "./text.js";
+import { MANIFEST_FILE } from "../universal/manifests.js";
+import { usesAi } from "../packs/core/checks/ai.js";
 
 export const SCAN_TIME_LIMIT_MS = 60_000;
 
@@ -62,6 +64,16 @@ export type ScanResult = {
   guardOn: boolean;
   /** Guard red lines the owner switched off in himaya.md, each with its reason. */
   guardIgnored: { rule: string; reason: string }[];
+  /** What the project has that decides whether some checks apply (himaya threats). */
+  surfaces: {
+    /** An AI SDK, or a fetch to an AI provider, as the AI checks decide it (full scans only). */
+    usesAi: boolean;
+    aiSdks: string[];
+    /** A package.json at the top of the folder that Himaya could read. */
+    npm: boolean;
+    /** Package manifests the deep checks didn't read: other ecosystems, nested package.json files, or an unreadable top one. */
+    unreadManifests: string[];
+  };
   online: boolean;
   /** Checks that actually used the network (only with --online). */
   onlineChecksRun: string[];
@@ -299,6 +311,12 @@ export async function scan(
       openFor: options.checks || options.replay ? {} : openForFixNow(ctx.root, ranked.fixNow),
       guardOn: guardInstalled(ctx.root),
       guardIgnored: ctx.profile.guardIgnore.map((g) => ({ rule: g.rule, reason: g.reason })),
+      surfaces: {
+        aiSdks: [...d.aiSdks],
+        npm: d.packageJson !== null,
+        unreadManifests: unreadManifests(ctx.files, d.packageJson !== null),
+        usesAi: d.aiSdks.length > 0 || (!options.checks && aiFound(ctx)),
+      },
       online: options.online,
       onlineChecksRun: [...new Set(ctx.onlineChecksRun)],
       summaryLine: summaryLine({
@@ -312,6 +330,27 @@ export async function scan(
   } finally {
     await dispose();
   }
+}
+
+/** The AI checks' own test for "uses AI"; a project whose code can't be read counts as unknown (false). */
+function aiFound(ctx: ScanContext): boolean {
+  try {
+    return usesAi(ctx);
+  } catch {
+    return false;
+  }
+}
+
+/** Manifests the deep checks don't read (by path, a few at most), for saying what wasn't checked. */
+function unreadManifests(files: readonly ProjectFile[], rootRead: boolean): string[] {
+  const out: string[] = [];
+  for (const f of files) {
+    if (f.gitignored || /(^|\/)node_modules\//.test(f.path) || !MANIFEST_FILE.test(f.path))
+      continue;
+    if (f.path === "package.json" && rootRead) continue;
+    out.push(f.path);
+  }
+  return out.sort().slice(0, 5);
 }
 
 /**

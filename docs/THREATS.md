@@ -46,7 +46,7 @@ The track data ships inside each Himaya release (`src/threats/tracks.yaml`, gene
 
 **Himaya defends with:** the whole core catalogue (secrets, data, access, injection, payments, hardening), plus HARD-07 so that a burst of automated probing leaves a trail the owner can see. A September 2026 audit of 200 deployed vibe-coded apps found broken access control (28.6%), injection (16.8%) and authentication failures (14.8%) made up 60% of problems, and 91% of apps had at least one; these are the categories the core catalogue concentrates on.
 
-**Gaps:** Himaya doesn't watch a running app in v0.1. Live alerting is a v0.2 candidate.
+**Gaps:** Himaya's checks read the code; they don't watch the running app. Once the owner adds them, tripwires alert when an attack tool touches a decoy, and pattern alerts flag a few known misuse patterns after a learning week; both only alert, neither blocks.
 
 ## TT-03 · LLMjacking and denial of wallet
 

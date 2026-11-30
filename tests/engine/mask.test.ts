@@ -44,6 +44,7 @@ function result(findings: Finding[]): ScanResult {
       })),
     },
     guardOn: false,
+    surfaces: { usesAi: false, aiSdks: [], npm: true, unreadManifests: [] },
     notes: [
       {
         kind: "x",

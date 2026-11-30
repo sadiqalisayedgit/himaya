@@ -130,7 +130,8 @@ export const deps03: Check = {
       makeFinding(ctx, {
         checkId: "DEPS-03",
         pack: "core",
-        tracks: ["TT-04"],
+        // THREATS.md maps DEPS-03 to TT-01 (a committed lockfile makes updates deliberate).
+        tracks: ["TT-01"],
         file: ignored && ctx.file(".gitignore") ? ".gitignore" : "package.json",
         line: ignored ? gitignoreLine : 1,
         anchor: "lockfile",

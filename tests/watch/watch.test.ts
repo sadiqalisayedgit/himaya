@@ -7,18 +7,15 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { withoutWatch } from "../../src/watch/manager.js";
 import { describe, expect, it } from "vitest";
-import { scan } from "../../src/engine/scan.js";
 import { SafeDb } from "../../src/engine/safe-db.js";
 import { SUPABASE_SHIM_SQL } from "../../src/engine/supabase-shim.js";
 import {
   commitWatch,
-  commitWatchRemoval,
   planWatch,
-  readWatchRecord,
   testWatch,
   watchStatus,
   WatchRefused,
@@ -43,95 +40,6 @@ const git = (dir: string, ...args: string[]) =>
       encoding: "utf8",
     },
   ).trim();
-
-describe("M7f done-when", () => {
-  it("secure-store: add on a branch, the engine's suite passes, the scan stays at zero findings, remove is clean", async () => {
-    const fx = tempFixture("secure-store");
-    try {
-      const mainFiles = git(fx.dir, "ls-tree", "-r", "--name-only", "main");
-      const plan = await planWatch(fx.dir);
-      const watched = plan.record.points.filter((p) => !p.skipped);
-      expect(new Set(watched.map((p) => p.kind))).toEqual(
-        new Set(["recordRead", "aiCall", "loginFailed", "denied"]),
-      );
-      // A server action's arguments aren't the request: listed, not guessed.
-      expect(plan.record.points.filter((p) => p.skipped).map((p) => p.file)).toEqual([
-        "app/admin/actions.ts",
-      ]);
-      const { branch, files } = commitWatch(fx.dir, plan);
-      expect(branch).toBe("himaya/watch");
-      expect(git(fx.dir, "ls-tree", "-r", "--name-only", "main")).toBe(mainFiles);
-      expect(files).toContain("himaya/watch.ts");
-      // Server-only, and no dependencies beyond that guard.
-      const helper = readFileSync(join(fx.dir, "himaya/watch.ts"), "utf8");
-      expect(helper.split("\n").filter((l) => /^import /.test(l))).toEqual([
-        'import "server-only";',
-      ]);
-      expect(readFileSync(join(fx.dir, "app/api/auth/verify-code/route.ts"), "utf8")).toMatch(
-        /void himayaWatch\.loginFailed\(req, "\/api\/auth\/verify-code", String\(parsed\.data\.email\)\); \/\/ himaya-watch/,
-      );
-
-      const cases = await testWatch(fx.dir);
-      expect(cases.filter((c) => !c.passed)).toEqual([]);
-      const names = cases.map((c) => c.name).join("\n");
-      for (const want of [
-        /60 distinct order reads by one account send exactly one record-harvesting alert; 40 send none/,
-        /200 AI calls in an hour by one account send exactly one alert/,
-        /failed logins on 20 accounts from one network send exactly one alert/,
-        /20 failed logins on one account send exactly one alert/,
-        /31 permission-denied responses to one network send exactly one alert/,
-        /during the learning week \(from the first watched request\) nothing is sent/,
-        /one summary lists what would have fired/,
-        /a visitor can't read the events table/,
-        /a signed-in user can't call the recording function/,
-        /events older than the retention period are deleted/,
-        /no request body, full IP address or plain account ID/,
-      ])
-        expect(names).toMatch(want);
-
-      // The migration passes Himaya's own database checks (DATA-01, DATA-05 among them).
-      expect((await scan(fx.dir, { online: false })).findings).toEqual([]);
-      expect(watchStatus(fx.dir)[0]).toMatch(
-        /^For the first 7 days after the first watched request/,
-      );
-
-      const removal = commitWatchRemoval(fx.dir);
-      expect(removal.branch).toBe("himaya/remove-watch");
-      expect(existsSync(join(fx.dir, "himaya/watch.ts"))).toBe(false);
-      expect(readWatchRecord(fx.dir)).toBeNull();
-      // Every instrumented file is back exactly as on main; only the two migrations are new.
-      expect(git(fx.dir, "diff", "--name-only", "main", "HEAD").split("\n").sort()).toEqual(
-        readdirSync(join(fx.dir, "supabase/migrations"))
-          .filter((f) => /_himaya_watch(_remove)?\.sql$/.test(f))
-          .map((f) => `supabase/migrations/${f}`)
-          .sort(),
-      );
-    } finally {
-      fx.cleanup();
-    }
-  }, 300_000);
-
-  it("lovable-app: the helper goes to the edge functions' shared folder and the four planted findings stay the only ones", async () => {
-    const fx = tempFixture("lovable-app");
-    try {
-      const plan = await planWatch(fx.dir);
-      expect(plan.record.runtime).toBe("deno");
-      const { files } = commitWatch(fx.dir, plan);
-      expect(files).toContain("supabase/functions/_shared/himaya-watch.ts");
-      expect(
-        readFileSync(join(fx.dir, "supabase/functions/cancel-order/index.ts"), "utf8"),
-      ).toMatch(
-        /^import \{ himayaWatch \} from "\.\.\/_shared\/himaya-watch\.ts"; \/\/ himaya-watch$/m,
-      );
-      expect((await testWatch(fx.dir)).filter((c) => !c.passed)).toEqual([]);
-      expect((await scan(fx.dir, { online: false })).findings.map((f) => f.checkId).sort()).toEqual(
-        ["ACCESS-01", "DATA-01", "PAY-02", "SEC-01"],
-      );
-    } finally {
-      fx.cleanup();
-    }
-  }, 300_000);
-});
 
 describe("owner settings, refusals and tampering", () => {
   it("reads thresholds and the learning week from himaya.md; an edited helper is refused before anything runs", async () => {

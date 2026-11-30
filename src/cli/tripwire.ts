@@ -16,12 +16,9 @@ import {
   listTripwires,
   planTripwires,
   assertInside,
-  readRecord,
   testTripwires,
   writeTripwires,
 } from "../tripwires/manager.js";
-
-import { readWatchRecord } from "../watch/manager.js";
 
 const BRANCH = "himaya/tripwires";
 
@@ -124,30 +121,4 @@ export async function tripwireCommand(args: Args): Promise<number> {
   }
   process.stderr.write("Usage: himaya tripwire add|list|test [folder] [--yes] [--lure NAME]\n");
   return 1;
-}
-
-/**
- * `himaya threats`, minimal until the full threat-track report (ROADMAP M8): the detection layers
- * only. Tripwires are detection, never defence, so they never make a track "Defended".
- */
-export async function threatsCommand(args: Args): Promise<number> {
-  const folder = args.positionals[0] ?? ".";
-  const r = readRecord(folder);
-  let layer = "Tripwires: none set";
-  if (r) {
-    const cases = await testTripwires(folder);
-    const n = r.decoys.length + r.lures.length;
-    layer = `Tripwires: ${n} set, ${cases.every((c) => c.passed) ? "tested" : "test failing"}`;
-  }
-  const watch = readWatchRecord(folder) ? "Pattern alerts: added" : "Pattern alerts: not added";
-  process.stdout.write(
-    [
-      "Threat tracks (the full report with Defended / At risk arrives in a later version):",
-      `TT-02 Plain-language attack frameworks · detection layer: ${layer}; ${watch} (detection, not defence)`,
-      `TT-03 AI feature abuse · detection layer: ${watch} (detection, not defence)`,
-      `TT-06 Brute force at machine speed · detection layer: ${layer}; ${watch} (detection, not defence)`,
-      "",
-    ].join("\n"),
-  );
-  return 0;
 }
