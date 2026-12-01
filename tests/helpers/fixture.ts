@@ -53,8 +53,10 @@ export function tempFixture(
 }
 
 /**
- * Copies a folder, `.git` included, file by file. `cpSync` with `recursive` failed on Node 24.22 on
- * Linux (CI) with ENOENT for the copy's `.git/objects`; this plain walk has no such problem.
+ * Copies a folder, `.git` included, file by file. A file that disappears while it's being copied
+ * (a git lock file) is skipped: copies failed on CI when git's background maintenance, started by
+ * the template's commit, removed `.git/objects/maintenance.lock` mid-copy. The test config also
+ * switches that maintenance off (vitest.config.ts).
  */
 function copyTree(from: string, to: string): void {
   mkdirSync(to, { recursive: true });
@@ -63,7 +65,13 @@ function copyTree(from: string, to: string): void {
     const b = join(to, e.name);
     if (e.isDirectory()) copyTree(a, b);
     else if (e.isSymbolicLink()) symlinkSync(readlinkSync(a), b);
-    else if (e.isFile()) copyFileSync(a, b);
+    else if (e.isFile()) {
+      try {
+        copyFileSync(a, b);
+      } catch (err) {
+        if (!(err instanceof Error && "code" in err && err.code === "ENOENT")) throw err;
+      }
+    }
   }
 }
 
@@ -98,6 +106,10 @@ function buildFixture(name: string, dir: string, opts: { planted?: boolean; git?
           "user.email=test@example.invalid",
           "-c",
           "commit.gpgsign=false",
+          "-c",
+          "maintenance.auto=false",
+          "-c",
+          "gc.auto=0",
           ...args,
         ],
         {
