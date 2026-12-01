@@ -46,6 +46,34 @@ const SKIP = /(^|\/)(tests?|__tests__|fixtures|node_modules)\/|\.(test|spec)\.[c
 /** `whole`: everything in the folder is published (public/, build output). Otherwise a static server: top-level files, dotfiles only when allowed. */
 type Served = { folder: string; whole: boolean; dotfiles: boolean };
 
+/**
+ * JavaScript or TypeScript with its comments removed, strings left as they are: "api/*" in a
+ * string is not the start of a comment.
+ */
+export function withoutComments(code: string): string {
+  let out = "";
+  let i = 0;
+  while (i < code.length) {
+    const c = code[i] ?? "";
+    const next = code[i + 1] ?? "";
+    if (c === '"' || c === "'" || c === "`") {
+      let j = i + 1;
+      while (j < code.length && code[j] !== c) j += code[j] === "\\" ? 2 : 1;
+      out += code.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === "/" && next === "/") {
+      while (i < code.length && code[i] !== "\n") i++;
+    } else if (c === "/" && next === "*") {
+      const end = code.indexOf("*/", i + 2);
+      i = end === -1 ? code.length : end + 2;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
 function servedFolders(ctx: Parameters<Check["run"]>[0]): Served[] {
   const out = new Map<string, Served>();
   const add = (folder: string, whole: boolean, dotfiles: boolean) => {
@@ -63,9 +91,7 @@ function servedFolders(ctx: Parameters<Check["run"]>[0]): Served[] {
   for (const f of ctx.files) {
     if (!/\.(m?[jt]s|cjs)$/.test(f.path) || SKIP.test(f.path)) continue;
     // Comments don't serve anything (this check's own comment names the pattern).
-    const text = (ctx.text(f.path) ?? "")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
+    const text = withoutComments(ctx.text(f.path) ?? "");
     for (const m of text.matchAll(
       /express\.static\(\s*(["'`]\.\/?["'`]|process\.cwd\(\)|__dirname)\s*(,[^)]*)?\)/g,
     )) {

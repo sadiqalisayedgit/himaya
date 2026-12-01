@@ -129,6 +129,14 @@ function himayaInstall(path: string, text: string | null): string | null {
   );
 }
 
+/** The lines of a file that name Himaya (its tripwire and shield wiring). */
+function himayaLines(text: string | null): string {
+  return (text ?? "")
+    .split(/\r?\n/)
+    .filter((l) => /himaya/i.test(l))
+    .join("\n");
+}
+
 /** Files whose protected part is only some of their content: what to compare, and its label. */
 const PARTLY: Record<
   string,
@@ -143,6 +151,13 @@ const PARTLY: Record<
     label: CI_TEXT.settingsEntry(".claude/settings.local.json"),
   },
   "package.json": { part: himayaInstall, label: CI_TEXT.installEntry("package.json") },
+  // Tripwires and shields wire into the app's middleware: the lines that name Himaya are protected.
+  ...Object.fromEntries(
+    ["middleware.ts", "middleware.js", "src/middleware.ts", "src/middleware.js"].map((m) => [
+      m,
+      { part: (_p: string, t: string | null) => himayaLines(t), label: CI_TEXT.middlewareEntry(m) },
+    ]),
+  ),
   "package-lock.json": { part: himayaInstall, label: CI_TEXT.installEntry("package-lock.json") },
 };
 
@@ -153,6 +168,8 @@ export function isProtected(path: string): boolean {
     path.startsWith("tests/himaya/") ||
     path.startsWith(".himaya/") ||
     path.startsWith("himaya/") ||
+    // Apps with src/app or src/pages get Himaya's files under src/himaya/.
+    path.startsWith("src/himaya/") ||
     path.startsWith(".github/workflows/") ||
     path === ".npmrc" ||
     (CODEOWNERS_PATHS as readonly string[]).includes(path)
@@ -343,13 +360,18 @@ export async function consequenceComment(
   let body: string;
   try {
     const d = await diffOf(root, base, head);
+    // Inside a code block, so nothing named in the project renders as a link or formatting.
+    const text = clean(diffToText(d.changes, d.unknown)).trimEnd();
+    const longest = Math.max(0, ...[...text.matchAll(/`+/g)].map((m) => m[0].length));
+    const fence = "`".repeat(Math.max(3, longest + 1));
     body =
       d.changes.length || d.unknown.length
-        ? clean(diffToText(d.changes, d.unknown)).trimEnd()
+        ? `${fence}text\n${text}\n${fence}`
         : CI_TEXT.commentNone;
   } catch (e) {
     if (!(e instanceof DiffRefused)) throw e;
-    body = CI_TEXT.couldntCheck(clean(e.message));
+    // The database's own error text can quote the pull request's SQL: never put it in the comment.
+    body = CI_TEXT.commentCouldntCheck;
   }
   return `${COMMENT_MARKER}\n${CI_TEXT.commentTitle}\n\n${body}\n\n_${CI_TEXT.commentFooter}_\n`;
 }

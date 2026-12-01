@@ -523,3 +523,19 @@ describe("cases from the M7d independent review", () => {
     expect(q.ok ? [] : q.errors).toContain('match: unknown field "maxBodyBytes"');
   });
 });
+
+describe("M12 independent review: a changed shield isn't counted", () => {
+  it("after its matcher is edited by hand, DEPS-02 says so instead of 'active'", async () => {
+    const fx = tempFixture("shield-store");
+    try {
+      commitShield(fx.dir, await planShield(fx.dir, ID, DEFS));
+      const path = join(fx.dir, "himaya/shields.ts");
+      writeFileSync(path, `${readFileSync(path, "utf8")}\n// loosened\n`);
+      const r = await scan(fx.dir, { online: false, checks: ["DEPS-02"], shields: [FIXTURE_DEF] });
+      expect(r.findings[0]?.explanation).toMatch(/files were changed after Himaya wrote them/);
+      expect(r.findings[0]?.explanation).not.toMatch(/has been active since/);
+    } finally {
+      fx.cleanup();
+    }
+  }, 120_000);
+});

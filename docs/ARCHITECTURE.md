@@ -144,7 +144,7 @@ Research in 2026 showed that one test that fails before a fix and passes after i
 2. **Legitimate-use checks.** At least one test that the right person can still do the right thing. A fix that blocks everyone fails.
 3. **Held-out variants.** `himaya fix --plan` and the committed proof file show the core variants. At verification, the runner also draws extra variants at random from the larger pool, with a fresh seed each run. The agent can't tune its fix to a fixed list.
 4. **Sibling re-scan.** After the fix, the engine re-runs the check across the whole project, so the same flaw on another route, table or tool still counts as open.
-5. **Integrity.** The engine writes the proof file (`tests/himaya/<check-id>.test.ts`) and records its hash in `.himaya/proofs.json`. If the file was changed, `verify` refuses and says so. The agent may add its own extra tests only in a separate file (`tests/himaya/<check-id>.extra.test.ts`).
+5. **Integrity.** The engine writes the proof file (`tests/himaya/<check-id>.test.ts`) and records its hash in `.himaya/proofs.json`. If the file was changed, `verify` refuses and says so. The agent may add its own extra tests only in a separate folder (`tests/himaya-extra/<check-id>.test.ts`), outside Himaya's protected tests.
 
 `himaya verify <finding-id>` runs all five in order, first against the default branch (the core variants must **fail** there, proving the hole was real) and then against the fix branch. Its result line is what pull requests quote, for example: *"Passed 9 of 9 attack tests (6 core, 3 held-out) · 2 legitimate-use checks passed · 0 related paths still open."* Himaya never says "proved" or "secure".
 

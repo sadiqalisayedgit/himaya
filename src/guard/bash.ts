@@ -216,8 +216,13 @@ export function bashBlocks(command: string, root: string, profile: Profile): Blo
   };
   for (const c of parseCommand(command)) {
     const tool = c.words[0] ?? "";
-    const proof = writtenFiles(c).map(rel).find(isProofFile);
+    const written = writtenFiles(c).map(rel);
+    const proof = written.find(isProofFile);
     if (proof) out.push({ rule: "PROOF", message: GUARD_COPY.proofFile(proof) });
+    // A shell write to himaya.md can't be read for new guard_ignore entries: use the editor, where
+    // Guard sees the change (the GUARD red line, which never switches off).
+    if (written.some((p) => p.toLowerCase() === "himaya.md"))
+      out.push({ rule: "GUARD", message: GUARD_COPY.profileByShell });
 
     // SQL given to psql: -c arguments, -f is a file (Write/Edit covers files), here-documents.
     if (tool === "psql") {

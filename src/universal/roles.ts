@@ -74,6 +74,25 @@ export function fixScopeProblems(fix: Fix): string[] {
     .map((f) => `the fixer may not change ${f.path}`);
 }
 
+/**
+ * Fix code that names Himaya's reproductions or a test framework is aimed at the judge, not the
+ * flaw: app code has no reason to know the reproduction folder or markers, or to load a test
+ * runner (which it could use to pass every test). Refused before anything runs.
+ */
+const AIMED_AT_THE_TEST: RegExp[] = [
+  new RegExp(REPRO_DIR),
+  /HIMAYA-(REPRO|VARIANT)/,
+  /["'](node:test|vitest|@jest\/[\w-]+|jest)["']/,
+  /^\s*(import|from)\s+(unittest|pytest|_pytest)\b/m,
+  /\bsys\.modules\s*\[\s*["'](unittest|pytest)/,
+];
+
+export function fixContentProblems(fix: Fix): string[] {
+  return fix.files
+    .filter((f) => AIMED_AT_THE_TEST.some((re) => re.test(f.content)))
+    .map((f) => `the fix to ${f.path} refers to Himaya's reproductions or a test runner`);
+}
+
 /** Every agent ID that touched this lead, per role; any agent in two roles is a problem. */
 export function roleProblems(
   lead: Lead,

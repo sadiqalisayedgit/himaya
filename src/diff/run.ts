@@ -3,7 +3,7 @@
  * head), their access maps computed the same way, and only the differences reported.
  */
 import { accessMap, openSide, tableFingerprints } from "./accessmap.js";
-import { compareMaps, type Change } from "./compare.js";
+import { compareMaps, ident, type Change } from "./compare.js";
 import {
   mergeBase,
   resolveCommit,
@@ -122,7 +122,9 @@ export async function consequenceDiff(
               ? "on either side"
               : "after this change"
             : "before this change";
-        return `Himaya couldn't check \`${t}\` ${side}, so it can't say what changed there: ${why}`;
+        // The name and the database's reason come from the project: nothing Markdown can act on.
+        const reason = why.replace(/[`[\]()<>]/g, "'");
+        return `Himaya couldn't check \`${ident(t)}\` ${side}, so it can't say what changed there: ${reason}`;
       });
     if (b.truncated || h.truncated)
       unknown.push(

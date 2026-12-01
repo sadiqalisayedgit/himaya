@@ -18,32 +18,38 @@ const WHO: Record<Who, string> = {
   admin: "Admins",
 };
 
+/**
+ * A table name from the project, safe to put between code quotes in Markdown: a crafted name
+ * (backticks, brackets, a link) can't break out into a pull-request comment or report.
+ */
+export const ident = (t: string) => t.replace(/[^\w.$-]/g, "_").slice(0, 63);
+
 const ACTION: Record<Action, (t: string, who: Who) => string> = {
   read: (t, who) =>
     who === "own"
-      ? `read their own rows in \`${t}\``
+      ? `read their own rows in \`${ident(t)}\``
       : who === "other"
-        ? `read other users' rows in \`${t}\``
-        : `read \`${t}\``,
+        ? `read other users' rows in \`${ident(t)}\``
+        : `read \`${ident(t)}\``,
   add: (t, who) =>
     who === "own"
-      ? `add rows to \`${t}\` for themselves`
+      ? `add rows to \`${ident(t)}\` for themselves`
       : who === "other"
-        ? `add rows to \`${t}\` in other users' names`
-        : `add rows to \`${t}\``,
+        ? `add rows to \`${ident(t)}\` in other users' names`
+        : `add rows to \`${ident(t)}\``,
   change: (t, who) =>
     who === "own"
-      ? `change their own rows in \`${t}\``
+      ? `change their own rows in \`${ident(t)}\``
       : who === "other"
-        ? `change other users' rows in \`${t}\``
-        : `change rows in \`${t}\``,
+        ? `change other users' rows in \`${ident(t)}\``
+        : `change rows in \`${ident(t)}\``,
   delete: (t, who) =>
     who === "own"
-      ? `delete their own rows in \`${t}\``
+      ? `delete their own rows in \`${ident(t)}\``
       : who === "other"
-        ? `delete other users' rows in \`${t}\``
-        : `delete rows in \`${t}\``,
-  "give-away": (t) => `hand their rows in \`${t}\` to someone else`,
+        ? `delete other users' rows in \`${ident(t)}\``
+        : `delete rows in \`${ident(t)}\``,
+  "give-away": (t) => `hand their rows in \`${ident(t)}\` to someone else`,
 };
 
 function sentence(table: string, key: string, now: boolean, isNew: boolean): string {

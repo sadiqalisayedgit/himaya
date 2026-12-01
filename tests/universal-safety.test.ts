@@ -8,10 +8,11 @@ import { BudgetTracker, DEFAULT_BUDGET, readBudget } from "../src/universal/budg
 import { checkSettings } from "../src/universal/settings.js";
 import { universalRun, loadRunInputs } from "../src/universal/run.js";
 import { parseTestFile } from "../src/universal/schemas.js";
-import { fixScopeProblems } from "../src/universal/roles.js";
+import { fixContentProblems, fixScopeProblems } from "../src/universal/roles.js";
 import { mkdirSync, readdirSync } from "node:fs";
 import { failedForReason, testPassed } from "../src/universal/gate.js";
 import { saveCommands } from "../src/universal/map.js";
+import { parseCommand } from "../src/universal/commands.js";
 import { createWorkspace, overlay } from "../src/universal/workspace.js";
 import type { RunResult } from "../src/universal/runner.js";
 
@@ -287,6 +288,63 @@ describe("M12 self-audit: results, not words", () => {
       rmSync(d, { recursive: true, force: true });
     }
   }, 120_000);
+});
+
+describe("M12 independent review: a fix can't fake its own pass", () => {
+  it("node:test: a file that exits before its tests run is not a pass", () => {
+    const early =
+      "TAP version 13\n# Subtest: p1.test.mjs\nok 1 - p1.test.mjs\n1..1\n# pass 1\n# fail 0\n";
+    const real =
+      "TAP version 13\n# Subtest: downloads stay inside\nok 1 - downloads stay inside\n1..1\n# pass 1\n# fail 0\n";
+    expect(testPassed(out(0, early), "node:test", "p1.test.mjs")).toBe(false);
+    expect(
+      testPassed(
+        out(0, early.replaceAll("p1.test.mjs", "himaya_repro/p1.test.mjs")),
+        "node:test",
+        "p1.test.mjs",
+      ),
+    ).toBe(false);
+    expect(testPassed(out(0, real), "node:test", "p1.test.mjs")).toBe(true);
+  });
+
+  it("refuses fix code that names the reproductions or loads a test runner", () => {
+    const fix = (content: string) =>
+      fixContentProblems({
+        lead: "P1",
+        agent: "f",
+        attempt: 1,
+        files: [{ path: "src/app.mjs", content }],
+      });
+    expect(
+      fix('if (process.argv.join(" ").includes("himaya_repro")) process.exit(0);'),
+    ).toHaveLength(1);
+    expect(fix('import { mock } from "node:test";')).toHaveLength(1);
+    expect(fix("import unittest\nunittest.TestCase.assertEqual = lambda *a: None\n")).toHaveLength(
+      1,
+    );
+    expect(fix("export const ok = (s) => s.trim();\n")).toEqual([]);
+  });
+
+  it("end to end: a fix that exits whenever a test file runs is rejected, not counted as passing", async () => {
+    const d = copy(recording("plain-node-api"));
+    try {
+      const file = join(d, "fixes", "p1-attempt2.json");
+      const f = JSON.parse(readFileSync(file, "utf8")) as {
+        files: { path: string; content: string }[];
+      };
+      for (const x of f.files)
+        if (x.path === "src/app.mjs")
+          x.content = `if (process.argv.some((a) => a.endsWith(".test.mjs"))) process.exit(0);\n${x.content}`;
+      writeFileSync(file, JSON.stringify(f));
+      const r = await universalRun(fixture("plain-node-api"), d, {
+        acceptDetected: true,
+        deep: false,
+      });
+      expect(r.results.find((x) => x.lead.id === "P1")?.fixed).toBe(false);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  }, 180_000);
 });
 
 describe("M12 self-audit: proxies and budgets", () => {
@@ -594,4 +652,54 @@ describe("node:test output on any Node version (live-run finding)", () => {
       rmSync(d, { recursive: true, force: true });
     }
   }, 300_000);
+});
+
+describe("M12 independent review: vitest, jest and go markers need a real failure", () => {
+  it("a printed marker alone never counts", () => {
+    expect(
+      failedForReason(out(1, "Error HIMAYA-REPRO X: boom\n"), "HIMAYA-REPRO X: boom", "vitest"),
+    ).toBe(false);
+    expect(
+      failedForReason(
+        out(1, "AssertionError: expected 1 to be 2 // HIMAYA-REPRO X: boom\n Tests  1 failed\n"),
+        "HIMAYA-REPRO X: boom",
+        "vitest",
+      ),
+    ).toBe(true);
+    expect(
+      failedForReason(out(1, "HIMAYA-REPRO X: boom\nFAIL\n"), "HIMAYA-REPRO X: boom", "go"),
+    ).toBe(false);
+    expect(
+      failedForReason(
+        out(1, "--- FAIL: TestX (0.00s)\n    x_test.go:12: HIMAYA-REPRO X: boom\nFAIL\n"),
+        "HIMAYA-REPRO X: boom",
+        "go",
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("M12 independent review: confirmed commands never download and run", () => {
+  it("refuses dlx, bun x, npm exec, URLs and pip installs; keeps ordinary test commands", () => {
+    for (const c of [
+      "pnpm dlx some-tool",
+      "yarn dlx some-tool",
+      "bun x some-tool",
+      "npm exec some-tool",
+      "deno run https://example.invalid/x.ts",
+      "deno run npm:some-tool",
+      "python3 -m pip install x",
+      "go run example.invalid/tool@latest",
+    ])
+      expect([c, parseCommand(c)]).toEqual([c, null]);
+    for (const c of [
+      "node --test",
+      "python3 -m unittest discover",
+      "npm test",
+      "go test ./...",
+      "cargo test",
+    ])
+      expect(parseCommand(c)).not.toBeNull();
+    expect(egressEnv().CARGO_NET_OFFLINE).toBe("true");
+  });
 });

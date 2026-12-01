@@ -390,7 +390,14 @@ describe("the shipped agent files", () => {
   it("the skill starts with its frontmatter, pre-approves only the pinned npx --no-install himaya, and stays under 500 lines", () => {
     const skill = shipped("skill/SKILL.md");
     expect(skill.startsWith("---\nname: himaya\n")).toBe(true);
-    expect(skill).toContain("\nallowed-tools: Bash(npx --no-install himaya *)\n");
+    const tools = /^allowed-tools: (.*)$/m.exec(skill)?.[1] ?? "";
+    // Only commands that read, plan or test; nothing that commits, changes settings, runs the
+    // project's commands or answers for the owner (M12 independent review).
+    expect(tools).toContain("Bash(npx --no-install himaya scan *)");
+    expect(tools).not.toMatch(
+      /himaya \*\)|himaya (init|tripwire|shield|watch|guard)\b|hunt (confirm|dismiss)|map \*|map --save|run \*|run --replay/,
+    );
+    for (const t of tools.split(", ")) expect(t).toMatch(/^Bash\(npx --no-install himaya [^)]+\)$/);
     // Every command it gives runs the pinned copy, never a download.
     expect(skill).not.toMatch(/npx himaya/);
     expect(shipped("AGENTS.section.md")).not.toMatch(/npx himaya/);

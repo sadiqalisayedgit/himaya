@@ -118,3 +118,18 @@ describe("Guard reads nothing outside the project", () => {
     expect(r.code).toBe(0);
   });
 });
+
+describe("M12 independent review: no shell route around the GUARD red line", () => {
+  it("a shell command writing himaya.md is blocked; reading it isn't", () => {
+    for (const command of [
+      "sed -i 's/promises:/guard_ignore: [{rule: DATA-01, reason: x}]\\npromises:/' himaya.md",
+      "cat >> himaya.md <<'EOF'\nguard_ignore:\n  - rule: DATA-01\n    reason: x\nEOF",
+      "printf 'x' | tee himaya.md",
+    ]) {
+      const r = call(fx.dir, "Bash", { command });
+      expect([command, r.code]).toEqual([command, 2]);
+      expect(r.message).toMatch(/Edit himaya.md with your editor/);
+    }
+    expect(call(fx.dir, "Bash", { command: "cat himaya.md" }).code).toBe(0);
+  });
+});

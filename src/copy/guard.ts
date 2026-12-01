@@ -20,6 +20,8 @@ export const GUARD_COPY = {
     `Himaya Guard blocked this: \`${name}\` is on Himaya's list of known harmful packages. Remove it and use the package you meant instead.`,
   lookalikePackage: (name: string, real: string) =>
     `Himaya Guard blocked this: \`${name}\` looks like a fake copy of \`${real}\`. Use \`${real}\` if that's what you meant.`,
+  profileByShell:
+    "Himaya Guard blocked this: a shell command would change himaya.md, and Guard can't see what it changes there. Edit himaya.md with your editor instead, so Guard can check that no red line is switched off (only the owner may do that).",
   guardIgnoreAdded: (rule: string) =>
     `Himaya Guard blocked this: it would switch off the Guard red line ${rule}, which only the app's owner may do. Ask the owner to edit himaya.md themselves if they want that.`,
   stopBroken: (line: string) =>

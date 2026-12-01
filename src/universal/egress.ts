@@ -211,6 +211,9 @@ export function egressEnv(): Record<string, string> {
     npm_config_offline: "true",
     PIP_NO_INDEX: "1",
     GOPROXY: "off",
+    CARGO_NET_OFFLINE: "true",
+    BUNDLE_FROZEN: "true",
+    DOTNET_CLI_TELEMETRY_OPTOUT: "1",
     GOFLAGS: "-mod=readonly",
   };
 }

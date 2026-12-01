@@ -46,6 +46,8 @@ export const SHIELD_TEXT = {
   temporary: (pkg: string, days: number) =>
     `Shields are temporary: this one has been in place for ${days} days. Upgrade ${pkg}.`,
   active: (date: string) => `A stopgap shield for it has been active since ${date}.`,
+  changed: (id: string) =>
+    `A stopgap shield for it was added, but its files were changed after Himaya wrote them, so Himaya doesn't count it: run \`himaya shield test ${id}\` and review the change.`,
 } as const;
 
 /** The shield commands' messages. */

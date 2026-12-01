@@ -38,6 +38,23 @@ export const ALLOWED_PROGRAMS = new Set([
   "pytest",
 ]);
 
+/**
+ * Commands that download something and run it: `pnpm dlx`, `yarn dlx`, `bun x`, `bunx`,
+ * `npm exec`/`npm x` without `--no`, `deno run https://…`, `pip install`, `go run pkg@version`,
+ * and any argument that is a URL.
+ */
+function DOWNLOADS_AND_RUNS(argv: readonly string[]): boolean {
+  const [p = "", a1 = ""] = argv;
+  if (argv.some((a) => /^[a-z][a-z0-9+.-]*:\/\//i.test(a) || /^(npm|jsr|github):/i.test(a)))
+    return true;
+  if ((p === "pnpm" || p === "yarn") && a1 === "dlx") return true;
+  if (p === "bun" && a1 === "x") return true;
+  if (p === "npm" && (a1 === "exec" || a1 === "x")) return true;
+  if ((p === "python3" || p === "python") && argv.includes("pip")) return true;
+  if (p === "go" && a1 === "run" && argv.some((a) => /@/.test(a))) return true;
+  return false;
+}
+
 /** Splits a command into arguments. Returns null for shell syntax or a program not on the allow-list. */
 export function parseCommand(text: string): string[] | null {
   const t = text.trim();
@@ -48,6 +65,8 @@ export function parseCommand(text: string): string[] | null {
   if (!ALLOWED_PROGRAMS.has(program)) return null;
   // npx may only run something already installed, never download.
   if (program === "npx" && argv[1] !== "--no-install") return null;
+  // Nor may anything else fetch and run a package, or run code from an address.
+  if (DOWNLOADS_AND_RUNS(argv)) return null;
   return argv;
 }
 

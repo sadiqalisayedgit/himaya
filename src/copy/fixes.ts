@@ -24,7 +24,7 @@ export const FIX_TEXT = {
   noProof: (check: string) =>
     `There's no proof for ${check} on this branch. Run \`himaya fix ${check} --plan\` first, and commit the proof file with the fix.`,
   proofChanged: (check: string) =>
-    `The proof file for ${check} changed since Himaya wrote it, so verify refuses. Proofs are the engine's homework, not the fixer's: run \`himaya fix ${check} --plan\` again on a branch fresh from the default branch. Put extra tests in the .extra.test.ts file instead.`,
+    `The proof file for ${check} changed since Himaya wrote it, so verify refuses. Proofs are the engine's homework, not the fixer's: run \`himaya fix ${check} --plan\` again on a branch fresh from the default branch. Put extra tests in tests/himaya-extra/ instead.`,
   proofMismatch: (check: string) =>
     `The proof file for ${check} isn't the one Himaya writes from the default branch, so verify refuses. Run \`himaya fix ${check} --plan\` on a branch fresh from the default branch and commit that file unchanged.`,
   noDefaultBranch:

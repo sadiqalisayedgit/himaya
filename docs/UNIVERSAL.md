@@ -97,6 +97,7 @@ Universal mode runs the project's own code and tests, the same as the developer 
 - Timing and concurrency bugs (double-spend races) can't be reproduced reliably. They're reported as leads with the safe-fix shape.
 - Native mobile apps need an emulator; in v0.1 they get static checks and leads only.
 - Cloud and infrastructure settings that aren't in the repository can't be seen. The platform checklist reminds the owner.
+- A fix's code runs inside the same process as the tests that judge it, so it isn't a sandbox against a fixer that tries to cheat. The layers are: a pass must show a real test passing (never just an exit code), fixes that name Himaya's reproductions or load a test runner are refused, variants come from a separate agent the fixer never sees, and the owner reviews the pull request. The M12 independent review showed a one-line cheat that the first layer now catches.
 
 ## How it relates to deep mode
 

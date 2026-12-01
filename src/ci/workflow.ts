@@ -147,6 +147,7 @@ export const PROTECTED_PATTERNS = [
   "/tests/himaya/",
   "/.himaya/",
   "/himaya/",
+  "/src/himaya/",
   "/.claude/settings.json",
   "/.claude/settings.local.json",
   "/.github/workflows/",

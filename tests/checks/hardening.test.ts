@@ -526,3 +526,13 @@ describe("HARD-09 reads code, not comments (M12 self-audit)", () => {
     expect(r.findings).toEqual([]);
   });
 });
+
+describe("HARD-09 comment stripping keeps strings (M12 review)", () => {
+  it("a /* inside a string isn't a comment, so the code after it still counts", async () => {
+    const { withoutComments } = await import("../../src/packs/core/checks/hard09.js");
+    expect(withoutComments('const p = "api/*"; app.use(express.static(".")); // x */')).toBe(
+      'const p = "api/*"; app.use(express.static(".")); ',
+    );
+    expect(withoutComments("a /* b */ c // d\ne")).toBe("a  c \ne");
+  });
+});

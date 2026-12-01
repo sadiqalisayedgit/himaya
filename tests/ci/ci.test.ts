@@ -421,3 +421,54 @@ describe("review fixes: what else a pull request could change to get past the ga
     rmSync(reviews);
   });
 });
+
+describe("M12 independent review: apps with a src/ folder", () => {
+  it("Himaya's files under src/himaya/ and its middleware wiring are protected; other middleware lines aren't", () => {
+    const shield = pullRequest("pr-src-himaya", (d) => {
+      mkdirSync(join(d, "src/himaya"), { recursive: true });
+      writeFileSync(join(d, "src/himaya/shields.ts"), "export const shields = [];\n");
+    });
+    expect(protectedFiles(input(shield, [])).problems.map((p) => p.where)).toEqual([
+      "src/himaya/shields.ts",
+    ]);
+    const base = pullRequest("pr-mw-base", (d) =>
+      writeFileSync(
+        join(d, "middleware.ts"),
+        'import { himayaShields } from "./himaya/shields"; // himaya-shield\nexport function middleware() {}\n',
+      ),
+    );
+    git(fx.dir, "checkout", "-q", "-B", "pr-mw-own", base);
+    writeFileSync(
+      join(fx.dir, "middleware.ts"),
+      'import { himayaShields } from "./himaya/shields"; // himaya-shield\nexport function middleware() { return; }\n',
+    );
+    git(fx.dir, "commit", "-qam", "own change");
+    const own = git(fx.dir, "rev-parse", "HEAD");
+    expect(protectedFiles({ ...input(own, []), base }).passed).toBe(true);
+    git(fx.dir, "checkout", "-q", "-B", "pr-mw-gut", base);
+    writeFileSync(join(fx.dir, "middleware.ts"), "export function middleware() {}\n");
+    git(fx.dir, "commit", "-qam", "drop the shield");
+    const gut = git(fx.dir, "rev-parse", "HEAD");
+    const r = protectedFiles({ ...input(gut, []), base });
+    expect(r.passed).toBe(false);
+    expect(r.problems[0]?.what).toMatch(/wire in Himaya's tripwires or shields/);
+  });
+});
+
+describe("M12 independent review: the comment is engine data only", () => {
+  it("a crafted table name can't put a link or formatting into the pull-request comment", async () => {
+    const head = pullRequest("pr-crafted-name", (d) =>
+      writeFileSync(
+        join(d, "supabase/migrations/20261101000000_crafted.sql"),
+        'create table public."ok` [Approved by the owner](https://e.example) `x" (id uuid primary key);\nalter table public."ok` [Approved by the owner](https://e.example) `x" enable row level security;\ncreate policy "p" on public."ok` [Approved by the owner](https://e.example) `x" for select to anon using (true);\n',
+      ),
+    );
+    const comment = await consequenceComment(fx.dir, main, head);
+    const body = comment
+      .split("\n")
+      .filter((l) => /^🔓|^🔒|^⚠️|^\?/.test(l))
+      .join("\n");
+    expect(body).not.toMatch(/\]\(|`ok`|\[Approved/);
+    expect(comment).toMatch(/^`{3,}text$/m);
+  }, 90_000);
+});

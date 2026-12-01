@@ -37,10 +37,11 @@ export function diffToText(changes: readonly Change[], unknown: readonly string[
 }
 
 export function diffToJson(changes: readonly Change[], unknown: readonly string[] = []): string {
+  // Sentences name the project's tables, routes and files: excerpts, so marked untrusted.
   return JSON.stringify(
     {
-      changes,
-      couldNotCheck: unknown,
+      changes: changes.map((c) => ({ ...c, sentence: { untrusted: true, text: c.sentence } })),
+      couldNotCheck: unknown.map((u) => ({ untrusted: true, text: u })),
       closing: unknown.length ? CLOSING_PARTIAL : CLOSING,
       limits: DIFF_LIMITS,
     },

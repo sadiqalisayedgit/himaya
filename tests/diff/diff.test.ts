@@ -66,8 +66,12 @@ describe("M4e done-when: consequence diff", () => {
     const j = JSON.parse(diffToJson(d("reviews").changes)) as {
       closing: string;
       limits: string[];
+      changes: { sentence: { untrusted: boolean; text: string } }[];
     };
     expect(j.closing).toBe(CLOSING);
+    // Sentences name the project's tables: excerpts, marked untrusted (M12 review).
+    expect(j.changes.length).toBeGreaterThan(0);
+    for (const c of j.changes) expect(c.sentence.untrusted).toBe(true);
     expect(j.limits.join(" ")).toMatch(
       /Nothing else changed" means nothing else Himaya can see changed/,
     );

@@ -55,6 +55,7 @@ Himaya gets installed into many people's projects, which makes it a better targe
 - **Limits:** files over 1 MB are skipped with a note; a whole scan has a time limit; PGlite migrations have a per-statement timeout.
 - **No escaping the folder:** symlinks pointing outside the project are never followed.
 - **Safe parsing:** YAML without custom tags; JSON size limits; no `eval`, ever.
+- **Git that writes is the owner's git.** Reading history uses fixed arguments with hooks, text converters and external diff tools switched off. The commands that write (creating a `himaya/` branch, committing a fix, the temporary worktree of `verify --together`) run the owner's own git, so filter or merge drivers set in that project's `.git/config` can run, as they would for the owner. Don't run Himaya's writing commands in a downloaded folder whose `.git/` you haven't checked.
 
 ## 5. Files Himaya writes into other people's projects
 

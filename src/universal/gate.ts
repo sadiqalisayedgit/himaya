@@ -10,7 +10,7 @@
 import type { Fix, Framework, Lead, Reproduction, TestFile, Variant } from "./schemas.js";
 import { clearRepro, createWorkspace, overlay, placeTest, type Workspace } from "./workspace.js";
 import { baseEnv, run, testArgv, type RunEnv, type RunResult } from "./runner.js";
-import { fixScopeProblems, roleProblems, shadowProblems } from "./roles.js";
+import { fixContentProblems, fixScopeProblems, roleProblems, shadowProblems } from "./roles.js";
 import { BudgetTracker } from "./budget.js";
 import { pooled } from "../engine/pool.js";
 import { sha256 } from "../engine/hash.js";
@@ -126,13 +126,29 @@ export function failedForReason(r: RunResult, marker: string, framework: Framewo
       const flat = o.replace(/error: \|-?\n\s+/g, "error: ");
       return /^# fail [1-9]/m.test(o) && new RegExp(`^ +error: ['"]?.*${m}`, "m").test(flat);
     }
+    case "vitest":
+    case "jest":
+      // The runner's own count of failed tests, and the marker on an assertion's error line.
+      return (
+        /\bTests?:?\s+[1-9]\d* failed\b|\b[1-9]\d* failed\b/.test(o) &&
+        new RegExp(`(AssertionError|Error|expected)[^\\n]*${m}`).test(o)
+      );
+    case "go":
+      // go test marks each failed test with "--- FAIL"; the marker is in its t.Error output.
+      return /^\s*--- FAIL: /m.test(o) && new RegExp(`^\\s+\\S+\\.go:\\d+: .*${m}`, "m").test(o);
     default:
-      return new RegExp(`(AssertionError|Error|expected)[^\\n]*${m}`).test(o);
+      return false;
   }
 }
 
-/** Passed: exit 0, and the framework reports at least one test that ran and passed (not skipped). */
-export function testPassed(r: RunResult, framework: Framework): boolean {
+/**
+ * Passed: exit 0, and the framework reports at least one test that ran and passed (not skipped).
+ * For node:test, a file whose process exits before its tests run is reported as one passing "test"
+ * named after the file; that never counts. Code a fix adds runs inside the test's own process, so
+ * this check, the refusal of fixes that name the runner (roles.ts) and the separate variants are
+ * layers, not a sandbox: docs/UNIVERSAL.md states the limit.
+ */
+export function testPassed(r: RunResult, framework: Framework, file = ""): boolean {
   if (r.exitCode !== 0 || r.timedOut) return false;
   const o = r.output;
   switch (framework) {
@@ -141,8 +157,13 @@ export function testPassed(r: RunResult, framework: Framework): boolean {
       const skipped = Number(/skipped=(\d+)/.exec(o)?.[1] ?? 0);
       return ran > skipped && /^OK\b/m.test(o);
     }
-    case "node:test":
-      return Number(/^# pass (\d+)/m.exec(o)?.[1] ?? 0) > 0 && /^# fail 0$/m.test(o);
+    case "node:test": {
+      const base = file.split("/").pop() ?? "";
+      const real = [...o.matchAll(/^\s*ok \d+ - (.+?)\s*$/gm)].filter(
+        (m) => (m[1] ?? "") !== base && !(m[1] ?? "").endsWith(`/${base}`),
+      );
+      return real.length > 0 && !/^\s*not ok \d+/m.test(o) && /^# fail 0$/m.test(o);
+    }
     case "pytest":
       return /\b[1-9]\d* passed\b/.test(o) && !/\b\d+ failed\b/.test(o);
     default:
@@ -283,7 +304,8 @@ async function gateOne(
     ).length;
     if (failures !== CONSISTENCY_RUNS) {
       result.reason =
-        failures === 0 && result.confirmRuns.every((r) => testPassed(r, repro.framework))
+        failures === 0 &&
+        result.confirmRuns.every((r) => testPassed(r, repro.framework, repro.file))
           ? "Its reproduction passed on the unchanged code, so the problem didn't show."
           : failures === 0
             ? "Its reproduction failed for a different reason than the one it states."
@@ -331,6 +353,7 @@ async function gateOne(
     }
     const scope = [
       ...fixScopeProblems(fix),
+      ...fixContentProblems(fix),
       ...shadowProblems(fix, (p) => existsSync(join(projectRoot, p))),
       ...fix.files.flatMap((f) => {
         const beforePath = join(projectRoot, f.path);
@@ -354,11 +377,11 @@ async function gateOne(
         attempt.reason = `Refused: ${e instanceof Error ? e.message : "the fix couldn't be applied"}.`;
         continue;
       }
-      attempt.reproPassed = testPassed(await runTest(ws, repro, opts), repro.framework);
+      attempt.reproPassed = testPassed(await runTest(ws, repro, opts), repro.framework, repro.file);
       for (const v of runnable) {
         // Every variant must pass after the fix. One that passed on the original but fails now
         // means the fix opened a new way in.
-        const after = testPassed(await runTest(ws, v, opts), v.framework);
+        const after = testPassed(await runTest(ws, v, opts), v.framework, v.file);
         attempt.variants.push({
           file: v.file,
           agent: v.agent,

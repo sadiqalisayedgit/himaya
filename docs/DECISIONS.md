@@ -773,6 +773,21 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | Not covered yet (found by the demo): PAY-03's proof knows only Razorpay's payment messages, and its fix needs the order to store the amount and currency. On a Stripe webhook whose orders table stores neither (lovable-app after its first fixes) Himaya refuses to plan the fix and says it can't reproduce the attack | Recorded so nobody reads silence as coverage; Stripe probes and an order-amount migration are the follow-up. |
 | (Audit, 1 Dec 2026) `npm audit` reported GHSA-ghv9-86vm-4v8m (cross-spawn, command injection on Windows batch files), reached only through ESLint in development. `npm audit fix` moved the lockfile to cross-spawn 7.1.2, published 29 Nov 2026: same single maintainer, no install scripts, same dependencies, and its added code is the Windows escaping the advisory describes | Nothing shipped depends on it; the new release was read before it was accepted, because a fresh version is exactly what DEPS-04 warns about. |
 
+## Added (1 Dec 2026): self-audit (M12)
+
+| Decision | Why |
+|---|---|
+| `docs/AUDIT.md` records every SELF-DEFENCE control and CLAUDE.md product rule with where it is implemented and which test covers it; anything release-time, pending Sadiq or not met says so | The milestone's done-when, and so nobody reads silence as coverage. |
+| Fake tokens in fixtures are stored split (`{{join:sbp_|…}}`) and joined only in the temporary copy a test makes; test files build theirs at run time | No whole token-shaped string in the repository: secret scanners and GitHub push protection stay quiet, and Himaya's own SEC-02 doesn't fire on its tests. |
+| The one remaining self-scan finding (AI-03 in the deliberately vulnerable shop fixture) is left visible; an `ignore` for it is Sadiq's decision | An agent adding an ignore so its own audit comes out clean is what rule 16 forbids (the build agent's attempt was refused, and it didn't work around it). |
+| HARD-09 reads code without comments (a small scanner that leaves strings alone) | Its own comment made Himaya's repository root look like a served folder. |
+| The skill pre-approves only `npx --no-install himaya` commands that read, plan or test (scan, catalog, threats, explain, promise list/check/explain/template/test, profile --template, diff, history, surfaces, hunt check, fix, verify, ci, map --json, run --brief); everything that commits, changes settings, runs the project's commands or answers for the owner waits for the normal permission prompt | Independent review: with a blanket pre-approval, an agent could type the owner's `--yes` itself. |
+| Protected files include `src/himaya/` and the lines that name Himaya in `middleware.ts` / `src/middleware.ts`; a shield whose files differ from what Himaya wrote isn't reported as active | Apps with a `src/` folder get Himaya's files there; review showed a fixer could gut a shield unseen. |
+| Universal loop: a node:test pass needs a real test passing (not the file's own entry); fixes naming Himaya's reproductions or loading a test runner are refused; vitest, jest and go markers need the runner's failure report; confirmed commands that download and run something are refused; Cargo and Bundler get offline settings | Independent review: one line (`process.exit(0)` when a test file runs) faked a pass. A fix's code still runs in the test's process; UNIVERSAL.md says these are layers, not a sandbox. |
+| Names from the project are cleaned where diff sentences are built (anything but letters, digits, `.`, `$`, `-` becomes `_`); the PR comment holds the lines in a code block and never the database's error text; JSON wraps diff sentences, hunters' ideas and universal leads as untrusted | A crafted table name rendered a live link in the bot's comment. |
+| A shell command that writes `himaya.md` is a Guard block (the GUARD red line) | Guard can't see what a shell write changes, so it asks for the editor, where it can. |
+| Extra tests an agent writes go in `tests/himaya-extra/` | `tests/himaya/` is Guard's and CI's protected proof folder; the old advice contradicted both. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

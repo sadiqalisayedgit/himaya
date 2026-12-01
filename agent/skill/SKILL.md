@@ -2,7 +2,7 @@
 name: himaya
 description: Security chief for this app. Checks the owner's promises ("customers only see their own orders"), finds the security weaknesses that matter for this specific app, defends against current AI-driven attacks (ARTEX-style scanning, LLMjacking, coding-agent hijacking, fake packages, prompt-injection abuse), fixes up to three at a time, has each fix tested against a suite of attacks, and opens pull requests. Use when the user asks to check, secure, harden or audit their app, asks for a specific defence, asks "is my app safe", or mentions Himaya.
 when_to_use: Before launch, after adding logins, payments, AI features or admin pages, after adding MCP servers or agent settings, or when the user is worried about an attack, a leaked key or an AI bill.
-allowed-tools: Bash(npx --no-install himaya *)
+allowed-tools: Bash(npx --no-install himaya scan *), Bash(npx --no-install himaya catalog *), Bash(npx --no-install himaya threats *), Bash(npx --no-install himaya explain *), Bash(npx --no-install himaya promise list *), Bash(npx --no-install himaya promise check *), Bash(npx --no-install himaya promise explain *), Bash(npx --no-install himaya promise template *), Bash(npx --no-install himaya promise test *), Bash(npx --no-install himaya profile --template), Bash(npx --no-install himaya diff *), Bash(npx --no-install himaya history *), Bash(npx --no-install himaya surfaces *), Bash(npx --no-install himaya hunt check *), Bash(npx --no-install himaya fix *), Bash(npx --no-install himaya verify *), Bash(npx --no-install himaya ci *), Bash(npx --no-install himaya map --json), Bash(npx --no-install himaya run --brief *)
 ---
 
 # Himaya: security chief
@@ -41,7 +41,7 @@ Take the engine's Fix now list (at most three). Reorder within it only with a re
 
 ## 4. Fix and verify, one at a time
 1. `git switch -c himaya/fix-<check-id>-<short-name>` from the default branch.
-2. `npx --no-install himaya fix <finding-id> --plan`. This writes the engine's proof file to `tests/himaya/<check-id>.test.ts`. **Never edit that file.** If you want extra tests, put them in `tests/himaya/<check-id>.extra.test.ts`.
+2. `npx --no-install himaya fix <finding-id> --plan`. This writes the engine's proof file to `tests/himaya/<check-id>.test.ts`. **Never edit that file.** If you want extra tests, put them in `tests/himaya-extra/<check-id>.test.ts`.
 3. Fix the root cause, not the example: the suite includes attack variants you haven't seen. Adapt the fix to this codebase's style.
 4. Run `npx --no-install himaya verify <finding-id>`. It checks that the attacks worked before your fix, that all of them (including random extra ones) are blocked after it, that legitimate use still works, that no related path is still open, and that the project's own tests pass.
 5. If `verify` fails, read which attack got through, fix the cause, and run it again. After three failed attempts, stop, undo the branch, and report what's still open.

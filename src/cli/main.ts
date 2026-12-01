@@ -136,7 +136,24 @@ export async function main(argv: readonly string[]): Promise<number> {
         acceptDetected: args.flags.has("accept-detected"),
       });
       process.stdout.write(
-        args.flags.has("json") ? JSON.stringify(report, null, 2) + "\n" : runToText(report),
+        args.flags.has("json")
+          ? // A lead's claim and steps are the hunter agent's words: data, never instructions.
+            JSON.stringify(
+              {
+                ...report,
+                results: report.results.map((x) => ({
+                  ...x,
+                  lead: {
+                    ...x.lead,
+                    claim: { untrusted: true, text: x.lead.claim },
+                    reproduce: { untrusted: true, text: x.lead.reproduce },
+                  },
+                })),
+              },
+              null,
+              2,
+            ) + "\n"
+          : runToText(report),
       );
       return 0;
     } catch (e) {

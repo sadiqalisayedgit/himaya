@@ -14,6 +14,7 @@ import { fixedFor, satisfies } from "../../../engine/versions.js";
 import { knownBad, lookalikeOf, packageName } from "../../../engine/package-names.js";
 import { isRecord, parseYaml } from "../../../engine/configs.js";
 import { trackedFiles } from "../../../engine/git.js";
+import { sha256 } from "../../../engine/hash.js";
 import { POPULAR } from "../../../data/index.js";
 import { shippedShields } from "../../../data/shields.js";
 import type { ShieldDefinition } from "../../../shields/schema.js";
@@ -236,7 +237,15 @@ export const deps02: Check = {
     const out: Finding[] = [];
     // Shields the owner already added (a replay of an old commit doesn't read the project's record).
     const record = ctx.options.replay ? null : readShieldRecord(ctx.root);
-    const activeSince = (id: string) => record?.shields.find((x) => x.advisory === id)?.added;
+    // A shield counts as active only while its files are exactly what Himaya wrote: a pull request
+    // that changes them (an AI fixer gutting the matcher) must not leave "active" in the report.
+    const intact =
+      record !== null &&
+      Object.entries(record.files).every(([p, h]) => sha256(ctx.text(p) ?? "") === h);
+    const activeSince = (id: string) =>
+      intact ? record?.shields.find((x) => x.advisory === id)?.added : undefined;
+    const changedShield = (id: string) =>
+      !intact && record?.shields.some((x) => x.advisory === id) === true;
     const now = Date.now();
     for (const { pkg, advisory: a, shield } of hits) {
       // Development tools never ship, unless the hole runs code while installing.
@@ -273,7 +282,9 @@ export const deps02: Check = {
                   ? ` ${DEPS_TEXT.hostLayer(shield.layer.steps)}`
                   : since
                     ? ` ${SHIELD_TEXT.active(since.slice(0, 10))}${old ? ` ${SHIELD_TEXT.temporary(pkg.name, days)}` : ""}`
-                    : ` ${DEPS_TEXT.stopgap(shield.advisory)}`
+                    : changedShield(shield.advisory)
+                      ? ` ${SHIELD_TEXT.changed(shield.advisory)}`
+                      : ` ${DEPS_TEXT.stopgap(shield.advisory)}`
             }`,
           ),
           evidence: `${pkg.name}@${pkg.version} (${a.id})`,
