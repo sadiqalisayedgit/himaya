@@ -788,6 +788,12 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | A shell command that writes `himaya.md` is a Guard block (the GUARD red line) | Guard can't see what a shell write changes, so it asks for the editor, where it can. |
 | Extra tests an agent writes go in `tests/himaya-extra/` | `tests/himaya/` is Guard's and CI's protected proof folder; the old advice contradicted both. |
 
+## Added (1 Dec 2026): what the real-world run showed (M12, follow-up for M13)
+
+| Decision | Why |
+|---|---|
+| Before release, fix the false alarms the read-only run on one of Sadiq's projects showed: ACCESS-02 must recognise guard helpers that end the request (redirect, notFound, throw) however their result is used, follow a server action one call into a local helper, and leave public sign-in and two-step actions alone; ACCESS-03 must accept reads through the user's own client on a table whose rules limit rows to the owner, and reads inside an admin-checked action; DATA-02 without a profile must not rank a public-read rule as Fix now on tables named or shaped as public (ask instead). Each with a fixture look-alike from that app's patterns (no code copied) | All three Fix now items on a carefully built app were false alarms: rule 6 says a false alarm costs more trust than a missed low-severity issue. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

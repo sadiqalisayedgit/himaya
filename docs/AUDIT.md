@@ -152,6 +152,9 @@ It confirmed the rest held: git's read paths, the harness's permission model and
 
 With Sadiq's yes, Himaya ran read-only (`scan` and `threats` only, nothing changed, nothing sent) on one of his own projects: a Next.js and Supabase app with 521 files, 27 tables and 9 migrations, and no `himaya.md`. The scan took about 12 seconds; Himaya reported 3 Fix now and 6 Later, and four threat tracks At risk or covered. Details of his project stay out of this repository.
 
-What it taught about Himaya (for follow-up; nothing here is a finding about his app until he confirms it):
-- Without a profile, a public-read rule on tables whose names say they are public (for example `…_public`) ranks as Fix now. The profile's `public_tables` is the intended answer, but a first run without one should be quieter about tables named that way.
-- One check reported many places at once (admin actions that may rely on a shared check Himaya doesn't recognise). Whether those are real needs the code read; Sadiq can allow that as a separate, read-only step.
+What it taught about Himaya. With Sadiq's further yes, the flagged code was read (read-only). **All three Fix now items were false alarms** on a carefully built app, which breaks "quiet and right beats loud" (rule 6) and is the most important thing this audit found:
+- **ACCESS-02 (admin area protected only in the interface) reported 61 places; none was real.** The app checks admins on the server through a helper that redirects or shows "not found" (`const { userId } = await requireAdmin()`), through a shared helper the actions call, and through page loaders that check before loading. Himaya recognised only an `if (!await requireAdmin())` shape, didn't follow one call into a helper, and also counted public sign-in and two-step actions as admin functions.
+- **ACCESS-03 (record fetched by ID) reported 2 places; neither was real.** One is an admin action behind the same check (admins may read any order); the other reads through the signed-in user's own client on a table whose row security limits rows to the owner.
+- **DATA-02 (policy lets the wrong people in) reported 2 tables meant to be public** (shop settings and blocked delivery dates). With no `himaya.md`, Himaya can't know that; a first run should ask rather than rank them Fix now.
+
+These are recorded as M13 work before release (DECISIONS). The Later items weren't reviewed.
