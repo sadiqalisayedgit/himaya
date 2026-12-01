@@ -35,11 +35,13 @@ let emptySnapshot: ArrayBuffer | null = null;
 const baseSnapshots = new Map<string, ArrayBuffer>();
 
 /**
- * One idle worker kept after a database is closed. Its database was closed; the next user gets a
- * brand-new database restored from the empty copy, so nothing carries over, but the worker's
- * already-loaded Postgres engine saves about half a second per scan.
+ * A few idle workers kept after their databases are closed. The next user gets a brand-new
+ * database restored from the empty copy, so nothing carries over, but the worker's already-loaded
+ * Postgres engine saves about half a second per database. Several, because a diff or a promise
+ * grid holds more than one database at a time.
  */
 const idle: Worker[] = [];
+const MAX_IDLE = 3;
 
 function workerUrl(): URL {
   const js = new URL("./pg-worker.js", import.meta.url);
@@ -180,7 +182,7 @@ export class SafeDb {
     this.worker = null;
     w.removeAllListeners("message");
     w.removeAllListeners("error");
-    if (closed && idle.length === 0) idle.push(w);
+    if (closed && idle.length < MAX_IDLE) idle.push(w);
     else await w.terminate();
   }
 }

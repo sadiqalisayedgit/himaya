@@ -45,6 +45,22 @@ async function open(port: NonNullable<typeof parentPort>): Promise<PGlite> {
   const copy = nextBase ?? snapshot ?? localSnapshot;
   if (copy) return PGlite.create({ loadDataDir: new Blob([copy]), startParams: START_PARAMS });
   const db = await PGlite.create({ startParams: START_PARAMS });
+  // Postgres's two spare template databases are never used (Himaya works in one database), but
+  // they hold most of the files every later copy has to recreate. Without them a copy opens about
+  // a quarter faster. A migration that creates a database is then skipped with a note.
+  for (const sql of [
+    "alter database template1 is_template false",
+    "drop database template1",
+    "alter database template0 is_template false",
+    "drop database template0",
+    "checkpoint",
+  ]) {
+    try {
+      await db.exec(sql);
+    } catch {
+      // Keep whatever was dropped; the copy still works with them.
+    }
+  }
   try {
     const blob = await db.dumpDataDir("none");
     localSnapshot = await blob.arrayBuffer();
