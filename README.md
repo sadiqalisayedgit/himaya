@@ -63,6 +63,13 @@ Python, Go, Ruby, PHP, Java, Dart, JavaScript: if your tests or your app can run
 
 Everything runs locally against your own code and your test settings: never against a live site, never with production keys.
 
+What it can't do yet, plainly:
+- If your app or its tests can't run on your machine, most problems stay "unconfirmed leads". Himaya says so and suggests the smallest step to make them runnable.
+- Timing and race bugs (paying twice by clicking fast, for example) can't be reproduced reliably, so they're shown as leads with the shape of a safe fix.
+- Native mobile apps would need an emulator; in v0.1 they get the static checks and leads only.
+- Cloud and hosting settings that aren't in your repository can't be seen; a checklist reminds you to look.
+- A fix's code runs in the same process as the tests that judge it, so this isn't a sandbox against a fixer that tries to cheat. Several layers stand in for one: a pass must show a real test passing, fixes aimed at Himaya's own tests or test runner are refused, the attack variants come from a separate agent the fixer never sees, and you review the pull request.
+
 ## Promises: your app's constitution
 
 AI agents will rewrite your code again and again. What you want to stay true doesn't change. Say it in plain English:

@@ -809,6 +809,7 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | Branch protection and the required-reviewer environment are documented, not yet applied | GitHub's free plan refuses both on a private repository (API: 403, "Upgrade to GitHub Pro or make this repository public"). They're applied once Sadiq makes the repository public. |
 | The exposure report's next steps keep the GDPR/DPDP example, as ARCHITECTURE specifies | It's general information, labelled "This is not legal advice: talk to a lawyer", not advice about the user's situation, so it stays within CLAUDE.md rule 15. |
 | Version 0.1.0 with `"private": true` kept in `package.json` | `private` blocks any accidental publish. It is removed in the release pull request only after Sadiq says yes to publishing. |
+| UNIVERSAL.md's `himaya serve` (start the app locally for request-style reproductions) is the `--serve` option of `himaya run`, not a command of its own (`src/universal/serve.ts`: a free local port, `127.0.0.1` only, stopped after the run) | The app is only ever started for a run's reproductions, so a separate command would add a way to start the app with nothing checking what talks to it. Recorded during M13's re-read of UNIVERSAL.md, which also found its "can't do" list missing from the README (now added). |
 
 ## Sadiq decides (Claude Code stops and asks)
 
