@@ -13,6 +13,7 @@ Work top to bottom. Milestones M4a–M4g build the **preview**: the promise chec
 - [x] **The build's done gate.** `scripts/stop-gate.ts`, compiled to `dist/scripts/stop-gate.js` by `npm run build`. The Stop hook already in `.claude/settings.local.json` runs it whenever you try to finish a turn:
   - It exits 0 if there's no `package.json` yet.
   - Otherwise it runs `npm run lint`, `npm run typecheck` and `npm test`. If any fail, it exits 2 with the failing command's last 20 lines, so you keep working.
+  - When the exact same code already passed (a fingerprint of every file's bytes, the Node version and installed packages), it says so and doesn't re-run; anything it can't fingerprint safely runs everything. Checks that run out of time are reported as not verified, not as failing (DECISIONS, M13).
   - It keeps a count in `.claude/stop-gate-state.json` (gitignored). After three blocks in a row it exits 0 and prints "Stop gate gave up after 3 tries: the build is failing", so it can never trap the session. Any pass resets the count.
   - Before stopping at a 🔒 gate to ask Sadiq something, make the build pass (or commit nothing broken) first.
 - [x] 🔒 GitHub: check `gh auth status`. If not logged in, ask Sadiq to approve `gh auth login` (one browser click). Create the repo **private** (`gh repo create himaya --private --source . --push`); this asks for approval.
