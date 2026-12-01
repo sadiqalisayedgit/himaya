@@ -30,7 +30,7 @@ export function renderProof(key: string, title: string, data: ProofData): string
     "/**",
     ` * Himaya proof for ${key}: ${title.replace(/\*\//g, "* /")}.`,
     " *",
-    " * Written by Himaya. Don't edit this file: `himaya verify` refuses a proof that changed.",
+    " * Written by Himaya. Don't edit this file: `himaya verify` refuses to run once it has been changed.",
     ` * To add your own tests, put them in ${proofPath(key).replace(/\.test\.ts$/, ".extra.test.ts")}.`,
     " * Besides the attack tests named here, `himaya verify` runs held-out variants it picks at random.",
     " */",

@@ -80,9 +80,11 @@ export const INIT_CI_TEXT = {
     `Added ${added} line${added === 1 ? "" : "s"} to ${path} so changes to Himaya's files need @${owner}'s approval.`,
   codeownersSame: (path: string) => `${path} already lists Himaya's protected files.`,
   branchProtection: [
-    "Two settings only you can switch on, in GitHub (Settings → Branches → your main branch's rule):",
+    "Settings only you can switch on, in GitHub (Settings → Branches → your main branch's rule):",
     '  1. "Require a pull request before merging", then "Require review from Code Owners".',
     '  2. "Dismiss stale pull request approvals when new commits are pushed".',
+    '  3. "Require approval of the most recent reviewable push", so whoever pushed last can\'t approve their own change.',
     '  Then add himaya/security, himaya/protected-files and himaya/access-changes under "Require status checks to pass".',
+    "  The checks start working once the pull request that adds Himaya and this workflow is merged.",
   ].join("\n"),
 } as const;

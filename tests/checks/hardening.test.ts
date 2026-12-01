@@ -12,6 +12,9 @@ import { scan, type ScanResult } from "../../src/engine/scan.js";
 import type { Finding } from "../../src/engine/finding.js";
 import { fixtureFor } from "../helpers/fixture-scans.js";
 
+/** A key header assembled at run time, so this repository never holds one whole. */
+const PEM = (edge: string) => `-----${edge} ${["PRIVATE", "KEY"].join(" ")}-----`;
+
 const HARD = [
   "HARD-01",
   "HARD-02",
@@ -498,7 +501,7 @@ describe("cases from the M7 independent review", () => {
       {
         "public/slides.key": `not a private key, a Keynote file`,
         "public/cert.pem": `-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n`,
-        "public/server.pem": `-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----\n`,
+        "public/server.pem": `${PEM("BEGIN")}\nMIIE\n${PEM("END")}\n`,
         "public/events.sql": `insert into events values ('2026-01-01 10:00:00'), ('2026-01-02');\n`,
       },
       ["HARD-09"],
@@ -509,4 +512,17 @@ describe("cases from the M7 independent review", () => {
       ["public/server.pem", "critical"],
     ]);
   }, 120_000);
+});
+
+describe("HARD-09 reads code, not comments (M12 self-audit)", () => {
+  it("a comment naming express.static('.') doesn't make the project root a served folder", async () => {
+    const r = await project(
+      {
+        "server.js": `// express.static(".") would serve the project root\nexport const x = 1;\n`,
+        ".git/HEAD": "ref: refs/heads/main\n",
+      },
+      ["HARD-09"],
+    );
+    expect(r.findings).toEqual([]);
+  });
 });

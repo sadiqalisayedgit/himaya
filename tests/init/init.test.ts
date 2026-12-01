@@ -285,6 +285,7 @@ describe("himaya init --ci", () => {
     expect(owners).toContain("/.github/CODEOWNERS @shop-owner");
     expect(t.said.join("\n")).toContain("Require review from Code Owners");
     expect(t.said.join("\n")).toContain("Dismiss stale pull request approvals");
+    expect(t.said.join("\n")).toContain("Require approval of the most recent reviewable push");
     const before = files(dir);
     expect(await runInit(dir, opts({ ci: true, owner: "shop-owner" }), io(null))).toBe(0);
     expect(changed(before, files(dir))).toEqual([]);

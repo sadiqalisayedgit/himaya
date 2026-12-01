@@ -42,16 +42,7 @@ describe("static fixes on vulnerable-store", () => {
 
   it("SEC-02: after the owner stops tracking the secret files, verify passes", async () => {
     const r = await fixEndToEnd(fx.dir, "SEC-02", {
-      human: (dir) =>
-        git(
-          dir,
-          "rm",
-          "-q",
-          "--cached",
-          ".env.local",
-          "_planted/env.local.txt",
-          "_planted/cursor-mcp.json.txt",
-        ),
+      human: (dir) => git(dir, "rm", "-q", "--cached", ".env.local"),
     });
     expectPassed(r);
   }, 60_000);

@@ -43,9 +43,7 @@ describe("M3 secrets checks", () => {
     const files = only(vr, "SEC-02")
       .map((x) => x.location.file)
       .sort();
-    expect(files).toEqual(
-      expect.arrayContaining([".cursor/mcp.json", ".env.local", "_planted/env.local.txt"]),
-    );
+    expect(files).toEqual(expect.arrayContaining([".cursor/mcp.json", ".env.local"]));
     expect(files).not.toContain(".env.example");
     expect(files).not.toContain(".mcp.json");
   });
@@ -65,9 +63,9 @@ describe("M3 secrets checks", () => {
     const out = toJson(vr) + toTerminal(vr, { verbose: true });
     for (const v of [
       "HimayaFixtureFakeRazorpaySecret0001",
-      "whsec_HIMAYAFIXTURE",
-      "sk-proj-HIMAYAFIXTURE",
-      "sbp_HIMAYAFIXTURE",
+      ["whsec", "HIMAYAFIXTURE"].join("_"),
+      ["sk", "proj", "HIMAYAFIXTURE"].join("-"),
+      ["sbp", "HIMAYAFIXTURE"].join("_"),
       "HIMAYA_FIXTURE_FAKE_SIGNATURE",
     ]) {
       expect(out).not.toContain(v);

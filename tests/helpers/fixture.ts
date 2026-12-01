@@ -56,7 +56,12 @@ function buildFixture(name: string, dir: string, opts: { planted?: boolean; git?
     for (const f of manifest.files) {
       const dest = join(dir, f.to);
       mkdirSync(dirname(dest), { recursive: true });
-      const text = readFileSync(join(dir, "_planted", f.from), "utf8");
+      // Fake tokens are stored split ("{{join:sbp_|FAKE…}}") so this repository never holds one
+      // whole; they become whole only in the temporary copy a test makes.
+      const text = readFileSync(join(dir, "_planted", f.from), "utf8").replace(
+        /\{\{join:([^}]*)\}\}/g,
+        (_m, parts: string) => parts.split("|").join(""),
+      );
       writeFileSync(
         dest,
         f.hiddenSuffix ? `${text.trimEnd()} ${toTagCharacters(f.hiddenSuffix)}\n` : text,

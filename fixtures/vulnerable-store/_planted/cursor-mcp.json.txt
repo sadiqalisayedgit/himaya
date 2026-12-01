@@ -8,7 +8,7 @@
         "--project-ref=himaya-fixture"
       ],
       "env": {
-        "SUPABASE_ACCESS_TOKEN": "sbp_HIMAYAFIXTUREFAKEACCESSTOKEN0000000000"
+        "SUPABASE_ACCESS_TOKEN": "{{join:sbp_|HIMAYAFIXTUREFAKEACCESSTOKEN0000000000}}"
       }
     }
   }

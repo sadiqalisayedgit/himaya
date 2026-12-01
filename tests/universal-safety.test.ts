@@ -3,12 +3,13 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { egressProblems, isLocalHost, newHostsInFix } from "../src/universal/egress.js";
+import { egressEnv, egressProblems, isLocalHost, newHostsInFix } from "../src/universal/egress.js";
+import { BudgetTracker, DEFAULT_BUDGET, readBudget } from "../src/universal/budget.js";
 import { checkSettings } from "../src/universal/settings.js";
 import { universalRun, loadRunInputs } from "../src/universal/run.js";
 import { parseTestFile } from "../src/universal/schemas.js";
 import { fixScopeProblems } from "../src/universal/roles.js";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readdirSync } from "node:fs";
 import { failedForReason, testPassed } from "../src/universal/gate.js";
 import { saveCommands } from "../src/universal/map.js";
 import { createWorkspace, overlay } from "../src/universal/workspace.js";
@@ -245,6 +246,110 @@ const out = (exitCode: number, output: string): RunResult => ({
   timedOut: false,
   output,
   durationMs: 1,
+});
+
+describe("M12 self-audit: results, not words", () => {
+  it("a reproduction that fails only some of the three times is never confirmed", async () => {
+    const d = copy(recording("plain-node-api"));
+    const counter = join(mkdtempSync(join(tmpdir(), "himaya-flaky-")), "count.txt");
+    try {
+      writeFileSync(
+        join(d, "reproductions", "p1-download-inside-folder.json"),
+        JSON.stringify({
+          lead: "P1",
+          agent: "prover-a",
+          framework: "node:test",
+          file: "p1-flaky.test.mjs",
+          content: [
+            'import { test } from "node:test";',
+            'import assert from "node:assert/strict";',
+            'import { readFileSync, writeFileSync } from "node:fs";',
+            `const f = ${JSON.stringify(counter)};`,
+            'test("flaky", () => {',
+            "  let n = 0;",
+            '  try { n = Number(readFileSync(f, "utf8")); } catch {}',
+            "  writeFileSync(f, String(n + 1));",
+            '  assert.ok(n % 2 === 1, "HIMAYA-REPRO P1: fails only on some runs");',
+            "});",
+            "",
+          ].join("\n"),
+          failureMarker: "HIMAYA-REPRO P1: fails only on some runs",
+        }),
+      );
+      const r = await universalRun(fixture("plain-node-api"), d, {
+        acceptDetected: true,
+        deep: false,
+      });
+      const p1 = r.results.find((x) => x.lead.id === "P1");
+      expect(p1?.label).toBe("Unconfirmed lead");
+      expect(p1?.reason).toMatch(/failed only 2 of 3 times/);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
+describe("M12 self-audit: proxies and budgets", () => {
+  it("child processes get proxies that refuse outside connections, and offline package managers", () => {
+    const env = egressEnv();
+    for (const k of [
+      "HTTP_PROXY",
+      "HTTPS_PROXY",
+      "ALL_PROXY",
+      "http_proxy",
+      "https_proxy",
+      "all_proxy",
+    ])
+      expect([k, env[k]]).toEqual([k, "http://127.0.0.1:9"]);
+    expect(env.NO_PROXY).toBe("localhost,127.0.0.1,::1");
+    expect(env).toMatchObject({ npm_config_offline: "true", PIP_NO_INDEX: "1", GOPROXY: "off" });
+  });
+
+  it("an agent budget stops the run and says so; out-of-range budgets fall back to the default", async () => {
+    const t = new BudgetTracker({ agents: 2, rounds: 3, minutes: 45 });
+    expect([t.useAgent("a"), t.useAgent("a"), t.useAgent("b"), t.useAgent("c")]).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
+    expect(t.stopped).toBe("agent limit (2) reached");
+    expect(readBudget({ agents: 0, rounds: 5000, minutes: "x" })).toEqual(DEFAULT_BUDGET);
+
+    const project = copy(fixture("plain-node-api"));
+    try {
+      writeFileSync(
+        join(project, "himaya.md"),
+        `${readFileSync(join(project, "himaya.md"), "utf8").replace(/```yaml\n/, "```yaml\nbudget: { agents: 2 }\n")}`,
+      );
+      const r = await universalRun(project, recording("plain-node-api"), {
+        acceptDetected: true,
+        deep: false,
+      });
+      expect(r.budget.stopped).toMatch(/agent limit \(2\) reached/);
+      expect(r.results.some((x) => /^Not checked: agent limit/.test(x.reason ?? ""))).toBe(true);
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
+describe("M12 self-audit: no code is ever evaluated from text", () => {
+  it("nothing in src/ uses eval or new Function", () => {
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const abs = join(dir, e.name);
+        if (e.isDirectory()) walk(abs);
+        else if (/\.ts$/.test(e.name)) {
+          const code = readFileSync(abs, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
+          if (/\beval\s*\(|\bnew\s+Function\s*\(/.test(code)) offenders.push(abs);
+        }
+      }
+    };
+    walk(resolve(ROOT, "src"));
+    expect(offenders).toEqual([]);
+  });
 });
 
 describe("M2b/M2c review fixes", () => {

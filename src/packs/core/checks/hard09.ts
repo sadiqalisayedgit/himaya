@@ -62,7 +62,10 @@ function servedFolders(ctx: Parameters<Check["run"]>[0]): Served[] {
   // serve-static hides top-level dotfiles unless `dotfiles: "allow"`, but serves files inside dot folders.
   for (const f of ctx.files) {
     if (!/\.(m?[jt]s|cjs)$/.test(f.path) || SKIP.test(f.path)) continue;
-    const text = ctx.text(f.path) ?? "";
+    // Comments don't serve anything (this check's own comment names the pattern).
+    const text = (ctx.text(f.path) ?? "")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
     for (const m of text.matchAll(
       /express\.static\(\s*(["'`]\.\/?["'`]|process\.cwd\(\)|__dirname)\s*(,[^)]*)?\)/g,
     )) {
