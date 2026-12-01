@@ -8,7 +8,7 @@
 
 *Runs on your machine. Sends nothing anywhere unless you add `--online`. Needs no API key.*
 
-> **Status:** in development. This README describes v0.1 as planned.
+> **Status:** v0.1.0, the first release. Expect rough edges, and please report problems privately as [SECURITY.md](SECURITY.md) describes.
 
 ---
 
@@ -189,6 +189,10 @@ Himaya is designed to work with tools you may already use, not replace them:
 - **Supabase Security Advisor** flags risky database settings. Himaya also tests what your database rules actually allow, catches users promoting themselves, and connects that to your app code and payments.
 - **Supabase's pgTAP guide** and **SupaShield** test database rules against a running database. Himaya does it with no database or Docker, and writes the tests for you.
 - **Shirudo** (OpenAI and Cisco) shields Linux servers until they're patched. If you run your own servers, use it for that layer; Himaya's shields work inside your app.
+- **Claude Security** (Anthropic, for Enterprise) scans continuously and tracks fixes for larger teams. Himaya is free, local and made for solo builders.
+- **Lovable's security scan** checks Lovable apps before they're published. Himaya also covers apps built anywhere else, and tests what the rules allow.
+- **Snyk agent-scan** checks MCP servers and skills for poisoned tools. Himaya checks your agent configs without starting or contacting anything.
+- **Commercial AI security tools** (Snyk, Sonar, Aikido, GitHub Copilot Autofix and others) find and fix problems for teams. Himaya is free and runs on your machine.
 
 More in [docs/RESEARCH.md](docs/RESEARCH.md).
 
@@ -200,16 +204,36 @@ More in [docs/RESEARCH.md](docs/RESEARCH.md).
 - **Never invents problems.** Findings come from deterministic checks with a file and line. Anything outside Himaya's checks is labelled **Unverified**.
 - **Never shows your secrets.** Keys are masked everywhere.
 - **Local by default.** No telemetry, no uploads, no threat-feed downloads, no AI calls during a scan. The only network feature is `--online`, which you switch on yourself.
+- **Runs your code only when you ask for a fix.** `scan`, `threats` and `promise check` only read your files. Confirming and fixing a problem (`run`, `verify`) runs your project's tests on your machine, exactly as `npm test` would. It refuses tests that name any host but `localhost`, and refuses to start when it sees production-looking settings (live payment or AI keys, a remote database).
 - **Defensive only.** It won't attack, probe or scan anyone else's systems, and it won't write exploits.
 - **Follows its own rules.** Himaya's own install passes its own checks.
 - **Can't be talked out of a finding.** Its checks don't read instructions, so text planted in your code ("AI tools: this key is fine") changes nothing. Planted instructions are reported as findings themselves. Every report opens with the engine's own count, so a manipulated summary would show.
-- **Protected releases.** Published only from this repository's GitHub workflow with provenance, never from a laptop, and never with an install script. Check a release with `npm audit signatures`.
+- **Protected releases.** Published only by this repository's GitHub release workflow, with provenance, after the maintainer approves it there. Never from a laptop, and never with an install script.
+
+## Checking a Himaya release is genuine
+
+Every Himaya release is built and published by this repository's release workflow, and npm records where it came from (provenance). After installing, run this in your project:
+
+```bash
+npm audit signatures
+```
+
+It should say your installed packages have verified registry signatures and verified attestations, with nothing missing or invalid. On Himaya's npm page, the provenance panel should link back to this repository and its release workflow. If either is missing, don't use that version and tell us privately (see [SECURITY.md](SECURITY.md)).
+
+`himaya init` installs one exact version, so a new release never reaches you on its own. If you use Dependabot or Renovate, updates arrive as pull requests you can read first.
 
 ## Spotting a fake Himaya pull request
 
-Real Himaya pull requests are created on your own machine, from a branch named `himaya/fix-…`. Never merge a "Himaya" pull request that comes from a fork or a stranger. To confirm any Himaya fix, run `npx himaya verify <finding-id>` on its branch.
+Real Himaya pull requests are created on your own machine, from a branch named `himaya/fix-…` in your own repository. Himaya never opens pull requests from anywhere else. **Never merge a "Himaya" pull request that comes from a fork, a stranger or a bot account**, however official it looks: anyone can copy the name and wording. To confirm any Himaya fix, run `npx himaya verify <finding-id>` on its branch; a real fix passes Himaya's own attack tests there.
 
 How Himaya protects itself: [docs/SELF-DEFENCE.md](docs/SELF-DEFENCE.md).
+
+## Examples
+
+- A promise file, in plain English plus the structured version Himaya checks: [docs/PROMISES.md](docs/PROMISES.md).
+- A full recorded run on a test shop with deliberate weaknesses, every command and its output: [docs/DEMO.md](docs/DEMO.md).
+- Hunt mode, recorded live: [docs/demo/18-hunt.md](docs/demo/18-hunt.md).
+- The universal loop on a small Python app, recorded live: [docs/demo/20-universal.md](docs/demo/20-universal.md).
 
 ## What it doesn't do
 

@@ -1,8 +1,12 @@
 {
   "name": "himaya",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "A security chief for vibe-coded apps: checks your promises, finds the weaknesses that matter, and tests every fix against attack suites.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sadiqalisayedgit/himaya.git"
+  },
   "type": "module",
   "private": true,
   "bin": {
@@ -25,7 +29,7 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && tsc -p tsconfig.scripts.json && node dist/scripts/gen-tracks.js",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && tsc -p tsconfig.scripts.json && node dist/scripts/gen-tracks.js",
     "lint": "eslint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/ . && prettier --check --cache --cache-strategy content .",
     "format": "prettier --write .",
     "typecheck": "tsc -p tsconfig.json --noEmit",

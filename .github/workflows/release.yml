@@ -1,0 +1,69 @@
+# Publishes Himaya to npm (SELF-DEFENCE §2). It runs only when a version tag (v1.2.3) is pushed,
+# checks everything again, then waits in the protected "npm-release" environment until Sadiq
+# approves. Publishing uses npm trusted publishing (OIDC): no npm token is stored anywhere, and
+# npm adds provenance so anyone can check the package was built from this repo.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: The tag is on main and matches the package version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "The tagged commit isn't on main."; exit 1; }
+          PKG="v$(node -p 'require("./package.json").version')"
+          [ "$TAG" = "$PKG" ] || { echo "Tag $TAG doesn't match package.json ($PKG)."; exit 1; }
+          grep -q "VERSION = \"${PKG#v}\"" src/version.ts || { echo "src/version.ts doesn't say ${PKG#v}."; exit 1; }
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+      - run: node dist/scripts/release-guards.js
+      - run: npm test
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Sadiq is the required reviewer on this environment: the job waits for his approval.
+    environment: npm-release
+    permissions:
+      contents: read
+      id-token: write # lets npm confirm this workflow is who it says it is; no token is stored
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+      - name: npm is new enough for trusted publishing (11.5.1 or later)
+        run: node -e 'const [a,b,c]=process.argv[1].split(".").map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$(npm --version)"
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: node dist/scripts/release-guards.js
+      - run: npm publish --provenance --access public --ignore-scripts

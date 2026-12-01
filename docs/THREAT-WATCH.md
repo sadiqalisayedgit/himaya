@@ -3,7 +3,7 @@
 AI attack tools change month to month. This is how Himaya keeps up: a fixed routine that turns new attacks into new or sharper checks, using the same proof standard as everything else.
 
 ## When
-- **Monthly**, in the first week. A scheduled GitHub Action (`.github/workflows/threat-review.yml`, built in M13) opens an issue titled `Threat review: <Month YYYY>` with the checklist below. It uses only the built-in `GITHUB_TOKEN` with `issues: write`, no other secrets.
+- **Monthly**, in the first week. A scheduled GitHub Action (`.github/workflows/threat-review.yml`, built in M13) opens an issue titled `Threat review: <Month YYYY>` with the checklist below. It uses only the built-in `GITHUB_TOKEN` with `issues: write` (plus `contents: read` to read this checklist), no other secrets.
 - **Immediately** after a major disclosure that names a new AI attack tool or technique (an FBI/CISA alert, a Google GTIG or Mandiant report, a CVE in a coding agent or MCP).
 
 To run it, Sadiq opens Claude Code in the Himaya folder and pastes:

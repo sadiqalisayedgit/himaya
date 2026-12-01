@@ -1,0 +1,38 @@
+# Changes to these paths need a review from the code owner before they can merge (SELF-DEFENCE §2).
+# They decide what coding agents read and run, what the package ships and how releases happen.
+# This file only takes effect once branch protection on main requires code-owner review, and a
+# code owner can't approve a pull request opened from their own account (docs/RELEASE.md, step 3).
+
+# Agent and instruction files: the files a coding agent treats as instructions.
+/CLAUDE.md                  @sadiqalisayedgit
+/AGENTS.md                  @sadiqalisayedgit
+**/AGENTS.md                @sadiqalisayedgit
+**/CLAUDE.md                @sadiqalisayedgit
+**/GEMINI.md                @sadiqalisayedgit
+**/.cursorrules             @sadiqalisayedgit
+**/.windsurfrules           @sadiqalisayedgit
+/.claude/                   @sadiqalisayedgit
+/.cursor/                   @sadiqalisayedgit
+/.vscode/                   @sadiqalisayedgit
+/.mcp.json                  @sadiqalisayedgit
+/agent/                     @sadiqalisayedgit
+/docs/                      @sadiqalisayedgit
+/himaya.md                  @sadiqalisayedgit
+/KICKOFF.md                 @sadiqalisayedgit
+/src/rules/                 @sadiqalisayedgit
+
+# What keeps the checks honest: planted fixture configs, Himaya's own tests and lists, the gates.
+/fixtures/**/_planted/      @sadiqalisayedgit
+/tests/                     @sadiqalisayedgit
+/src/data/                  @sadiqalisayedgit
+/eslint.config.js           @sadiqalisayedgit
+/tsconfig*.json             @sadiqalisayedgit
+/vitest*.config.ts          @sadiqalisayedgit
+
+# Workflows, release and package contents.
+/.github/                   @sadiqalisayedgit
+/package.json               @sadiqalisayedgit
+/package-lock.json          @sadiqalisayedgit
+/package-files.allowlist    @sadiqalisayedgit
+/.npmrc                     @sadiqalisayedgit
+/scripts/                   @sadiqalisayedgit
