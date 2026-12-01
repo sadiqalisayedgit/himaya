@@ -534,5 +534,10 @@ describe("HARD-09 comment stripping keeps strings (M12 review)", () => {
       'const p = "api/*"; app.use(express.static(".")); ',
     );
     expect(withoutComments("a /* b */ c // d\ne")).toBe("a  c \ne");
+    // Quotes inside a regex literal aren't strings (HARD-09's own built code has one).
+    expect(withoutComments('const re = /["\'`]/; // express.static(".")\nx();')).toBe(
+      "const re = /[\"'`]/; \nx();",
+    );
+    expect(withoutComments("const half = a / 2; // note\n")).toBe("const half = a / 2; \n");
   });
 });

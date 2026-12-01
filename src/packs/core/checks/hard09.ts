@@ -53,6 +53,8 @@ type Served = { folder: string; whole: boolean; dotfiles: boolean };
 export function withoutComments(code: string): string {
   let out = "";
   let i = 0;
+  // The last character that wasn't space: decides whether "/" starts a regex literal or divides.
+  let prev = "";
   while (i < code.length) {
     const c = code[i] ?? "";
     const next = code[i + 1] ?? "";
@@ -61,13 +63,30 @@ export function withoutComments(code: string): string {
       while (j < code.length && code[j] !== c) j += code[j] === "\\" ? 2 : 1;
       out += code.slice(i, j + 1);
       i = j + 1;
+      prev = c;
     } else if (c === "/" && next === "/") {
       while (i < code.length && code[i] !== "\n") i++;
     } else if (c === "/" && next === "*") {
       const end = code.indexOf("*/", i + 2);
       i = end === -1 ? code.length : end + 2;
+    } else if (c === "/" && (prev === "" || /[(,=:[!&|?{};+\-*%<>~^]/.test(prev))) {
+      // A regex literal: quotes inside it (/["']/) aren't strings, "//" inside a class isn't a comment.
+      let j = i + 1;
+      let inClass = false;
+      while (j < code.length && code[j] !== "\n") {
+        const d = code[j];
+        if (d === "\\") j++;
+        else if (d === "[") inClass = true;
+        else if (d === "]") inClass = false;
+        else if (d === "/" && !inClass) break;
+        j++;
+      }
+      out += code.slice(i, j + 1);
+      i = j + 1;
+      prev = "/";
     } else {
       out += c;
+      if (!/\s/.test(c)) prev = c;
       i++;
     }
   }
