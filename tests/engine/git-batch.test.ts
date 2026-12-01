@@ -89,6 +89,21 @@ describe("readBlobs", () => {
   });
 });
 
+describe("a batch git won't read (CI, Node 24)", () => {
+  it("git exiting before it reads its input doesn't crash the process", async () => {
+    const outside = mkdtempSync(join(tmpdir(), "himaya-notgit-"));
+    try {
+      // Many batches against a folder that isn't a repository: git exits at once, so some writes
+      // land on a closed pipe. Unhandled, that EPIPE was an uncaught exception.
+      const ids = Array.from({ length: 20_000 }, (_, i) => i.toString(16).padStart(40, "0"));
+      const got = await readBlobsAsync(outside, ids);
+      expect(got.size).toBe(0);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
 describe("defaultBranchProfile", () => {
   it("reads himaya.md from the first default-branch name that has it, and nothing outside git", () => {
     const outside = mkdtempSync(join(tmpdir(), "himaya-notgit-"));

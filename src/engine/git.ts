@@ -110,6 +110,9 @@ export async function readBlobsAsync(
         { encoding: "buffer", maxBuffer: 500_000_000, timeout: 60_000, env: ENV() },
         (err, stdout) => done(err ? null : stdout),
       );
+      // If git exits before reading everything (a bad repository), writing gets EPIPE; that batch
+      // is then left out like any failed one, rather than crashing the process.
+      child.stdin?.on("error", () => undefined);
       child.stdin?.end(wanted.slice(i, i + BATCH).join("\n") + "\n");
     });
     if (buf) parseBatch(buf, out);
