@@ -1,0 +1,149 @@
+# Precision: Himaya on real vibe-coded apps
+
+*Phase started 1 December 2026: precision before features. No new checks were added.*
+
+## What was done
+
+- **18 public open-source apps** built with Lovable (found by GitHub code search for Lovable's build
+  tag, keeping those with Supabase migrations so the database checks run; one 530 MB repository was
+  left out for size), cloned shallowly into a temporary folder outside this project.
+- Himaya ran **read-only**: `himaya scan` and `himaya threats`, started from this project with the
+  clone's path. As in every scan, each app's SQL migrations were applied to an in-memory database
+  (PGlite); none of the apps' own code was installed, built or run, and `git status` showed every
+  clone unchanged afterwards.
+- Every **Fix now** and **Next up** item was judged by reading the code and migrations behind it:
+  **real** (the weakness exists as described), **false alarm** (it doesn't), or **can't tell** (the
+  deciding facts aren't in the repository). No Next up items appeared.
+- **The apps stay anonymous.** These are other people's live apps, and this repository will be
+  public. Apps are numbered, not named or described, and details that a code search could use to
+  find one (file paths, variable and function names) are left out. Which app is which is kept
+  outside the repository.
+
+## Result
+
+| | Items | Real | False alarm | Can't tell | False-alarm rate |
+|---|---|---|---|---|---|
+| **Before** | 38 | 19 | 18 | 1 | **49%** (18 of 37 judged) |
+| **After** | 25 | 23 | 2 | 0 | **8%** (2 of 25) |
+
+- All 19 real items from before still appear after.
+- The "can't tell" item became a different, real one once the app was read with the right stack
+  (an admin function that checks nobody).
+- Three more real items are new: with false alarms out of the way, real problems that ranked fourth
+  or lower moved up, and one app's first scan had stopped applying migrations at its time limit (the
+  machine was busy), so its database problems only showed on the re-run.
+- One app crashed Himaya (out of memory) before the fixes and now scans in about 3 minutes.
+
+## Every item, before
+
+| App | Check | Verdict | Why |
+|---|---|---|---|
+| 02 | INJ-01 | Real | Typed input is pasted into a database filter string. |
+| 02 | DATA-07 | False alarm | The channel only listens for database changes, which the table's own rules govern. |
+| 02 | ACCESS-01 | False alarm | A sign-in endpoint: it writes only after checking the password. |
+| 03 | DATA-05 | Real | A database function that anyone can call runs any SQL with the owner's rights. |
+| 03 | SEC-01 | Real | A password that ships to the browser. |
+| 03 | ACCESS-02 | Can't tell | The admin pages' tables aren't created by any migration, so their rules can't be seen. |
+| 04 | SEC-01 | Real | A paid API key that ships to the browser. |
+| 04 | INJ-01 | Real | Typed input is pasted into a database filter string. |
+| 04 | SEC-02 | Real | Admin database keys committed to the repository. |
+| 05 | DATA-02 | Real | A table holding people's contact details and secret links is readable by anyone. |
+| 05 | HARD-08 | Real | Secret links made with `Math.random`. |
+| 06 | DATA-05 | False alarm | The functions refuse anyone but the signed-in user. |
+| 06 | DATA-04 | False alarm (context) | Users edit a balance column, but here it is their own record, not something the app grants. |
+| 06 | AI-01 | Real | An AI endpoint with no user check. |
+| 07 | DATA-07 | False alarm | Database-change channel only. |
+| 07 | INJ-01 | Real | Server-side fetch of any address a visitor sends. |
+| 07 | ACCESS-01 | Real | Server functions with the admin key take the user ID from the request. |
+| 08 | ACCESS-02 | False alarm | Misread as Next.js (a leftover config file); the admin tables only let admins write. |
+| 08 | AI-01 | Real | An AI endpoint with no user check. |
+| 08 | DATA-05 | Real | A function lets any visitor overwrite an existing customer's details. |
+| 09 | SEC-01 | Real | Secret keys that ship to the browser. |
+| 09 | DATA-02 | False alarm | Owner-only rules (the add-row rule keeps its owner check in the write check). |
+| 09 | AI-01 | Real | An AI endpoint with no user check. |
+| 10 | DATA-05 | False alarm | Role-check helpers and trigger functions only. |
+| 10 | SEC-01 | Real | A secret token that ships to the browser. |
+| 10 | SEC-02 | Real | Committed environment files with live credentials. |
+| 11 | DATA-05 | False alarm | Role-check helper and trigger functions only. |
+| 13 | DATA-05 | False alarm | Trigger functions only. |
+| 13 | DATA-02 | False alarm | Owner-only rules. |
+| 14 | DATA-05 | False alarm | Role-check helpers and a trigger function only. |
+| 14 | DEPS-04 | False alarm | A package hijacked only in old releases; the app uses a later, safe one. |
+| 14 | DATA-02 | Real | People's profiles, emails included, readable by anyone. |
+| 15 | ACCESS-01 | False alarm | A payment webhook that checks its signing secret in constant time. |
+| 16 | DATA-05 | False alarm | Role-check helpers and a trigger function only. |
+| 16 | SEC-02 | False alarm | A Firebase app key, public by design, in Firebase's generated config. |
+| 16 | DATA-02 | Real | People's profiles readable by anyone. |
+| 17 | HARD-08 | False alarm | Demo sign-in code with made-up users. |
+| 17 | DATA-05 | False alarm | Schema helper functions that can't leak data. **Still reported after.** |
+
+App 01 crashed before the fixes; apps 12 and 18 had no Fix now items.
+
+## The false-alarm patterns, and what changed
+
+Each fix has look-alike tests in `tests/checks/precision.test.ts`, written with Himaya's own code and
+names (nothing copied from these apps). Every quiet case fails on the code from before its fix, and
+each rule also has **broken twins**: cases that look like the quiet one but are genuinely unsafe and
+must still be caught, so a rule that is too broad fails a test.
+
+| Pattern | Before | Fix (details in `docs/CHECKS.md`) |
+|---|---|---|
+| Trigger functions and Supabase's documented role-check helpers rated critical | 5 | DATA-05 skips trigger functions (Postgres never runs them directly) and rates a read-only role check that takes a user ID and a role as low. A yes/no function over free text (an invite code, an email) stays a finding. |
+| Functions limited to the caller | 1 | DATA-05 rates low a function that refuses anyone but `auth.uid()`, or only reads the caller's rows. Assigning `auth.uid()` to a variable doesn't count; dynamic SQL never does. |
+| Owner-checked add-row rules, and admin-gated rules, treated as open to visitors | 2 | DATA-02 reads the write check for inserts, and rates medium a rule with a clean role helper handed `auth.uid()` in one of its AND parts, when it has no OR at the top level. |
+| An admin check inside a sub-query read as the owner's own rule | 1 (after) | DATA-04 sets aside sub-queries that check the caller's role and aren't tied to the row. |
+| Database-change channels treated as Broadcast channels | 2 | DATA-07 skips channels whose handlers are all database changes, unless presence or broadcast is set up on them anywhere in the file. |
+| Sign-in endpoints asked for a login | 1 | ACCESS-01 accepts a write after a password or code check on a path named for signing in. |
+| Webhooks and API-key endpoints asked for a login | 1 (+1 after) | ACCESS-01 accepts a constant-time comparison of a request header with a server secret, and a key header looked up in a table with a 401/403 when it isn't found. Checking only that a header is present doesn't count. |
+| A leftover `next.config` in a Vite app | 1 | Stack detection: `next.config` means Next.js only when Next.js is installed or there's no Vite app config. |
+| Firebase's generated mobile config | 1 | SEC-02 accepts AIza keys in `google-services.json` / `GoogleService-Info.plist` themselves only. |
+| Keys made up for tests | 1 (after) | SEC-02 treats plainly made-up values in known key formats as placeholders. Never values set in `.env` or database URLs: a weak real password is still a finding. Himaya's own fixture keys (which say FAKE) are still found. |
+| All versions of a partly hijacked package | 1 | DEPS-04 checks every installed copy against the hijacked releases. |
+| Demo sign-in code | 1 | HARD-08 rates guessable tokens low in a file that declares made-up users and imports no real auth or database client. |
+| A per-user quota not recognised as a limit | 1 (after) | AI-01 accepts a quota result tested on a field such as `ok` before the AI call. Reading a credits column without enforcing it doesn't count. |
+| Test code judged as app code, and a crash on a huge test folder | (crash) | Test, spec, story and mock files are left out of the code checks, except test folders under routes and server functions, which are reachable. The code model stops at 4,000 files, keeping server files first, and the report says so. |
+
+## The independent review
+
+A fresh reviewer looked for the opposite failure: rules made so broad they could hide real problems.
+It found real cases. Among them:
+
+- A function became "caller-only" just by assigning `auth.uid()` to a variable.
+- Role gates accepted forms that can let visitors in.
+- The made-up-key rules also excused weak real passwords in `.env`.
+- Excluding `test/` folders skipped reachable routes.
+- A header that was merely present counted as a key check.
+- Reading a credits column counted as a quota.
+
+One must-find test had been changed to fit a new rule. The test was restored and the rule narrowed
+instead. Every finding was fixed with a broken-twin test, and the 18 apps were re-scanned: the
+same 25 items, with the same verdicts.
+
+## Remaining false alarms
+
+- **A user-editable balance (DATA-04, app 06).** Whether a balance is an entitlement depends on the
+  app; code can't tell. The owner settles it in `himaya.md`.
+- **Schema helper functions (DATA-05, app 17).** Functions that check whether a table exists or
+  create one, callable by anyone. They can't leak data, but definer functions that change the schema
+  for any visitor deserve a look, so they stay reported.
+
+## Coverage gaps found (not false alarms)
+
+- **Schemas made in the Supabase dashboard.** In two apps the first migrations change tables no
+  migration creates, so Himaya can't see those tables' rules and misses real problems (one app
+  switched row security off on a table in a migration that then failed to apply). Himaya says
+  migrations were skipped; it should say plainly that `supabase db pull` would let it check them.
+- **The migration time limit under load.** On a busy machine one app hit the 25-second limit and
+  real problems stayed hidden until a re-run. The report should make that more visible.
+
+## Limits of this measurement
+
+- 18 apps from one builder (Lovable) and one stack (React with Supabase); no Bolt or Replit apps,
+  and no Next.js apps.
+- Every verdict was made by one reviewer (Claude Code) reading the code. A second reviewer would
+  make the rate more trustworthy.
+- Precision only: missed problems weren't measured beyond the coverage gaps above.
+- The same apps were used to find and to fix the patterns, so the "after" rate is optimistic. A
+  fresh set of apps is the real test.
+- The maintainer's own projects are added only with the maintainer's approval for each one; the
+  first (AUDIT §11) gave 3 false alarms out of 3, fixed in M13.

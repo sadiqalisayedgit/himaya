@@ -30,6 +30,20 @@ import { MANIFEST_FILE } from "../universal/manifests.js";
 import { usesAi } from "../packs/core/checks/ai.js";
 
 export const SCAN_TIME_LIMIT_MS = 60_000;
+/** The most code files the code model reads; beyond this a scan says what it skipped. */
+export const MAX_CODE_FILES = 4_000;
+const CODE_PATH = /\.(m?[jt]sx?|cjs|cts|mts)$/;
+/** Test, spec and story files, anywhere. */
+const TEST_FILE = /\.(test|spec|stories)\.[cm]?[jt]sx?$/;
+/** Test folders, outside the places an app serves requests from. */
+const TEST_DIR = /(^|\/)(tests?|__tests__|__mocks__|e2e|cypress|playwright)\//;
+/**
+ * Folders that hold routes and server functions: a `test/` folder in them is a reachable endpoint
+ * (often a debug or seed route), so it is always checked.
+ */
+const ROUTABLE = /^(src\/)?(app|pages|api|server)\/|^supabase\/functions\//;
+const isTestCode = (path: string) =>
+  TEST_FILE.test(path) || (TEST_DIR.test(path) && !ROUTABLE.test(path));
 
 export type ScanResult = {
   root: string;
@@ -121,6 +135,27 @@ export function createContext(
   const byPath = new Map(files.map((f) => [f.path, f] as const));
 
   let code: CodeModel | null = null;
+  // Code that never runs in the app (tests, mocks, stories) is left out of the code model: findings
+  // there wouldn't be real, and a very large test folder could exhaust memory. Past MAX_CODE_FILES
+  // the rest is left out too, and the report says so.
+  const codeFiles = (): ProjectFile[] => {
+    const app = files.filter((f) => !isTestCode(f.path));
+    const codeCount = app.filter((f) => CODE_PATH.test(f.path)).length;
+    if (codeCount <= MAX_CODE_FILES) return app;
+    // Over the limit: routes and server functions first, then the rest.
+    notes.push({
+      kind: "code-limit",
+      message: `This project has ${codeCount} code files; Himaya read the first ${MAX_CODE_FILES} and skipped the rest, so code checks may miss something there.`,
+    });
+    const keep = new Set(
+      app
+        .filter((f) => CODE_PATH.test(f.path))
+        .sort((a, b) => Number(ROUTABLE.test(b.path)) - Number(ROUTABLE.test(a.path)))
+        .slice(0, MAX_CODE_FILES)
+        .map((f) => f.path),
+    );
+    return app.filter((f) => !CODE_PATH.test(f.path) || keep.has(f.path));
+  };
   let schemaPromise: Promise<Schema | null> | null = null;
   const ctx: ScanContext = {
     root,
@@ -141,7 +176,7 @@ export function createContext(
       // Supabase edge functions are server code (Deno); in a Vite app everything under src/ runs
       // in the browser (it has no "use client" markers).
       code ??= buildCodeModel(
-        files,
+        codeFiles(),
         read,
         (f: ProjectFile) => !f.gitignored,
         (p) =>

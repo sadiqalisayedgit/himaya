@@ -14,6 +14,7 @@ export const INCOMPLETE_KINDS: ReadonlySet<string> = new Set([
   "time-limit",
   "schema-failed",
   "file-limit",
+  "code-limit",
 ]);
 
 export function isFailOn(value: string): value is FailOn {

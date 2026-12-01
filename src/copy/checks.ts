@@ -360,6 +360,8 @@ export const HARD_TEXT = {
   sensitiveContent: "the file contains a secret or personal details",
   rotateStep: "Replace every secret that was in this file: anyone may already have downloaded it.",
   accessToken: "it grants access, so guessing it lets someone in",
+  demoCode:
+    "this looks like demo code (made-up users or a value labelled mock or fake), so it grants nothing real; check it isn't used for real sign-ins",
   passwordsAtRisk: "it protects passwords",
   unverifiedToken: "it lets someone forge a login",
 } as const;

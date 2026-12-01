@@ -334,14 +334,25 @@ const INSTALL_COMMAND =
 const DOC_FILE =
   /(\.(md|mdx|txt|sh|bash|zsh)$|(^|\/)Dockerfile$|^\.github\/workflows\/[^/]+\.ya?ml$)/i;
 
-type Suspect = { name: string; file: string; line: number; how: "dependency" | "command" };
+type Suspect = {
+  name: string;
+  file: string;
+  line: number;
+  how: "dependency" | "command";
+  /** Every installed version of it, from the lockfile, when known. */
+  versions?: string[];
+};
 
 /** What makes a package name suspicious offline, or null. */
 function offlineReason(
   name: string,
   deps: ReadonlySet<string>,
+  versions?: readonly string[],
 ): { kind: "known-bad"; reason: string } | { kind: "lookalike"; real: string } | null {
-  const bad = knownBad(name);
+  // With installed versions known, it's bad if any copy is in a bad release; otherwise the name counts.
+  const bad = versions?.length
+    ? (versions.map((v) => knownBad(name, v)).find((b) => b !== null) ?? null)
+    : knownBad(name);
   if (bad) return { kind: "known-bad", reason: bad.reason };
   const real = lookalikeOf(name);
   // A lookalike only when the real package isn't also used (then both are probably intended).
@@ -388,21 +399,30 @@ export const deps04: Check = {
     const allowed = new Set(ctx.profile.allowedPackages.map((p) => p.name.toLowerCase()));
     const deps = new Set(Object.keys(ctx.discovered.dependencies).map((n) => n.toLowerCase()));
     const suspects: Suspect[] = [];
+    const installed = installedPackages(ctx);
+    const versionsOf = (name: string) =>
+      installed
+        .filter((p) => p.name === name && p.file !== "package.json" && p.version)
+        .map((p) => p.version);
     if (pkg)
-      for (const name of Object.keys(ctx.discovered.dependencies))
+      for (const name of Object.keys(ctx.discovered.dependencies)) {
+        const versions = versionsOf(name.toLowerCase());
         suspects.push({
           name: name.toLowerCase(),
           file: "package.json",
           line: lineOf(ctx, "package.json", `"${name}"`),
           how: "dependency",
+          ...(versions.length ? { versions } : {}),
         });
-    for (const p of installedPackages(ctx))
+      }
+    for (const p of installed)
       if (!p.direct && p.file !== "package.json")
         suspects.push({
           name: p.name,
           file: p.file,
           line: lineOf(ctx, p.file, `node_modules/${p.name}"`),
           how: "dependency",
+          ...(p.version ? { versions: [p.version] } : {}),
         });
     // Install commands in docs, scripts, workflows and agent files.
     const scripts = pkg ? Object.values(pkg.scripts).join("\n") : "";
@@ -451,7 +471,7 @@ export const deps04: Check = {
     };
     for (const s of suspects) {
       if (allowed.has(s.name)) continue;
-      const r = offlineReason(s.name, deps);
+      const r = offlineReason(s.name, deps, s.versions);
       if (r?.kind === "known-bad")
         report(
           s,

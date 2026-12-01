@@ -5,6 +5,7 @@
  * or dots moved, a `-js`/`-node` suffix, or a fake scope. Data only; nothing is fetched.
  */
 import { KNOWN_BAD, POPULAR } from "../data/index.js";
+import { satisfies } from "./versions.js";
 
 const popularNames = new Set(POPULAR.map((p) => p.name));
 
@@ -15,9 +16,16 @@ export function packageName(spec: string): string | null {
   return m?.[1]?.toLowerCase() ?? null;
 }
 
-export function knownBad(name: string): { reason: string } | null {
+/**
+ * A package on the shipped known-bad list. When only some releases were bad (a hijacked
+ * `ua-parser-js`) and the installed version is known, other versions don't count; without a known
+ * version (an install command, no lockfile) the name alone counts, to stay on the safe side.
+ */
+export function knownBad(name: string, version?: string): { reason: string } | null {
   const hit = KNOWN_BAD.find((k) => k.name === name.toLowerCase());
-  return hit ? { reason: hit.reason } : null;
+  if (!hit) return null;
+  if (version && hit.versions.trim() !== "*" && !satisfies(version, hit.versions)) return null;
+  return { reason: hit.reason };
 }
 
 /**

@@ -1,4 +1,5 @@
 /** The plain-English terminal report (SPEC: Output). All project text is stripped of control characters. */
+import { INCOMPLETE_KINDS } from "./gate.js";
 import type { ScanResult } from "../engine/scan.js";
 import type { RankedItem } from "../engine/rank.js";
 import { oneLine, stripControl } from "../engine/text.js";
@@ -140,6 +141,9 @@ export function toTerminal(r: ScanResult, opts: { verbose?: boolean } = {}): str
     for (const n of r.notes)
       out.push(`note: ${stripControl(n.message)}${n.file ? ` (${stripControl(n.file)})` : ""}`);
   } else if (r.notes.length) {
+    // Parts of the scan that didn't run are always shown.
+    for (const n of r.notes.filter((x) => INCOMPLETE_KINDS.has(x.kind)))
+      out.push(`note: ${stripControl(n.message)}`);
     out.push(`${plural(r.notes.length, "note")} (see --verbose)`);
   }
   out.push("");

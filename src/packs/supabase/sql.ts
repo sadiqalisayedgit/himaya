@@ -48,8 +48,42 @@ export function isSensitive(ctx: ScanContext, t: TableInfo): boolean {
  * True when the expression ties some owner column to the caller, and nothing ORed beside it can
  * let other rows through (`user_id = auth.uid() OR true` doesn't count). Casts are allowed.
  */
+/**
+ * The expression without sub-queries that read a table (`EXISTS (SELECT 1 FROM roles r WHERE
+ * r.id = auth.uid() …)`): a match on the caller inside one checks something about the caller (a
+ * role), not that the row is theirs. `(SELECT auth.uid())` reads no table and is kept.
+ */
+function withoutTableSubqueries(e: string): string {
+  let out = e;
+  for (let guard = 0; guard < 20; guard++) {
+    const m = /\(\s*SELECT\b/i.exec(out);
+    if (!m) break;
+    let depth = 0;
+    let end = -1;
+    for (let i = m.index; i < out.length; i++) {
+      if (out[i] === "(") depth++;
+      else if (out[i] === ")" && --depth === 0) {
+        end = i;
+        break;
+      }
+    }
+    if (end < 0) break;
+    const inner = out.slice(m.index, end + 1);
+    // Only a check on the caller's role (role = 'admin', is_admin) that isn't tied to the outer
+    // row (no a.col = b.col between two tables) is set aside; anything else stays and counts.
+    const roleCheck =
+      /\bFROM\b/i.test(inner) &&
+      /role\w*\s*=\s*'|'\w*admin\w*'|is_admin|is_super_admin/i.test(inner) &&
+      !/\b\w+\.\w+\s*=\s*\w+\.\w+\b/.test(inner.replace(/auth\.uid\(\)/gi, "x"));
+    out = roleCheck
+      ? out.slice(0, m.index) + "(subquery)" + out.slice(end + 1)
+      : out.slice(0, m.index) + inner.replace(/^\(\s*SELECT\b/i, "(") + out.slice(end + 1);
+  }
+  return out;
+}
+
 export function pinsOwner(expr: string | null, owners: readonly string[]): boolean {
-  const e = norm(expr)
+  const e = withoutTableSubqueries(norm(expr))
     .replace(/::(text|uuid|character varying)/g, "")
     .replace(/\(([a-z_.]+)\)/gi, "$1");
   if (/\bOR\b/i.test(e)) return false;
@@ -58,6 +92,69 @@ export function pinsOwner(expr: string | null, owners: readonly string[]): boole
       `\\b(\\w+\\.)?${o}\\s*=\\s*auth\\.uid\\(\\)|auth\\.uid\\(\\)\\s*=\\s*(\\w+\\.)?${o}\\b`,
     ).test(e),
   );
+}
+
+/**
+ * A condition that only lets a signed-in user with a role through: one of its AND-joined parts is a
+ * helper handed the caller's ID (`has_role(auth.uid(), 'admin')`, `in_sales_team(auth.uid())`) or a
+ * no-argument admin check (`is_admin()`); the other parts can only narrow it further. A visitor has no user ID, so such helpers say no.
+ * A top-level OR disqualifies it, and a helper only counts as the whole of its part (so
+ * `has_role(…) = false`, `coalesce(has_role(…), true)` or `NOT has_role(…)` don't).
+ */
+/** Removes brackets that wrap the whole text, and only those: `((a(b)))` → `a(b)`. */
+function stripOuter(t: string): string {
+  let out = t.trim();
+  for (;;) {
+    if (!out.startsWith("(") || !out.endsWith(")")) return out;
+    let depth = 0;
+    for (let i = 0; i < out.length - 1; i++) {
+      if (out[i] === "(") depth++;
+      else if (out[i] === ")") depth--;
+      if (depth === 0) return out;
+    }
+    out = out.slice(1, -1).trim();
+  }
+}
+
+/** Splits on a keyword at the top level only (not inside brackets or quotes). */
+function splitTop(t: string, word: "AND" | "OR"): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let quote = false;
+  let start = 0;
+  const re = new RegExp(`^\\s${word}\\s`, "i");
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (ch === "'") quote = !quote;
+    if (quote) continue;
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    else if (depth === 0 && re.test(t.slice(i, i + word.length + 2))) {
+      out.push(t.slice(start, i));
+      start = i + word.length + 1;
+    }
+  }
+  out.push(t.slice(start));
+  return out.map((p) => stripOuter(p.trim()));
+}
+
+export function roleGated(expr: string | null): boolean {
+  const e = stripOuter(norm(expr));
+  if (!e) return false;
+  // An OR at the top level could let visitors in by its other side.
+  if (splitTop(e, "OR").length > 1) return false;
+  // Parts joined by AND only narrow: one clean role helper that says no to visitors is enough,
+  // whatever the other parts say. A helper named for letting people in (not banned, public,
+  // guest) might say yes to a visitor, so it doesn't count.
+  const handedCaller = /^([\w.]+)\s*\(\s*auth\.uid\(\)\s*(,\s*'[\w-]+'(::[\w.]+)?\s*)?\)$/i;
+  const adminCheck =
+    /^([\w.]*\.)?(is|has)_?(super_?)?(admin|staff|moderator|manager)\w*\s*\(\s*\)$/i;
+  const permissive = /not|ban|block|guest|anon|public|visitor|everyone|any/i;
+  return splitTop(e, "AND").some((p) => {
+    const m = handedCaller.exec(p) ?? adminCheck.exec(p);
+    const name = (p.split("(")[0] ?? "").split(".").pop() ?? "";
+    return !!m && !permissive.test(name);
+  });
 }
 
 /** A condition that only checks that someone is signed in. */

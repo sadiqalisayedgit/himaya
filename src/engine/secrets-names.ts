@@ -36,6 +36,15 @@ export function secretKind(name: string): SecretKind | null {
   if (DATABASE_URL.test(bare)) return "database";
   if (PUBLISHABLE.test(bare) && !/SECRET|SERVICE_ROLE|PRIVATE/.test(bare)) return null;
   if (AI_KEY.test(bare)) return "ai";
+  // A key its own name calls public (VITE_CHATWIDGET_PUBLIC_API_KEY), unless it belongs to an AI or
+  // payment provider: renaming a secret key doesn't make it public.
+  if (
+    /(^|_)PUBLIC_API_KEY$/.test(bare) &&
+    !/RAZORPAY|STRIPE|PAYPAL|PAYU|CASHFREE|LEMON|PADDLE|OPENAI|ANTHROPIC|CLAUDE|GEMINI|GROQ|OPENROUTER|MISTRAL|COHERE|PERPLEXITY|DEEPSEEK|XAI|REPLICATE|HUGGING|TOGETHER|FIREWORKS|ELEVENLABS|RESEND|SENDGRID|MAILGUN|POSTMARK|TWILIO|AWS|SUPABASE|SERVICE|SECRET|PRIVATE|ADMIN/.test(
+      bare,
+    )
+  )
+    return null;
   if (PUBLIC_SERVICE.test(bare) && !/SECRET|SERVICE_ROLE|PRIVATE|ADMIN/.test(bare)) return null;
   if (GENERIC_KEY.test(bare))
     return /RAZORPAY|STRIPE|PAYPAL|PAYU|CASHFREE|LEMON|PADDLE/.test(bare) ? "payment" : "other";

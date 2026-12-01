@@ -44,7 +44,13 @@ export const DATA_SEVERITY = {
   publicByDesign: (table: string) =>
     `Nothing in ${table} points to a person, so it may be meant to be public. If it is, list it under public_tables in himaya.md and Himaya will stop mentioning it; if it isn't, limit who the rule lets read.`,
   definerCritical: "Visitors can call it, and it reads or writes a sensitive table.",
+  definerRoleAnswer:
+    "It only reads, and only answers yes or no (or which role someone has), so it can reveal little more than that.",
+  definerCallerOnly:
+    "It compares its rows or arguments with the signed-in caller, so it mostly works on the caller's own data.",
   viewCritical: "Visitors can read it, and it shows a sensitive table.",
+  noRoleButRole:
+    "The rule names no role, but only lets signed-in users with a role through (an admin check), so visitors get nothing.",
   noRoleButOwner:
     "The rule names no role, but only matches the signed-in owner's rows, so visitors get nothing.",
   notReachable: "The table isn't reachable through the API (its privileges are revoked).",

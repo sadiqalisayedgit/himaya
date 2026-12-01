@@ -51,6 +51,8 @@ export type FunctionInfo = {
   config: string[];
   language: string;
   source: string;
+  /** Postgres's volatility: i(mmutable) and s(table) functions promise not to change anything. */
+  volatility: "i" | "s" | "v";
   executableBy: { anon: boolean; authenticated: boolean };
 };
 export type ViewInfo = {
@@ -286,6 +288,7 @@ export async function loadSchema(
       `select n.nspname as schema, p.proname as name, pg_catalog.pg_get_function_identity_arguments(p.oid) as args,
               pg_catalog.pg_get_function_result(p.oid) as returns, p.prosecdef as definer,
               coalesce(p.proconfig, '{}'::text[]) as config, l.lanname as language, p.prosrc as source,
+              p.provolatile as volatility,
               pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE') as anon,
               pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE') as authenticated
          from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
@@ -301,6 +304,7 @@ export async function loadSchema(
     config: strArr(f.config),
     language: str(f.language),
     source: str(f.source),
+    volatility: str(f.volatility) === "i" ? "i" : str(f.volatility) === "s" ? "s" : "v",
     executableBy: { anon: bool(f.anon), authenticated: bool(f.authenticated) },
   }));
 

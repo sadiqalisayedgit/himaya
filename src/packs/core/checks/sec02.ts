@@ -123,7 +123,7 @@ export const sec02: Check = {
         }
       }
       // Known formats anywhere, templates included: a real key in .env.example is still a leak.
-      for (const s of findSecrets(text)) {
+      for (const s of findSecrets(text, f.path)) {
         if (TEST_DIRS.test(f.path) && /_test_|test[-_]?key/i.test(s.value)) continue;
         add({ line: lineOf(text, s.index), label: s.label, touches: s.touches, value: s.value });
       }

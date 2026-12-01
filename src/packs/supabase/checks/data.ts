@@ -2,7 +2,7 @@
  * DATA-01 to DATA-07 (docs/CHECKS.md), read from the schema PGlite built from the migrations.
  * Every rule asks Postgres itself; nothing here parses SQL text to decide a finding.
  */
-import { SyntaxKind, Node } from "ts-morph";
+import { SyntaxKind, Node, type CallExpression } from "ts-morph";
 import type { Check } from "../../../engine/packs.js";
 import type { ScanContext } from "../../../engine/context.js";
 import type { Finding } from "../../../engine/finding.js";
@@ -19,6 +19,7 @@ import {
   norm,
   ownerColumns,
   pinsOwner,
+  roleGated,
   policyStatement,
   tableStatement,
   visitorRoles,
@@ -107,6 +108,7 @@ type Reason = {
   form?: boolean;
   signedInOnly?: boolean;
   ownerPinned?: boolean;
+  rolePinned?: boolean;
 };
 
 function policyReasons(ctx: ScanContext, t: TableInfo, p: PolicyInfo): Reason[] {
@@ -170,11 +172,16 @@ function policyReasons(ctx: ScanContext, t: TableInfo, p: PolicyInfo): Reason[] 
   // Rule 2: no role named, on a sensitive table. When the rule already pins the owner, visitors
   // get nothing, so it's a smaller problem.
   if (sensitive && p.roles.includes("public") && !reasons.length) {
+    // Inserts have no row filter: the owner or role check is in the write check.
+    const gate = p.cmd === "INSERT" ? p.withCheck : p.qual;
+    const owner = pinsOwner(gate, owners);
+    const role = !owner && roleGated(gate);
     reasons.push({
       rule: 2,
       says: DATA02.noRole(name),
       why: DATA02.noRoleWhy(p.name),
-      ownerPinned: pinsOwner(p.qual, owners),
+      ownerPinned: owner || role,
+      rolePinned: role,
     });
   }
   // Rule 4: an owner's update can hand the row to someone else.
@@ -233,7 +240,12 @@ export const data02: Check = {
           : reasons.some((r) => r.critical)
             ? { severity: "critical" as const, severityReason: DATA02.criticalWhy }
             : first.ownerPinned
-              ? { severity: "medium" as const, severityReason: DATA_SEVERITY.noRoleButOwner }
+              ? {
+                  severity: "medium" as const,
+                  severityReason: first.rolePinned
+                    ? DATA_SEVERITY.noRoleButRole
+                    : DATA_SEVERITY.noRoleButOwner,
+                }
               : {};
       out.push(
         makeFinding(ctx, {
@@ -439,7 +451,11 @@ export const data05: Check = {
       sensitiveNames.some((n) => new RegExp(`\\b${n}\\b`).test(src));
 
     for (const f of schema.functions.filter(
-      (x) => x.securityDefiner && (x.executableBy.anon || x.executableBy.authenticated),
+      (x) =>
+        x.securityDefiner &&
+        (x.executableBy.anon || x.executableBy.authenticated) &&
+        // Trigger functions can't be called directly: Postgres runs them only as triggers.
+        !/^(trigger|event_trigger)$/i.test(x.returns.trim()),
     )) {
       // Filters by the caller directly, or through another approved helper that does.
       const callerHelpers = schema.functions.filter(
@@ -458,7 +474,44 @@ export const data05: Check = {
         schema.statements,
         new RegExp(`create\\s+(or\\s+replace\\s+)?function\\s+${sqlName(f.name)}\\s*\\(`, "i"),
       );
-      const raise = f.executableBy.anon && touchesSensitive(f.source);
+      const body = f.source.replace(/--[^\n]*|\/\*[^]*?\*\//g, "");
+      const writes =
+        /\b(insert|update|delete|truncate|merge|execute|perform|copy|create|alter|drop|grant|revoke)\b/i.test(
+          body,
+        );
+      // A read-only role check of the kind Supabase documents for use inside rules: it takes a user
+      // ID (and a role) or nothing, reads a roles or members table, and answers yes or no (or the
+      // role). It can reveal little more than that. A yes/no function over free text (an invite
+      // code, an email) is an oracle visitors can guess with, so it doesn't count.
+      const args = f.args.trim() ? f.args.split(",").map((a) => a.trim()) : [];
+      const roleAnswer =
+        f.volatility !== "v" &&
+        !writes &&
+        /^(boolean|bool|[\w.]*role[\w.]*)$/i.test(f.returns.trim()) &&
+        args.length <= 2 &&
+        (args.length === 0 || /\buuid$/i.test(args[0] ?? "")) &&
+        (args.length < 2 || /role|text|character varying/i.test(args[1] ?? "")) &&
+        /\bfrom\s+([\w."]*\.)?"?\w*(role|admin|member|permission|staff)\w*/i.test(body);
+      // Limited to the caller: it refuses anyone else (`if p_user <> auth.uid() then raise`), or,
+      // for a read-only function, its WHERE filters on the caller. Assignments (`v := auth.uid()`,
+      // `set updated_by = auth.uid()`) prove nothing, and a function that runs dynamic SQL never counts.
+      const noAssign = body.replace(/:=\s*\(?\s*(select\s+)?auth\.uid\(\)/gi, ":= x");
+      const refusesOthers =
+        /\bif\b[^;]*?((<>|!=|is\s+distinct\s+from)\s*\(?\s*(select\s+)?auth\.uid\(\)|auth\.uid\(\)\s*(<>|!=|is\s+distinct\s+from))[^;]*?\bthen\s+raise\b/is.test(
+          noAssign,
+        );
+      // Or it loads the caller's own row first and stops if there isn't one.
+      const loadsOwnOrStops =
+        /\bwhere\b[^;]*?[\w.]+\s*(?<![<>!:])=\s*\(?\s*(select\s+)?auth\.uid\(\)[^;]*;\s*if\s+not\s+found\s+then\s+raise\b/is.test(
+          noAssign,
+        );
+      const readsOnlyOwn =
+        !writes &&
+        /\bwhere\b[^;]*?[\w.]+\s*(?<![<>!:])=\s*\(?\s*(select\s+)?auth\.uid\(\)/is.test(noAssign);
+      const callerOnly =
+        !/\bexecute\b/i.test(body) && (refusesOthers || loadsOwnOrStops || readsOnlyOwn);
+      const low = roleAnswer || callerOnly;
+      const raise = !low && f.executableBy.anon && touchesSensitive(f.source);
       out.push(
         makeFinding(ctx, {
           checkId: "DATA-05",
@@ -476,7 +529,14 @@ export const data05: Check = {
                 severity: "critical" as const,
                 severityReason: DATA_SEVERITY.definerCritical,
               }
-            : {}),
+            : low
+              ? {
+                  severity: "low" as const,
+                  severityReason: roleAnswer
+                    ? DATA_SEVERITY.definerRoleAnswer
+                    : DATA_SEVERITY.definerCallerOnly,
+                }
+              : {}),
           exposure: f.executableBy.anon ? "public" : "authenticated",
           touches: touchesSensitive(f.source) ? ["personal-data"] : [],
         }),
@@ -636,6 +696,50 @@ function topicMatches(pattern: string, topic: string): boolean {
   return re.test(topic);
 }
 
+/** `supabase.channel(…).on("postgres_changes", …)…`, with no broadcast, presence, send or track. */
+function onlyDatabaseChanges(channelCall: CallExpression): boolean {
+  const kinds: string[] = [];
+  let node: Node = channelCall;
+  for (;;) {
+    const access = node.getParent();
+    if (!access || !Node.isPropertyAccessExpression(access)) break;
+    const next = access.getParent();
+    if (!next || !Node.isCallExpression(next)) break;
+    const name = access.getName();
+    if (name === "send" || name === "track") return false;
+    if (name === "on") {
+      const first = next.getArguments()[0];
+      kinds.push(
+        first && (Node.isStringLiteral(first) || Node.isNoSubstitutionTemplateLiteral(first))
+          ? first.getLiteralValue()
+          : "?",
+      );
+    }
+    node = next;
+  }
+  if (!kinds.length || !kinds.every((k) => k === "postgres_changes")) return false;
+  // Options that set up presence or broadcast, or the channel kept in a variable and used for
+  // presence or broadcast anywhere in the file, make it a Broadcast or Presence channel after all.
+  const opts = channelCall.getArguments()[1]?.getText() ?? "";
+  if (/presence|broadcast/i.test(opts)) return false;
+  const decl = channelCall.getFirstAncestorByKind(SyntaxKind.VariableDeclaration);
+  const assign = channelCall.getFirstAncestorByKind(SyntaxKind.BinaryExpression);
+  const name =
+    decl?.getName() ??
+    (assign?.getOperatorToken().getText() === "=" ? assign.getLeft().getText() : undefined);
+  if (name) {
+    const text = channelCall.getSourceFile().getFullText();
+    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (
+      new RegExp(
+        `${esc}\\s*(\\?\\.|\\.)\\s*(send|track|untrack|presenceState)\\s*\\(|${esc}\\s*(\\?\\.|\\.)\\s*on\\(\\s*["'\`](broadcast|presence)`,
+      ).test(text)
+    )
+      return false;
+  }
+  return true;
+}
+
 export const data07: Check = {
   id: "DATA-07",
   async run(ctx) {
@@ -672,6 +776,10 @@ export const data07: Check = {
             topicMatches(pc.topic, topicText.replace(/\*$/, "x")),
         );
         if (declaredPublic) continue;
+        // A channel that only listens for database changes (postgres_changes) isn't a Broadcast or
+        // Presence channel: each change reaches a subscriber only if the table's own rules let them
+        // read that row, which DATA-01 and DATA-02 check. Only a chain Himaya can see counts.
+        if (onlyDatabaseChanges(call)) continue;
         const isPrivate = !!opts && /private\s*:\s*true/.test(opts.getText());
         const fromId = Node.isTemplateExpression(topicArg) && ID_TOPIC.test(topicText);
         let problem: string | null = null;

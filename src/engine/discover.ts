@@ -131,7 +131,21 @@ export function discover(files: readonly ProjectFile[], read: TextReader): Disco
   const anyIn = (prefix: string) => files.some((f) => f.path.startsWith(prefix));
   const appDir = anyIn("app/") ? "app" : anyIn("src/app/") ? "src/app" : null;
   const pagesDir = anyIn("pages/") ? "pages" : anyIn("src/pages/") ? "src/pages" : null;
-  const nextPresent = has("next") || nextConfig !== null;
+  const viteConfig = first([
+    "vite.config.ts",
+    "vite.config.js",
+    "vite.config.mjs",
+    "vite.config.mts",
+  ]);
+
+  // A next.config left in a project that builds with Vite and doesn't install Next.js (common
+  // after a builder switches templates) doesn't make it a Next.js app.
+  // A vite.config that only sets up Vitest (imports vitest/config, no Vite plugin) configures tests,
+  // not the app.
+  const viteFile = viteConfig ? byPath(viteConfig) : undefined;
+  const viteText = viteFile ? (read(viteFile) ?? "") : "";
+  const vitestOnly = /from\s+["']vitest\/config["']/.test(viteText) && !/@vitejs\//.test(viteText);
+  const nextPresent = has("next") || (nextConfig !== null && (viteConfig === null || vitestOnly));
   const router = !nextPresent
     ? null
     : appDir && pagesDir
@@ -141,13 +155,6 @@ export function discover(files: readonly ProjectFile[], read: TextReader): Disco
         : pagesDir
           ? "pages"
           : null;
-
-  const viteConfig = first([
-    "vite.config.ts",
-    "vite.config.js",
-    "vite.config.mjs",
-    "vite.config.mts",
-  ]);
 
   const migrations = files
     .filter((f) => /^supabase\/migrations\/[^/]+\.sql$/.test(f.path))

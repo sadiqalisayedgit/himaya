@@ -103,6 +103,73 @@ const within = (outer: Node, inner: Node) =>
 const VERIFIES_SENDER =
   /constructEvent(Async)?\s*\(|validateWebhookSignature\s*\(|\bwebhook\.verify\s*\(|\bWebhook\([^)]*\)\.verify\s*\(|verifySignature|timingSafeEqual/;
 
+/** Names bound to a request header, and to a server secret from the environment. */
+function headerAndSecretNames(text: string): { headers: Set<string>; secrets: Set<string> } {
+  const headers = new Set<string>();
+  const secrets = new Set<string>();
+  for (const m of text.matchAll(/(?:const|let|var)\s+(\w+)\s*=\s*[^;\n]*?headers\.get\(/g))
+    if (m[1]) headers.add(m[1]);
+  for (const m of text.matchAll(
+    /(?:const|let|var)\s+(\w+)\s*=\s*[^;\n]*?(Deno\.env\.get|process\.env)\b/g,
+  ))
+    if (m[1]) secrets.add(m[1]);
+  return { headers, secrets };
+}
+
+/**
+ * A hand-written constant-time comparison (`constantTimeEqual(signature, secret)`) of a request
+ * header with a server secret. Only the call's own arguments count, not the helper's name alone.
+ */
+function comparesHeaderToSecret(text: string): boolean {
+  const { headers, secrets } = headerAndSecretNames(text);
+  const isHeader = (a: string) => headers.has(a) || /headers\.get\(/.test(a);
+  const isSecret = (a: string) => secrets.has(a) || /Deno\.env\.get|process\.env/.test(a);
+  for (const m of text.matchAll(
+    /\b(?:constantTime|timingSafe|secure|safe)\w*(?:Equal|Compare)\s*\(([^;]*?)\)\s*\)?/g,
+  )) {
+    const args = (m[1] ?? "").split(",").map((a) => a.trim());
+    if (args.some(isHeader) && args.some(isSecret)) return true;
+  }
+  return false;
+}
+
+/**
+ * An API key sent in a header and checked: the header (not the public `apikey` or the
+ * `authorization` token) is compared with a server secret, or looked up in a table, and an `if`
+ * on that result refuses with 401 or 403.
+ */
+function checksKeyHeader(text: string): boolean {
+  for (const m of text.matchAll(
+    /(?:const|let|var)\s+(\w+)\s*=\s*[^;\n]*?headers\.get\(\s*["'`]([^"'`]+)["'`]\s*\)/g,
+  )) {
+    const name = m[1] ?? "";
+    const header = (m[2] ?? "").toLowerCase();
+    if (!/(key|token|secret|signature)/.test(header) || /^(apikey|authorization)$/.test(header))
+      continue;
+    const { secrets } = headerAndSecretNames(text);
+    const vsSecret = new RegExp(
+      `\\b${name}\\s*[!=]==?\\s*(${[...secrets].join("|") || "\\0"}|Deno\\.env\\.get|process\\.env)|(${[...secrets].join("|") || "\\0"}|Deno\\.env\\.get\\([^)]*\\)|process\\.env\\.\\w+)\\s*[!=]==?\\s*${name}\\b`,
+    );
+    if (vsSecret.test(text) && /\b(401|403)\b/.test(text)) return true;
+    const lookup = new RegExp(
+      `(?:const|let|var)\\s+\\{[^}]*?(?:data\\s*:\\s*)?(\\w+)[^}]*\\}\\s*=\\s*await[^;]*?\\.eq\\(\\s*["'\`][\\w.]+["'\`]\\s*,\\s*${name}\\s*\\)`,
+    ).exec(text);
+    const found = lookup?.[1];
+    if (found && new RegExp(`if\\s*\\(\\s*!\\s*${found}\\s*\\)[^;]*\\b(401|403)\\b`).test(text))
+      return true;
+  }
+  return false;
+}
+/**
+ * A sign-in endpoint proves who is calling with their password or code: a write after that check
+ * isn't "without a login check". Only on sign-in, sign-up and password paths.
+ */
+/** A folder or file named for signing in, as whole words: `auth-login`, `sign-in`, not `author`. */
+const SIGN_IN_PATH =
+  /(^|\/)([a-z0-9]+-)*(login|log-in|signin|sign-in|signup|sign-up|auth|otp|password)(-[a-z0-9]+)*(\/|\.|$)/i;
+const CHECKS_CREDENTIALS =
+  /\b(bcrypt|bcryptjs|argon2)\.(compare|compareSync|verify)\s*\(|\bauth\.(signInWithPassword|verifyOtp)\s*\(/;
+
 // ---------- ACCESS-01 ----------
 
 const VERB: Record<string, string> = {
@@ -126,7 +193,9 @@ export const access01: Check = {
       if (!isWrite) continue;
       const text = h.fn.getText();
       // Payment webhooks are PAY-02's; any webhook that proves its sender isn't a login problem.
-      if (VERIFIES_SENDER.test(text)) continue;
+      if (VERIFIES_SENDER.test(text) || comparesHeaderToSecret(text)) continue;
+      if (SIGN_IN_PATH.test(h.file) && CHECKS_CREDENTIALS.test(text)) continue;
+      if (checksKeyHeader(text)) continue;
       if (
         /webhook/i.test(h.file) &&
         /stripe|razorpay/i.test(text + (code.files.get(h.file)?.getFullText() ?? ""))

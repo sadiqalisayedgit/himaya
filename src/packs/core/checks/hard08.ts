@@ -21,6 +21,19 @@ const ACCESS_NAME =
 const WEAK_RANDOM =
   /Math\.random\(\)|\bDate\.now\(\)\.toString\(|String\(\s*Date\.now\(\)\s*\)|`\$\{Date\.now\(\)\}`/;
 
+/**
+ * Demo sign-in code: a file that declares a made-up list of users in memory
+ * (`const simulatedUsers = [`) and imports no real auth or database client. Its guessable tokens
+ * grant nothing real, so they are rated low, never hidden. Other HARD-08 findings in it keep
+ * their rating.
+ */
+const DEMO_LIST =
+  /\b(const|let|var)\s+(simulated|mock|fake|dummy|demo)[A-Z_]?\w*(Users?|Accounts?)\s*(:[^=]+)?=\s*\[/;
+const REAL_AUTH =
+  /from\s+["'`][^"'`]*(supabase|bcrypt|argon2|jsonwebtoken|jose|prisma|firebase|next-auth|@auth\/|lucia|clerk|drizzle|mongoose|pg)["'`/]/;
+/** A token labelled as made up: `mock_token_${…}`, `"fake-" + …`. */
+const DEMO_VALUE = /["'`](mock|fake|dummy|demo)[_-]/i;
+
 type Kind = keyof typeof HARD_TEXT.crypto;
 type Hit = { kind: Kind; line: number; detail: string; severity?: Severity; reason?: string };
 
@@ -186,6 +199,7 @@ export const hard08: Check = {
       const text = ctx.text(f.path);
       if (!text) continue;
       const seen = new Set<string>();
+      const demoFile = DEMO_LIST.test(text) && !REAL_AUTH.test(text);
       for (const hit of hitsIn(text, verifiesAnywhere)) {
         if (seen.has(hit.kind)) continue;
         seen.add(hit.kind);
@@ -209,7 +223,12 @@ export const hard08: Check = {
             evidence: maskLiterals((text.split("\n")[hit.line - 1] ?? "").trim()).slice(0, 160),
             exposure: "public",
             touches: ["auth"],
-            ...(hit.severity ? { severity: hit.severity, severityReason: hit.reason ?? "" } : {}),
+            ...(hit.kind === "guessable" &&
+            (demoFile || DEMO_VALUE.test(text.split("\n")[hit.line - 1] ?? ""))
+              ? { severity: "low" as const, severityReason: HARD_TEXT.demoCode }
+              : hit.severity
+                ? { severity: hit.severity, severityReason: hit.reason ?? "" }
+                : {}),
           }),
         );
       }

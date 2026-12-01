@@ -186,6 +186,50 @@ function capRefuses(code: CodeModel, fn: Node): boolean {
   });
 }
 
+/** A quota or rate-limit call: the function's own name, or a database function's name, says so. */
+const QUOTA_NAME =
+  /rate.?limit|daily.?(limit|cap)|quota|usage|budget|allowance|credits?|consume(?!r)|\bcap\b|Cap\b|limit/i;
+
+function quotaCall(call: CallExpression): boolean {
+  const callee = call.getExpression();
+  const name = Node.isPropertyAccessExpression(callee) ? callee.getName() : callee.getText();
+  if (QUOTA_NAME.test(name)) return true;
+  const first = call.getArguments()[0];
+  return (
+    name === "rpc" &&
+    !!first &&
+    (Node.isStringLiteral(first) || Node.isNoSubstitutionTemplateLiteral(first)) &&
+    QUOTA_NAME.test(first.getLiteralValue())
+  );
+}
+
+/**
+ * A per-user quota checked through a variable: `const cap = await consumeQuota(user)`, then
+ * `if (!cap.ok) return …`, before the AI is called. The `if` must test a result field (ok,
+ * allowed, remaining, exceeded, limited) or compare a number, and return or throw. Reading a
+ * credits column and only checking that the row exists doesn't count.
+ */
+function quotaRefuses(code: CodeModel, fn: Node): boolean {
+  const decls = fn.getDescendantsOfKind(SyntaxKind.VariableDeclaration);
+  const firstAi = Math.min(
+    ...aiCallsIn(code, fn).map((c) => c.getStart()),
+    Number.MAX_SAFE_INTEGER,
+  );
+  return fn.getDescendantsOfKind(SyntaxKind.IfStatement).some((s) => {
+    if (s.getStart() > firstAi) return false;
+    if (!REFUSES.test(s.getThenStatement().getText())) return false;
+    const cond = s.getExpression();
+    const condText = cond.getText();
+    if (!/\.(ok|allowed|remaining|exceeded|limited|success)\b|[<>]=?\s*\d|\d\s*[<>]/.test(condText))
+      return false;
+    return [cond, ...cond.getDescendants()].filter(Node.isIdentifier).some((id) => {
+      const init = decls.find((v) => v.getName() === id.getText())?.getInitializer();
+      if (!init) return false;
+      return [init, ...init.getDescendants()].filter(Node.isCallExpression).some(quotaCall);
+    });
+  });
+}
+
 export const ai01: Check = {
   id: "AI-01",
   run(ctx) {
@@ -202,7 +246,7 @@ export const ai01: Check = {
       // Admin-only actions aren't open to anyone: only the owner's team can run up the bill.
       if (checksAdmin(code, helpers, h.fn)) continue;
       const loggedIn = checksLogin(code, helpers, h.fn);
-      const limited = limitsIn(code, h.fn);
+      const limited = limitsIn(code, h.fn) || quotaRefuses(code, h.fn);
       const capped = capRefuses(code, h.fn);
       const tokens = calls.every((x) => TOKEN_CAP.test(x.getText()));
       const url = routeUrl(h.file);
