@@ -90,7 +90,13 @@ export const WATCH_CLI = {
   removed: (branch: string) =>
     `Removed pattern alerts on the branch ${branch}, with a migration that drops the table and function. Open a pull request for it.\n`,
   summary: (passed: number, total: number) => `Passed ${passed} of ${total} pattern-alert tests.\n`,
-  usage: "Usage: himaya watch add|list|status|test|remove [folder] [--yes]\n",
+  usage: "Usage: himaya watch add|list|status|test|simulate|remove [folder] [--yes]\n",
+  simulateHeader:
+    "A simulation in an in-memory copy of your database, with a recorded webhook (nothing is sent anywhere):",
+  simulateSummary: (text: string | null, during: number) =>
+    `${during ? `During the learning week ${during} message${during === 1 ? " was" : "s were"} sent, and none should be.` : "During the learning week nothing was sent."}\n${text ? `After it, one summary:\n${text}` : "After it, no summary was sent."}`,
+  simulateAlerts: (reads: number, minutes: number, alerts: readonly string[]) =>
+    `With alerts on, one account opened ${reads} different orders in ${minutes} minutes, each request allowed on its own. Alerts sent: ${alerts.length}.${alerts.length ? `\n${alerts.join("\n---\n")}` : ""}`,
   commitAdd: "Add Himaya pattern alerts (alerts only; learning week first)",
   commitRemove: "Remove Himaya pattern alerts (drops the watch table and function)",
 } as const;

@@ -204,6 +204,17 @@ describe("himaya init without a terminal (a coding agent running it)", () => {
     ]);
   }, 60_000);
 
+  it("without a yes, --rules shows the tailored rules (so the agent can ask) and writes nothing", async () => {
+    const dir = fixture("secure-store");
+    const before = files(dir);
+    const t = io(null);
+    expect(await runInit(dir, opts({ rules: true, guard: true }), t)).toBe(1);
+    const said = t.said.join("\n");
+    expect(said).toMatch(/# Security rules for this project \(from Himaya\)/);
+    expect(said).toMatch(/the security rules and Guard only after a yes/);
+    expect(changed(before, files(dir))).toEqual([]);
+  });
+
   it("refuses rules or Guard without a yes, and then writes nothing at all", async () => {
     const dir = fixture("secure-store");
     const before = files(dir);

@@ -1,0 +1,39 @@
+$ npx himaya hunt confirm orders-private .
+Saved orders-private as a promise in himaya.md. Himaya will check: On table `orders`, a signed-in user can read, add, change and delete only rows where the user in `user_id` is their own ID, and can't hand a row to someone else. Visitors who aren't signed in can't touch `orders` at all. Admins: not covered by this promise.
+
+$ npx himaya hunt confirm profiles-admin-flag-server-only .
+Saved profiles-admin-flag-server-only as a promise in himaya.md. Himaya will check: No user, including admins, can set `profiles.is_admin` directly, on insert, or through a view or function; only server code changes it.
+
+$ npx himaya hunt confirm profiles-credits-server-only .
+Saved profiles-credits-server-only as a promise in himaya.md. Himaya will check: No user, including admins, can set `profiles.credits` directly, on insert, or through a view or function; only server code changes it.
+
+$ npx himaya hunt confirm profiles-loyalty-server-only .
+Saved profiles-loyalty-server-only as a promise in himaya.md. Himaya will check: No user, including admins, can set `profiles.loyalty_points` directly, on insert, or through a view or function; only server code changes it.
+
+$ npx himaya promise check .
+Himaya engine: 3 fix now · 9 next up · 23 later · 0 ignored · 7 checks fine · 0 promises kept · 4 broken · hunt: 12 need your answer
+⚠ A promise was added on this branch: orders-private.
+⚠ A promise was added on this branch: profiles-admin-flag-server-only.
+⚠ A promise was added on this branch: profiles-credits-server-only.
+⚠ A promise was added on this branch: profiles-loyalty-server-only.
+
+orders-private (own-rows): Broken · 10 cases
+  Himaya checked: On table `orders`, a signed-in user can read, add, change and delete only rows where the user in `user_id` is their own ID, and can't hand a row to someone else. Visitors who aren't signed in can't touch `orders` at all. Admins: not covered by this promise.
+  First failing case: a visitor who isn't signed in could read a user's orders.
+  Part of: DATA-01:c164aeee66
+
+profiles-admin-flag-server-only (role-only-column): Broken · 4 cases
+  Himaya checked: No user, including admins, can set `profiles.is_admin` directly, on insert, or through a view or function; only server code changes it.
+  First failing case: a user could change their own profiles.is admin.
+  Part of: DATA-04:617ada012c
+
+profiles-credits-server-only (role-only-column): Broken · 4 cases
+  Himaya checked: No user, including admins, can set `profiles.credits` directly, on insert, or through a view or function; only server code changes it.
+  First failing case: a user could change their own profiles.credits.
+  Part of: DATA-04:617ada012c
+
+profiles-loyalty-server-only (role-only-column): Broken · 4 cases
+  Himaya checked: No user, including admins, can set `profiles.loyalty_points` directly, on insert, or through a view or function; only server code changes it.
+  First failing case: a user could change their own profiles.loyalty points.
+  Part of: DATA-04:617ada012c
+

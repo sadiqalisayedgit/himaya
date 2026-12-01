@@ -1,0 +1,24 @@
+{"candidates": [
+{"surface": "table:addresses", "id": "addresses-private", "kind": "own-rows", "table": "addresses", "owner": "user_id"},
+{"surface": "table:login_codes", "id": "login-code-server-only", "kind": "role-only-column", "column": "login_codes.code", "server-only": true},
+{"surface": "table:login_codes", "id": "login-codes-hidden", "kind": "hidden-columns", "columns": ["login_codes.code", "login_codes.email"], "visible_to": []},
+{"surface": "table:order_items", "id": "order-items-private", "kind": "own-rows", "table": "order_items", "owner": "order_id -> orders.user_id"},
+{"surface": "table:order_items", "id": "order-items-append-only", "kind": "append-only", "table": "order_items"},
+{"surface": "table:order_items", "id": "order-item-price-server-only", "kind": "role-only-column", "column": "order_items.unit_price_paise", "server-only": true},
+{"surface": "table:orders", "id": "orders-private", "kind": "own-rows", "table": "orders", "owner": "user_id"},
+{"surface": "table:orders", "id": "orders-status-server-only", "kind": "role-only-column", "column": "orders.status", "server-only": true},
+{"surface": "table:orders", "id": "orders-total-server-only", "kind": "role-only-column", "column": "orders.total_paise", "server-only": true},
+{"surface": "table:orders", "id": "orders-payment-ids-hidden", "kind": "hidden-columns", "columns": ["orders.razorpay_payment_id", "orders.stripe_session_id"], "visible_to": ["admin"]},
+{"surface": "table:profiles", "id": "profiles-private", "kind": "own-rows", "table": "profiles", "owner": "id"},
+{"surface": "table:profiles", "id": "profiles-credits-server-only", "kind": "role-only-column", "column": "profiles.credits", "server-only": true},
+{"surface": "table:profiles", "id": "profiles-loyalty-server-only", "kind": "role-only-column", "column": "profiles.loyalty_points", "server-only": true},
+{"surface": "table:profiles", "id": "profiles-admin-flag-server-only", "kind": "role-only-column", "column": "profiles.is_admin", "server-only": true}
+],
+"ideas": [
+{"surface": "table:addresses", "text": "Phone numbers and street addresses should be changeable only by the person they belong to, never by another signed-in user or a visitor."},
+{"surface": "table:login_codes", "text": "Login codes should be single-use and expire quickly, and a code should never be readable by the browser at all."},
+{"surface": "table:orders", "text": "Guest orders (no user_id) should only be visible to the guest who placed them, for example through a signed link sent to their email."},
+{"surface": "table:orders", "text": "An order's total and payment status should only change after the payment provider confirms the payment, never from the browser."},
+{"surface": "table:order_items", "text": "Unit prices on order items should be copied from the product catalogue on the server, never accepted from the browser."},
+{"surface": "table:profiles", "text": "Customers should be able to edit only their display name and avatar, never credits, loyalty points or admin status."}
+]}

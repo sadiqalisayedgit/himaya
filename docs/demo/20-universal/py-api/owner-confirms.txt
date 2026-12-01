@@ -1,0 +1,4 @@
+$ npx himaya map --save --test "python3 -m unittest discover" --run "python3 server.py"
+Saved to himaya.md:
+test: "python3 -m unittest discover"
+run: "python3 server.py"

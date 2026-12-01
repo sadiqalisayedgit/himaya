@@ -1,0 +1,22 @@
+Himaya engine (universal): 0 deep-checked · 4 confirmed by running (0 fixed) · 0 unconfirmed leads
+
+CONFIRMED BY RUNNING
+- POST /me copies every field from the request body onto the signed-in user, so a member can set their own role to admin and gain admin powers. (src/app.mjs:43)
+  Not fixed yet: Couldn't fix safely within the allowed rounds.
+  Fix attempt 1 rejected: Refused: the fix names the domain name.includes in src/app.mjs; the fix names the domain rel.startswith in src/app.mjs.
+- The download path joins the user-supplied file name onto the files folder without checking, so ../ in the name can read files outside the files folder. (src/app.mjs:28)
+  Not fixed yet: Couldn't fix safely within the allowed rounds.
+  Fix attempt 1 rejected: Refused: the fix names the domain name.includes in src/app.mjs; the fix names the domain rel.startswith in src/app.mjs.
+- Because the body can overwrite any field including id, a member can change their id or name to impersonate another user in the data the app returns. (src/app.mjs:43)
+  Not fixed yet: Couldn't fix safely within the allowed rounds.
+  Fix attempt 1 rejected: Refused: the fix names the domain name.includes in src/app.mjs; the fix names the domain rel.startswith in src/app.mjs.
+- JSON.parse on an invalid body throws inside the handler with no try/catch, and the server callback does not catch it, so one malformed request could crash the whole server. (src/app.mjs:42)
+  Not fixed yet: Couldn't fix safely within the allowed rounds.
+  Fix attempt 1 rejected: Refused: the fix names the domain name.includes in src/app.mjs; the fix names the domain rel.startswith in src/app.mjs.
+
+Project tests: node --test · passing before any fix
+Cost: 4 agents, 0.9 minutes
+Runs happened in temporary copies of the project; your files weren't changed.
+
+Himaya engine (universal): 0 deep-checked · 4 confirmed by running (0 fixed) · 0 unconfirmed leads
+exit 0

@@ -122,3 +122,26 @@ describe("M7f done-when", () => {
     }
   }, 300_000);
 });
+
+describe("himaya watch simulate (M11)", () => {
+  it("learns quietly, sends one summary, then exactly one alert for 340 records in 4 minutes; nothing leaves the process", async () => {
+    const { simulateWatch } = await import("../../src/watch/manager.js");
+    const fx = tempFixture("secure-store");
+    const env = { salt: process.env.HIMAYA_WATCH_SALT, hook: process.env.HIMAYA_ALERT_WEBHOOK };
+    try {
+      commitWatch(fx.dir, await planWatch(fx.dir));
+      const r = await simulateWatch(fx.dir);
+      expect(r.duringLearning).toEqual([]);
+      expect(r.summary).toMatch(/would have fired: .*record harvesting \(1\)/);
+      expect(r.alerts).toHaveLength(1);
+      expect(r.alerts[0]).toMatch(/Record harvesting/);
+      expect(r.alerts[0]).toMatch(/Himaya never sees this\.$/);
+      expect([process.env.HIMAYA_WATCH_SALT, process.env.HIMAYA_ALERT_WEBHOOK]).toEqual([
+        env.salt,
+        env.hook,
+      ]);
+    } finally {
+      fx.cleanup();
+    }
+  }, 300_000);
+});

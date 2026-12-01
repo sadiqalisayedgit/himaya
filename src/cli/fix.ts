@@ -16,6 +16,7 @@ import { checkOf, defaultTreeFor, openFindings, planProof, verifyFix } from "../
 import { writeProof, proofPath } from "../proofs/file.js";
 import { Tree } from "../proofs/tree.js";
 import { FixRefused, type FixSpec } from "../proofs/types.js";
+import { trackedFiles } from "../engine/git.js";
 import { FIX_TEXT } from "../copy/fixes.js";
 import { isPromiseKey, promiseIdOf, promiseSpec } from "../proofs/promise.js";
 import { verifyTogether } from "../proofs/together.js";
@@ -32,6 +33,18 @@ function specFor(id: string): FixSpec {
 
 export const PATCH_DIR = ".himaya/patches";
 
+/**
+ * A finding in a file git doesn't track (ignored, or never added) can't be fixed on a branch or
+ * proved against the default branch: say so, with the owner's step, instead of "no such finding".
+ */
+async function refuseUntracked(tree: Tree, spec: FixSpec, id: string): Promise<void> {
+  if (!id.includes(":") || spec.findings) return;
+  const here = (await tree.findings(spec.checkId)).find((f) => f.id === id);
+  const tracked = trackedFiles(tree.dir);
+  if (here && tracked && !tracked.has(here.location.file))
+    throw new FixRefused(FIX_TEXT.untracked(clean(here.location.file)));
+}
+
 export async function fixCommand(args: Args): Promise<number> {
   const [id, folder = "."] = args.positionals;
   const plan = args.flags.has("plan");
@@ -45,6 +58,7 @@ export async function fixCommand(args: Args): Promise<number> {
   try {
     const spec = specFor(id);
     const title = spec.title ?? checkInfo(spec.checkId)?.title ?? spec.checkId;
+    await refuseUntracked(tree, spec, id);
     if (plan) {
       const p = await planProof((await defaultTreeFor(root)) ?? tree, spec, id);
       const written = writeProof(root, spec.checkId, p.text);

@@ -17,7 +17,7 @@ import { noLinks } from "../engine/links.js";
 import { shipped } from "../engine/shipped.js";
 
 export { shipped };
-import { PROFILE_FILE, parseProfile } from "../engine/profile.js";
+import { PROFILE_FILE, parseProfile, type Profile } from "../engine/profile.js";
 import { createContext } from "../engine/scan.js";
 import { BUILDERS } from "../copy/platforms.js";
 import { readBack } from "../promises/readback.js";
@@ -364,14 +364,39 @@ function profileText(a: Answers, promises: Record<string, unknown>[]): string {
   return `# About this app\n\n${a.description || "(Describe your app here.)"}\n\n\`\`\`yaml\n${stringify(yaml, { lineWidth: 0 })}\`\`\`\n`;
 }
 
+/** Which tagged rules apply: from what the project uses and what its profile says it handles. */
+async function rulesFor(root: string, profile: Profile | null): Promise<RulesFor> {
+  const { ctx, dispose } = createContext(root, { online: false, checks: [] });
+  const d = ctx.discovered;
+  const p = profile ?? ctx.profile;
+  await dispose();
+  return {
+    payments: d.razorpay || d.stripe || p.handles.includes("payments"),
+    ai: d.aiSdks.length > 0 || p.handles.includes("ai"),
+    supabase: d.supabase.present,
+  };
+}
+
 export async function runInit(root: string, opts: InitOptions, io: InitIO): Promise<number> {
   const out: string[] = [];
   try {
     // Which offers to make: in a terminal, both; otherwise only the ones asked for, with a yes.
     const offerRules = io.interactive || opts.rules;
     const offerGuard = io.interactive || opts.guard;
-    if (!io.interactive && !opts.yes && (opts.rules || opts.guard))
-      throw new Refused(INIT_TEXT.needsYes(opts.guard ? "Guard" : "the security rules"));
+    if (!io.interactive && !opts.yes && (opts.rules || opts.guard)) {
+      // Show the rules first, so the agent can put them in front of the owner before asking.
+      if (opts.rules)
+        io.say(`${INIT_TEXT.rulesShow}\n\n${securityRules(await rulesFor(root, null))}`);
+      throw new Refused(
+        INIT_TEXT.needsYes(
+          opts.rules && opts.guard
+            ? "the security rules and Guard"
+            : opts.guard
+              ? "Guard"
+              : "the security rules",
+        ),
+      );
+    }
     let owner = opts.owner?.replace(/^@/, "");
     if (opts.ci && owner === undefined) {
       if (!io.interactive) throw new Refused(INIT_CI_TEXT.needOwner);
@@ -411,14 +436,7 @@ export async function runInit(root: string, opts: InitOptions, io: InitIO): Prom
     // The security rules, tailored to the project, after the owner has seen them.
     let rules: RulesFor | null = null;
     if (offerRules) {
-      const { ctx, dispose } = createContext(root, { online: false, checks: [] });
-      const d = ctx.discovered;
-      await dispose();
-      const f: RulesFor = {
-        payments: d.razorpay || d.stripe || (profile?.handles.includes("payments") ?? false),
-        ai: d.aiSdks.length > 0 || (profile?.handles.includes("ai") ?? false),
-        supabase: d.supabase.present,
-      };
+      const f = await rulesFor(root, profile);
       io.say(`${INIT_TEXT.rulesShow}\n\n${securityRules(f)}`);
       if (opts.yes || yesAnswer(await io.ask(QUESTIONS.rules), false)) rules = f;
       else out.push(INIT_TEXT.rulesSkipped);

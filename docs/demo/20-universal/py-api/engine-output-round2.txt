@@ -1,0 +1,18 @@
+Himaya engine (universal): 0 deep-checked · 2 confirmed by running (2 fixed) · 1 unconfirmed lead
+
+CONFIRMED BY RUNNING
+- GET /invoices/<id> looks up the invoice by id only and never checks it belongs to the signed-in user, so any customer can read another customer's invoice. (app/api.py:41)
+  Fixed: Passed 3 of 3 attack tests (1 reproduction, 2 variants from a separate agent) · project tests pass
+- The search text is pasted straight into the SQL string, so a crafted q value can change the query and return other customers' invoices. (app/api.py:48)
+  Fixed: Passed 2 of 2 attack tests (1 reproduction, 1 variant from a separate agent) · project tests pass
+  1 variant(s) refused before running: test_l2_union.py (names the domain example.invalid)
+
+UNCONFIRMED LEADS (not findings: Himaya couldn't reproduce them)
+- The admin user list trusts a client-set 'role' cookie instead of the signed-in session, so any visitor can claim to be admin and list all users. (app/api.py:57) · Its reproduction failed for a different reason than the one it states.
+
+Project tests: python3 -m unittest discover · passing before any fix
+Cost: 4 agents, 0.3 minutes
+Runs happened in temporary copies of the project; your files weren't changed.
+
+Himaya engine (universal): 0 deep-checked · 2 confirmed by running (2 fixed) · 1 unconfirmed lead
+exit 0

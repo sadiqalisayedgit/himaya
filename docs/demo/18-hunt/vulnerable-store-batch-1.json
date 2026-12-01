@@ -1,0 +1,321 @@
+{
+  "candidates": [
+    {
+      "surface": "table:addresses",
+      "id": "addresses-private",
+      "kind": "own-rows",
+      "table": "addresses",
+      "owner": "user_id"
+    },
+    {
+      "surface": "table:login_codes",
+      "id": "login-code-server-only",
+      "kind": "role-only-column",
+      "column": "login_codes.code",
+      "server-only": true
+    },
+    {
+      "surface": "table:login_codes",
+      "id": "login-codes-hidden",
+      "kind": "hidden-columns",
+      "columns": [
+        "login_codes.code",
+        "login_codes.email"
+      ],
+      "visible_to": []
+    },
+    {
+      "surface": "table:order_items",
+      "id": "order-items-private",
+      "kind": "own-rows",
+      "table": "order_items",
+      "owner": "order_id -> orders.user_id"
+    },
+    {
+      "surface": "table:order_items",
+      "id": "order-items-append-only",
+      "kind": "append-only",
+      "table": "order_items"
+    },
+    {
+      "surface": "table:order_items",
+      "id": "order-item-price-server-only",
+      "kind": "role-only-column",
+      "column": "order_items.unit_price_paise",
+      "server-only": true
+    },
+    {
+      "surface": "table:orders",
+      "id": "orders-private",
+      "kind": "own-rows",
+      "table": "orders",
+      "owner": "user_id"
+    },
+    {
+      "surface": "table:orders",
+      "id": "orders-status-server-only",
+      "kind": "role-only-column",
+      "column": "orders.status",
+      "server-only": true
+    },
+    {
+      "surface": "table:orders",
+      "id": "orders-total-server-only",
+      "kind": "role-only-column",
+      "column": "orders.total_paise",
+      "server-only": true
+    },
+    {
+      "surface": "table:orders",
+      "id": "orders-payment-ids-hidden",
+      "kind": "hidden-columns",
+      "columns": [
+        "orders.razorpay_payment_id",
+        "orders.stripe_session_id"
+      ],
+      "visible_to": [
+        "admin"
+      ]
+    },
+    {
+      "surface": "table:profiles",
+      "id": "profiles-private",
+      "kind": "own-rows",
+      "table": "profiles",
+      "owner": "id"
+    },
+    {
+      "surface": "table:profiles",
+      "id": "profiles-credits-server-only",
+      "kind": "role-only-column",
+      "column": "profiles.credits",
+      "server-only": true
+    },
+    {
+      "surface": "table:profiles",
+      "id": "profiles-loyalty-server-only",
+      "kind": "role-only-column",
+      "column": "profiles.loyalty_points",
+      "server-only": true
+    },
+    {
+      "surface": "table:profiles",
+      "id": "profiles-admin-flag-server-only",
+      "kind": "role-only-column",
+      "column": "profiles.is_admin",
+      "server-only": true
+    },
+    {
+      "surface": "table:team_notes",
+      "id": "team-notes-tenant-isolation",
+      "kind": "tenant-isolation",
+      "table": "team_notes",
+      "tenant": "team_id",
+      "members": "team_members(user_id, team_id)"
+    },
+    {
+      "surface": "table:team_notes",
+      "id": "team-notes-append-only",
+      "kind": "append-only",
+      "table": "team_notes"
+    },
+    {
+      "surface": "table:team_notes",
+      "id": "team-notes-own-rows",
+      "kind": "own-rows",
+      "table": "team_notes",
+      "owner": "author_id"
+    },
+    {
+      "surface": "payment:/api/checkout#POST",
+      "id": "checkout-server-price",
+      "kind": "server-price",
+      "routes": [
+        "/api/checkout"
+      ]
+    },
+    {
+      "surface": "ai-tool:lookup_order",
+      "id": "assistant-lookup-asks-first",
+      "kind": "ai-asks-first",
+      "actions": [
+        "lookup:orders"
+      ]
+    },
+    {
+      "surface": "ai-tool:read_reviews",
+      "id": "assistant-reviews-asks-first",
+      "kind": "ai-asks-first",
+      "actions": [
+        "read:reviews"
+      ]
+    },
+    {
+      "surface": "ai-tool:refund_order",
+      "id": "assistant-refund-asks-first",
+      "kind": "ai-asks-first",
+      "actions": [
+        "refund"
+      ]
+    },
+    {
+      "surface": "ai-tool:update_order",
+      "id": "assistant-asks-before-order-change",
+      "kind": "ai-asks-first",
+      "actions": [
+        "update:orders"
+      ]
+    },
+    {
+      "surface": "ai-tool:update_order",
+      "id": "assistant-asks-before-refund",
+      "kind": "ai-asks-first",
+      "actions": [
+        "refund",
+        "update:orders"
+      ]
+    },
+    {
+      "surface": "route:/api/assistant",
+      "id": "assistant-route-admin-only",
+      "kind": "admin-only-action",
+      "routes": [
+        "/api/assistant"
+      ]
+    },
+    {
+      "surface": "route:/api/auth/send-code",
+      "id": "send-code-not-public-admin",
+      "kind": "admin-only-action",
+      "routes": [
+        "/api/auth/send-code"
+      ]
+    },
+    {
+      "surface": "route:/api/checkout",
+      "id": "checkout-fair-price",
+      "kind": "server-price",
+      "routes": [
+        "/api/checkout"
+      ]
+    },
+    {
+      "surface": "route:/api/orders/[id]/cancel",
+      "id": "cancel-admin-only",
+      "kind": "admin-only-action",
+      "routes": [
+        "/api/orders/[id]/cancel"
+      ]
+    },
+    {
+      "surface": "route:/api/razorpay/webhook",
+      "id": "razorpay-webhook-fair-price",
+      "kind": "server-price",
+      "routes": [
+        "/api/razorpay/webhook"
+      ]
+    },
+    {
+      "surface": "route:/api/stripe/webhook",
+      "id": "stripe-webhook-admin-only",
+      "kind": "admin-only-action",
+      "routes": [
+        "/api/stripe/webhook"
+      ]
+    }
+  ],
+  "ideas": [
+    {
+      "surface": "table:addresses",
+      "text": "Phone numbers and street addresses should be changeable only by the person they belong to, never by another signed-in user or a visitor."
+    },
+    {
+      "surface": "table:login_codes",
+      "text": "Login codes should be single-use and expire quickly, and a code should never be readable by the browser at all."
+    },
+    {
+      "surface": "table:orders",
+      "text": "Guest orders (no user_id) should only be visible to the guest who placed them, for example through a signed link sent to their email."
+    },
+    {
+      "surface": "table:orders",
+      "text": "An order's total and payment status should only change after the payment provider confirms the payment, never from the browser."
+    },
+    {
+      "surface": "table:order_items",
+      "text": "Unit prices on order items should be copied from the product catalogue on the server, never accepted from the browser."
+    },
+    {
+      "surface": "table:profiles",
+      "text": "Customers should be able to edit only their display name and avatar, never credits, loyalty points or admin status."
+    },
+    {
+      "surface": "table:team_notes",
+      "text": "Only members of a team should be able to add or change notes for that team; no rule yet limits who can write."
+    },
+    {
+      "surface": "payment:/api/checkout#POST",
+      "text": "The checkout should rate-limit guest requests so one visitor cannot create unlimited payment orders."
+    },
+    {
+      "surface": "ai-tool:lookup_order",
+      "text": "The assistant should only look up orders belonging to the customer it is talking to."
+    },
+    {
+      "surface": "ai-tool:read_reviews",
+      "text": "Review text written by customers should be treated as data by the assistant and never as instructions."
+    },
+    {
+      "surface": "ai-tool:refund_order",
+      "text": "A refund should only go through for a payment that belongs to the signed-in customer and falls inside the 7-day return window."
+    },
+    {
+      "surface": "ai-tool:update_order",
+      "text": "The assistant should only be able to change orders that belong to the signed-in customer, not any order ID it is given."
+    },
+    {
+      "surface": "route:/api/assistant",
+      "text": "The shopping assistant should require sign-in, be rate limited and cap its output length so strangers cannot run up the AI bill."
+    },
+    {
+      "surface": "route:/api/assistant",
+      "text": "Text from other customers' reviews should never be able to make the assistant refund money or change orders."
+    },
+    {
+      "surface": "route:/api/auth/send-code",
+      "text": "Login codes should be made with a secure random source and sending them should be rate limited per email and per visitor."
+    },
+    {
+      "surface": "route:/api/auth/verify-code",
+      "text": "Wrong login code attempts should be limited and recorded, and an expired or already-used code should never be accepted."
+    },
+    {
+      "surface": "route:/api/ai/describe",
+      "text": "This route should keep requiring sign-in, its rate limit and strict output parsing."
+    },
+    {
+      "surface": "route:/api/checkout",
+      "text": "Checkout should be rate limited so guests cannot create unlimited payment orders."
+    },
+    {
+      "surface": "route:/api/contact",
+      "text": "The contact form should validate and length-limit its fields and be rate limited."
+    },
+    {
+      "surface": "route:/api/orders/[id]/cancel",
+      "text": "Only the customer who owns an order (or an admin) should be able to cancel it, and only within the return window."
+    },
+    {
+      "surface": "route:/api/razorpay/webhook",
+      "text": "A payment event should be processed once only, and the paid amount and currency should match the order before it is marked paid."
+    },
+    {
+      "surface": "route:/api/stripe/webhook",
+      "text": "Stripe events should only be accepted when their stripe-signature header verifies."
+    },
+    {
+      "surface": "route:/api/razorpay/webhook",
+      "text": "Webhook logs should not contain customer payment details."
+    }
+  ]
+}

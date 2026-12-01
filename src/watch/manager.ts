@@ -954,6 +954,112 @@ export async function testWatch(root: string): Promise<TestCase[]> {
   return cases;
 }
 
+// ---------- simulate ----------
+
+export type Simulation = {
+  /** What the learning week would have sent, in the one summary at its end. */
+  summary: string | null;
+  /** Messages sent during the learning week itself (should be none). */
+  duringLearning: string[];
+  /** Alerts sent after it: one account opening `reads` different records in `minutes`. */
+  alerts: string[];
+  reads: number;
+  minutes: number;
+};
+
+/**
+ * Plays a short script through Himaya's own helper and migration in an in-memory database (the
+ * same sandbox as `testWatch`, with a recorded webhook): during the learning week one account
+ * harvests records and another calls the AI heavily; then, with alerts on, one account opens
+ * `reads` different orders in `minutes`, each request allowed on its own. Nothing leaves the process.
+ */
+export async function simulateWatch(root: string, reads = 340, minutes = 4): Promise<Simulation> {
+  const record = readWatchRecord(root);
+  if (!record) throw new WatchRefused(WATCH_TEXT.none);
+  const db = new SafeDb();
+  const saved = { salt: process.env.HIMAYA_WATCH_SALT, hook: process.env.HIMAYA_ALERT_WEBHOOK };
+  process.env.HIMAYA_WATCH_SALT = randomBytes(24).toString("hex");
+  process.env.HIMAYA_ALERT_WEBHOOK = "https://hooks.example.invalid/himaya-watch-demo";
+  try {
+    await db.useBase(SUPABASE_SHIM_SQL);
+    await db.exec(migrationSql(), { remember: true });
+    let posted: string[] = [];
+    let clock = Date.now();
+    const rpc = async (a: RecordArgs): Promise<Counts | null> => {
+      await db.exec("set role service_role");
+      try {
+        const rows = await db.query<{ r: Counts }>(
+          "select public.himaya_watch_record($1, $2, $3, $4, $5, $6, $7) as r",
+          [
+            a.p_pattern,
+            a.p_route,
+            a.p_key,
+            a.p_extra,
+            a.p_window_seconds,
+            a.p_retention_days,
+            a.p_cleanup,
+          ],
+        );
+        return rows[0]?.r ?? null;
+      } finally {
+        await db.exec("reset role");
+      }
+    };
+    const send: typeof fetch = (_url, init) => {
+      const body: unknown = JSON.parse(typeof init?.body === "string" ? init.body : "{}");
+      posted.push(isRecord(body) && typeof body.text === "string" ? body.text : "");
+      return Promise.resolve(new Response("ok"));
+    };
+    const deps = { send, now: () => clock, cleanup: () => false, rpc };
+    const req = (path: string, sub: string) =>
+      new Request(`https://app.example.invalid${path}`, {
+        headers:
+          record.runtime === "deno"
+            ? { authorization: `Bearer ${tokenFor(sub)}`, "x-real-ip": "198.51.100.7" }
+            : {
+                cookie: `sb-ref-auth-token=${encodeURIComponent(JSON.stringify({ access_token: tokenFor(sub) }))}`,
+                "x-real-ip": "198.51.100.7",
+              },
+      });
+    const uuid = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+    const t = record.config.thresholds;
+    const orders = "/api/orders/[id]";
+    const day = 86_400_000;
+    const learningDays = Math.max(1, record.config.learningDays);
+    const w = await loadWatch(watchSource({ ...record.config, learningDays }, "node", false));
+    // The learning week: two patterns that would have alerted, and nothing sent.
+    for (let i = 0; i < t.harvest.distinct + 10; i++)
+      await w.recordRead(req(`/api/orders/${uuid(i)}`, "early-1"), orders, "orders", uuid(i), deps);
+    for (let i = 0; i < t.ai.perHour; i++)
+      await w.aiCall(req("/api/assistant", "early-2"), "/api/assistant", deps);
+    const duringLearning = [...posted];
+    posted = [];
+    clock += (learningDays + 1) * day;
+    await w.denied(req("/api/x", "anyone"), "/api/x", deps);
+    const summary = posted[0] ?? null;
+    // Alerts on: one account, `reads` different orders in `minutes`.
+    posted = [];
+    const step = Math.floor((minutes * 60_000) / reads);
+    for (let i = 0; i < reads; i++) {
+      clock += step;
+      await w.recordRead(
+        req(`/api/orders/${uuid(10_000 + i)}`, "script-1"),
+        orders,
+        "orders",
+        uuid(10_000 + i),
+        deps,
+      );
+    }
+    return { summary, duringLearning, alerts: posted, reads, minutes };
+  } finally {
+    if (saved.salt === undefined) delete process.env.HIMAYA_WATCH_SALT;
+    else process.env.HIMAYA_WATCH_SALT = saved.salt;
+    if (saved.hook === undefined) delete process.env.HIMAYA_ALERT_WEBHOOK;
+    else process.env.HIMAYA_ALERT_WEBHOOK = saved.hook;
+    await db.close();
+  }
+}
+
 // ---------- status ----------
 
 export function watchStatus(root: string): string[] {

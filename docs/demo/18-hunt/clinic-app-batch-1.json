@@ -1,0 +1,225 @@
+{
+  "candidates": [
+    {
+      "surface": "table:appointments",
+      "id": "appointments-parties",
+      "kind": "parties-only",
+      "table": "appointments",
+      "parties": [
+        "patient_id",
+        "doctor_id"
+      ]
+    },
+    {
+      "surface": "table:appointments",
+      "id": "appointments-hidden-reason",
+      "kind": "hidden-columns",
+      "columns": [
+        "appointments.reason"
+      ],
+      "visible_to": [
+        "doctor",
+        "patient"
+      ]
+    },
+    {
+      "surface": "table:medical_notes",
+      "id": "notes-parties",
+      "kind": "parties-only",
+      "table": "medical_notes",
+      "parties": [
+        "patient_id",
+        "doctor_id"
+      ]
+    },
+    {
+      "surface": "table:medical_notes",
+      "id": "notes-shared",
+      "kind": "shared-with",
+      "table": "medical_notes",
+      "owner": "patient_id",
+      "shares": "record_shares(record_id, user_id)",
+      "revoked": "revoked_at"
+    },
+    {
+      "surface": "table:medical_notes",
+      "id": "notes-final",
+      "kind": "append-only",
+      "table": "medical_notes"
+    },
+    {
+      "surface": "table:medical_notes",
+      "id": "notes-body-doctors",
+      "kind": "role-only-column",
+      "column": "medical_notes.body",
+      "roles": [
+        "doctor",
+        "patient"
+      ]
+    },
+    {
+      "surface": "table:patients",
+      "id": "patients-own",
+      "kind": "own-rows",
+      "table": "patients",
+      "owner": "user_id"
+    },
+    {
+      "surface": "table:patients",
+      "id": "patients-contact-hidden-from-analyst",
+      "kind": "hidden-columns",
+      "columns": [
+        "patients.name",
+        "patients.phone",
+        "patients.date_of_birth"
+      ],
+      "visible_to": [
+        "doctor"
+      ]
+    },
+    {
+      "surface": "table:record_shares",
+      "id": "shares-own",
+      "kind": "own-rows",
+      "table": "record_shares",
+      "owner": "record_id -> medical_notes.patient_id"
+    },
+    {
+      "surface": "table:record_shares",
+      "id": "shares-no-edit-history",
+      "kind": "append-only",
+      "table": "record_shares"
+    },
+    {
+      "surface": "route:/api/notes",
+      "id": "notes-route-doctors",
+      "kind": "admin-only-action",
+      "routes": [
+        "/api/notes"
+      ]
+    },
+    {
+      "surface": "function:my_patient_id",
+      "id": "patient-phone-hidden-from-analyst",
+      "kind": "hidden-columns",
+      "columns": [
+        "patients.name",
+        "patients.phone"
+      ],
+      "visible_to": [
+        "patient",
+        "doctor"
+      ]
+    },
+    {
+      "surface": "function:my_doctor_id",
+      "id": "doctor-login-link-hidden",
+      "kind": "hidden-columns",
+      "columns": [
+        "doctors.user_id"
+      ],
+      "visible_to": [
+        "doctor"
+      ]
+    },
+    {
+      "surface": "function:my_note_ids",
+      "id": "note-body-patient-doctor-only",
+      "kind": "hidden-columns",
+      "columns": [
+        "medical_notes.body"
+      ],
+      "visible_to": [
+        "patient",
+        "doctor"
+      ]
+    },
+    {
+      "surface": "function:my_note_ids",
+      "id": "note-author-doctors-only",
+      "kind": "role-only-column",
+      "column": "medical_notes.body",
+      "roles": [
+        "doctor"
+      ]
+    },
+    {
+      "surface": "function:my_patient_id",
+      "id": "patient-dob-roles",
+      "kind": "role-only-column",
+      "column": "patients.date_of_birth",
+      "roles": [
+        "patient",
+        "doctor"
+      ]
+    },
+    {
+      "surface": "table:doctors",
+      "id": "doctor-directory-admin-write",
+      "kind": "public-read-admin-write",
+      "table": "doctors"
+    },
+    {
+      "surface": "table:doctors",
+      "id": "doctor-specialty-doctors-only",
+      "kind": "role-only-column",
+      "column": "doctors.specialty",
+      "roles": [
+        "doctor"
+      ]
+    },
+    {
+      "surface": "table:doctors",
+      "id": "doctor-user-id-hidden",
+      "kind": "hidden-columns",
+      "columns": [
+        "doctors.user_id"
+      ],
+      "visible_to": [
+        "doctor"
+      ]
+    }
+  ],
+  "ideas": [
+    {
+      "surface": "table:appointments",
+      "text": "Analysts should see only appointment statistics without any patient identity, including through the appointment_stats view."
+    },
+    {
+      "surface": "table:medical_notes",
+      "text": "A doctor should only be able to read or write notes for patients they actually have an appointment with."
+    },
+    {
+      "surface": "table:medical_notes",
+      "text": "A note's author_id should always be a doctor who is the note's doctor_id."
+    },
+    {
+      "surface": "table:patients",
+      "text": "Analysts should not be able to see patient names or phone numbers."
+    },
+    {
+      "surface": "table:record_shares",
+      "text": "A share that has been revoked should stop giving access to the note immediately."
+    },
+    {
+      "surface": "route:/api/notes",
+      "text": "Only a doctor treating the named patient may create a note for that patient, checked on the server."
+    },
+    {
+      "surface": "route:/api/shares",
+      "text": "Only the patient who owns a note should be able to share it, and only the sharer should be able to revoke a share by id."
+    },
+    {
+      "surface": "route:/api/shares",
+      "text": "A revoked share should stop giving the family member access to the note."
+    },
+    {
+      "surface": "function:my_note_ids",
+      "text": "The helper should return only the calling patient's own note ids and never be callable by signed-out visitors."
+    },
+    {
+      "surface": "table:doctors",
+      "text": "Doctors should only be able to change their own directory entry."
+    }
+  ]
+}

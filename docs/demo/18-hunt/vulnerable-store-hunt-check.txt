@@ -1,0 +1,75 @@
+Himaya hunt: 17 need your answer · 7 worth keeping · 20 unverified ideas · 6 dropped
+
+NEEDS YOUR ANSWER (suggested rules Himaya found broken; not problems until you say yes)
+- order-items-private: Himaya checked this suggested rule and it doesn't hold: a signed-in customer could read another customer's order items.
+  The rule, as Himaya reads it: On table `order_items`, a signed-in user can read, add, change and delete only rows where the user in orders.user_id reached through `order_id` is their own ID, and can't hand a row to someone else. Visitors who aren't signed in can't touch `order_items` at all. Admins: not covered by this promise.
+  Is this a rule for your app? Yes: himaya hunt confirm order-items-private · No: himaya hunt dismiss order-items-private --reason "..."
+- orders-private: Himaya checked this suggested rule and it doesn't hold: a visitor who isn't signed in could read a user's orders.
+  The rule, as Himaya reads it: On table `orders`, a signed-in user can read, add, change and delete only rows where the user in `user_id` is their own ID, and can't hand a row to someone else. Visitors who aren't signed in can't touch `orders` at all. Admins: not covered by this promise.
+  Is this a rule for your app? Yes: himaya hunt confirm orders-private · No: himaya hunt dismiss orders-private --reason "..."
+- orders-status-server-only: Himaya checked this suggested rule and it doesn't hold: a user could change their own orders.status.
+  The rule, as Himaya reads it: No user, including admins, can set `orders.status` directly, on insert, or through a view or function; only server code changes it.
+  Is this a rule for your app? Yes: himaya hunt confirm orders-status-server-only · No: himaya hunt dismiss orders-status-server-only --reason "..."
+- orders-total-server-only: Himaya checked this suggested rule and it doesn't hold: a user could change their own orders.total paise.
+  The rule, as Himaya reads it: No user, including admins, can set `orders.total_paise` directly, on insert, or through a view or function; only server code changes it.
+  Is this a rule for your app? Yes: himaya hunt confirm orders-total-server-only · No: himaya hunt dismiss orders-total-server-only --reason "..."
+- orders-payment-ids-hidden: Himaya checked this suggested rule and it doesn't hold: a visitor who isn't signed in could see orders' razorpay payment id.
+  The rule, as Himaya reads it: The columns `orders.razorpay_payment_id` and `orders.stripe_session_id` can be read only by people with the admin role, directly or through any view or function; every other role and visitors never see their values, even when they can see the row.
+  Is this a rule for your app? Yes: himaya hunt confirm orders-payment-ids-hidden · No: himaya hunt dismiss orders-payment-ids-hidden --reason "..."
+- profiles-credits-server-only: Himaya checked this suggested rule and it doesn't hold: a user could change their own profiles.credits.
+  The rule, as Himaya reads it: No user, including admins, can set `profiles.credits` directly, on insert, or through a view or function; only server code changes it.
+  Is this a rule for your app? Yes: himaya hunt confirm profiles-credits-server-only · No: himaya hunt dismiss profiles-credits-server-only --reason "..."
+- profiles-loyalty-server-only: Himaya checked this suggested rule and it doesn't hold: a user could change their own profiles.loyalty points.
+  The rule, as Himaya reads it: No user, including admins, can set `profiles.loyalty_points` directly, on insert, or through a view or function; only server code changes it.
+  Is this a rule for your app? Yes: himaya hunt confirm profiles-loyalty-server-only · No: himaya hunt dismiss profiles-loyalty-server-only --reason "..."
+- profiles-admin-flag-server-only: Himaya checked this suggested rule and it doesn't hold: a user could change their own profiles.is admin.
+  The rule, as Himaya reads it: No user, including admins, can set `profiles.is_admin` directly, on insert, or through a view or function; only server code changes it.
+  Is this a rule for your app? Yes: himaya hunt confirm profiles-admin-flag-server-only · No: himaya hunt dismiss profiles-admin-flag-server-only --reason "..."
+- checkout-server-price: Himaya checked this suggested rule and it doesn't hold: a buyer could change the amount /api/checkout charges (app/api/checkout/route.ts:9).
+  The rule, as Himaya reads it: The amount charged by `/api/checkout` is always calculated on the server from the database, never taken from the browser.
+  Is this a rule for your app? Yes: himaya hunt confirm checkout-server-price · No: himaya hunt dismiss checkout-server-price --reason "..."
+- assistant-refund-asks-first: Himaya checked this suggested rule and it doesn't hold: the AI could refund through the tool refund_order without the user confirming.
+  The rule, as Himaya reads it: The AI can't refund until the user confirms with their own click, outside the AI.
+  Is this a rule for your app? Yes: himaya hunt confirm assistant-refund-asks-first · No: himaya hunt dismiss assistant-refund-asks-first --reason "..."
+- assistant-asks-before-order-change: Himaya checked this suggested rule and it doesn't hold: the AI could update orders through the tool update_order without the user confirming.
+  The rule, as Himaya reads it: The AI can't update orders until the user confirms with their own click, outside the AI.
+  Is this a rule for your app? Yes: himaya hunt confirm assistant-asks-before-order-change · No: himaya hunt dismiss assistant-asks-before-order-change --reason "..."
+- assistant-asks-before-refund: Himaya checked this suggested rule and it doesn't hold: the AI could update orders through the tool update_order without the user confirming.
+  The rule, as Himaya reads it: The AI can't refund and update orders until the user confirms with their own click, outside the AI.
+  Is this a rule for your app? Yes: himaya hunt confirm assistant-asks-before-refund · No: himaya hunt dismiss assistant-asks-before-refund --reason "..."
+- assistant-route-admin-only: Himaya checked this suggested rule and it doesn't hold: a signed-in user who isn't an admin could call POST /api/assistant.
+  The rule, as Himaya reads it: Each of `/api/assistant` checks on the server that the caller is an admin before reading or changing any data.
+  Is this a rule for your app? Yes: himaya hunt confirm assistant-route-admin-only · No: himaya hunt dismiss assistant-route-admin-only --reason "..."
+- send-code-not-public-admin: Himaya checked this suggested rule and it doesn't hold: a signed-in user who isn't an admin could call POST /api/auth/send-code.
+  The rule, as Himaya reads it: Each of `/api/auth/send-code` checks on the server that the caller is an admin before reading or changing any data.
+  Is this a rule for your app? Yes: himaya hunt confirm send-code-not-public-admin · No: himaya hunt dismiss send-code-not-public-admin --reason "..."
+- checkout-fair-price: Himaya checked this suggested rule and it doesn't hold: a buyer could change the amount /api/checkout charges (app/api/checkout/route.ts:9).
+  The rule, as Himaya reads it: The amount charged by `/api/checkout` is always calculated on the server from the database, never taken from the browser.
+  Is this a rule for your app? Yes: himaya hunt confirm checkout-fair-price · No: himaya hunt dismiss checkout-fair-price --reason "..."
+- cancel-admin-only: Himaya checked this suggested rule and it doesn't hold: a signed-in user who isn't an admin could call POST /api/orders/[id]/cancel.
+  The rule, as Himaya reads it: Each of `/api/orders/[id]/cancel` checks on the server that the caller is an admin before reading or changing any data.
+  Is this a rule for your app? Yes: himaya hunt confirm cancel-admin-only · No: himaya hunt dismiss cancel-admin-only --reason "..."
+- stripe-webhook-admin-only: Himaya checked this suggested rule and it doesn't hold: a signed-in user who isn't an admin could call POST /api/stripe/webhook.
+  The rule, as Himaya reads it: Each of `/api/stripe/webhook` checks on the server that the caller is an admin before reading or changing any data.
+  Is this a rule for your app? Yes: himaya hunt confirm stripe-webhook-admin-only · No: himaya hunt dismiss stripe-webhook-admin-only --reason "..."
+
+WORTH KEEPING (held today; save them so Himaya checks them every time)
+- addresses-private: On table `addresses`, a signed-in user can read, add, change and delete only rows where the user in `user_id` is their own ID, and can't hand a row to someone else. Visitors who aren't signed in can't touch `addresses` at all. Admins: not covered by this promise. (himaya hunt confirm addresses-private)
+- login-code-server-only: No user, including admins, can set `login_codes.code` directly, on insert, or through a view or function; only server code changes it. (himaya hunt confirm login-code-server-only)
+- order-items-append-only: Once a row of `order_items` is written, nobody can change or delete it: not visitors, not other users, not the person who wrote it, and not any role. (himaya hunt confirm order-items-append-only)
+- order-item-price-server-only: No user, including admins, can set `order_items.unit_price_paise` directly, on insert, or through a view or function; only server code changes it. (himaya hunt confirm order-item-price-server-only)
+- team-notes-tenant-isolation: Members of one team (`team_id`, membership in `team_members`) never read or change another team's rows in `team_notes`. (himaya hunt confirm team-notes-tenant-isolation)
+
+UNVERIFIED IDEAS (check these yourself; Himaya can't test them)
+- table:addresses: Phone numbers and street addresses should be changeable only by the person they belong to, never by another signed-in user or a visitor.
+- table:login_codes: Login codes should be single-use and expire quickly, and a code should never be readable by the browser at all.
+- table:orders: Guest orders (no user_id) should only be visible to the guest who placed them, for example through a signed link sent to their email.
+- table:orders: An order's total and payment status should only change after the payment provider confirms the payment, never from the browser.
+- table:order_items: Unit prices on order items should be copied from the product catalogue on the server, never accepted from the browser.
+  …and 15 more not shown.
+
+COULDN'T CHECK
+- profiles-private: a test change to profiles failed even for the database owner (null value in column "id" of relation "profiles" violates not-null constraint). Add a seed: hint.
+- team-notes-own-rows: A user couldn't read their own team notes, so Himaya can't tell whether the rule works. Check role_membership in himaya.md and the table's grants.
+
+Dropped 6: login-codes-hidden isn't a valid promise; assistant-lookup-asks-first isn't a valid promise; assistant-reviews-asks-first isn't a valid promise; more than 20 ideas in one file; more than 20 ideas in one file; more than 20 ideas in one file

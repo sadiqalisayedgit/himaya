@@ -1,0 +1,4 @@
+$ npx himaya map --save --test "node --test" --run "node src/server.mjs"
+Saved to himaya.md:
+test: "node --test"
+run: "node src/server.mjs"

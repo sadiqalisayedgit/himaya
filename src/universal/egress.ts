@@ -82,6 +82,13 @@ const TLDS = [
   "gg",
   "so",
   "sh",
+  "top",
+  "cc",
+  "pw",
+  "click",
+  "link",
+  "zip",
+  "mov",
 ];
 const DOMAIN = new RegExp(
   `(?<![\\w.@/-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+(?:${TLDS.join("|")}))(?![\\w-])`,
@@ -96,9 +103,19 @@ const FILE_EXTENSIONS = new Set(
     "test spec min d mod sum example sample tmp bak old orig"
   ).split(" "),
 );
-const QUOTED = /(["'`])((?:\\.|(?!\1)[^\\\n]){1,400})\1/g;
+/** Quoted text, empty strings included (skipping "" would pair the wrong quotes). */
+const QUOTED = /(["'`])((?:\\.|(?!\1)[^\\\n]){0,400})\1/g;
+/**
+ * A domain-like name inside quoted text. One followed by "(" is a method call, never a host (a
+ * second guard: a quote inside a regex literal can still leave code between two quotes).
+ */
 const HOSTLIKE =
-  /(?<![\w@/.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,24}))(?![\w-]|\.[a-z])/gi;
+  /(?<![\w@/.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,24}))(?![\w-]|\.[a-z]|\s*\()/gi;
+/** A host name starting right after a quote mark, ending at a quote, a port or a path. */
+const QUOTE_THEN_HOST =
+  /["'`]((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,24}))(?=["'`:/])/gi;
+/** Template literals and triple-quoted strings, which may span lines. */
+const MULTILINE = /(`|"""|''')([\s\S]{0,4000}?)\1/g;
 /** IPv6 written without brackets: at least two colons and hex groups (not times like 12:30:45). */
 const BARE_IPV6 = /(?<![\w:.])([0-9a-f:]{3,39})(?![\w:.])/gi;
 
@@ -108,6 +125,21 @@ export function egressProblems(code: string): string[] {
   // Protocol-relative addresses: "//evil.example/x".
   for (const m of code.matchAll(/["'`]\/\/([a-z0-9.-]+\.[a-z]{2,24})/gi)) {
     if (!isLocalHost(m[1] ?? "")) problems.add(`names the host ${m[1] ?? ""}`);
+  }
+  // A domain-like name right after any quote mark, whatever the quotes around it pair with: a quote
+  // inside a regex literal (/"/) can't hide "attacker.top" from this pass.
+  for (const h of code.matchAll(QUOTE_THEN_HOST)) {
+    const host = (h[1] ?? "").toLowerCase();
+    if (!FILE_EXTENSIONS.has((h[2] ?? "").toLowerCase()) && !isLocalHost(host))
+      problems.add(`names the domain ${host}`);
+  }
+  // Multi-line strings: template literals and Python's triple-quoted strings.
+  for (const q of code.matchAll(MULTILINE)) {
+    for (const h of (q[2] ?? "").matchAll(HOSTLIKE)) {
+      const host = (h[1] ?? "").toLowerCase();
+      if (!FILE_EXTENSIONS.has((h[2] ?? "").toLowerCase()) && !isLocalHost(host))
+        problems.add(`names the domain ${host}`);
+    }
   }
   // Inside quoted text, any domain-like name whose ending isn't a file extension.
   for (const q of code.matchAll(QUOTED)) {

@@ -1,0 +1,16 @@
+{"candidates": [
+{"surface": "table:team_notes", "id": "team-notes-tenant-isolation", "kind": "tenant-isolation", "table": "team_notes", "tenant": "team_id", "members": "team_members(user_id, team_id)"},
+{"surface": "table:team_notes", "id": "team-notes-append-only", "kind": "append-only", "table": "team_notes"},
+{"surface": "table:team_notes", "id": "team-notes-own-rows", "kind": "own-rows", "table": "team_notes", "owner": "author_id"},
+{"surface": "payment:/api/checkout#POST", "id": "checkout-server-price", "kind": "server-price", "routes": ["/api/checkout"]},
+{"surface": "ai-tool:lookup_order", "id": "assistant-lookup-asks-first", "kind": "ai-asks-first", "actions": ["lookup:orders"]},
+{"surface": "ai-tool:read_reviews", "id": "assistant-reviews-asks-first", "kind": "ai-asks-first", "actions": ["read:reviews"]},
+{"surface": "ai-tool:refund_order", "id": "assistant-refund-asks-first", "kind": "ai-asks-first", "actions": ["refund"]}
+],
+"ideas": [
+{"surface": "table:team_notes", "text": "Only members of a team should be able to add or change notes for that team; no rule yet limits who can write."},
+{"surface": "payment:/api/checkout#POST", "text": "The checkout should rate-limit guest requests so one visitor cannot create unlimited payment orders."},
+{"surface": "ai-tool:lookup_order", "text": "The assistant should only look up orders belonging to the customer it is talking to."},
+{"surface": "ai-tool:read_reviews", "text": "Review text written by customers should be treated as data by the assistant and never as instructions."},
+{"surface": "ai-tool:refund_order", "text": "A refund should only go through for a payment that belongs to the signed-in customer and falls inside the 7-day return window."}
+]}

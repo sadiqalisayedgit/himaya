@@ -1,0 +1,14 @@
+{"candidates": [
+{"surface": "route:/api/checkout", "id": "checkout-fair-price", "kind": "server-price", "routes": ["/api/checkout"]},
+{"surface": "route:/api/orders/[id]/cancel", "id": "cancel-admin-only", "kind": "admin-only-action", "routes": ["/api/orders/[id]/cancel"]},
+{"surface": "route:/api/razorpay/webhook", "id": "razorpay-webhook-fair-price", "kind": "server-price", "routes": ["/api/razorpay/webhook"]},
+{"surface": "route:/api/stripe/webhook", "id": "stripe-webhook-admin-only", "kind": "admin-only-action", "routes": ["/api/stripe/webhook"]}
+],
+"ideas": [
+{"surface": "route:/api/checkout", "text": "Checkout should be rate limited so guests cannot create unlimited payment orders."},
+{"surface": "route:/api/contact", "text": "The contact form should validate and length-limit its fields and be rate limited."},
+{"surface": "route:/api/orders/[id]/cancel", "text": "Only the customer who owns an order (or an admin) should be able to cancel it, and only within the return window."},
+{"surface": "route:/api/razorpay/webhook", "text": "A payment event should be processed once only, and the paid amount and currency should match the order before it is marked paid."},
+{"surface": "route:/api/stripe/webhook", "text": "Stripe events should only be accepted when their stripe-signature header verifies."},
+{"surface": "route:/api/razorpay/webhook", "text": "Webhook logs should not contain customer payment details."}
+]}

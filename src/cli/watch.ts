@@ -6,6 +6,7 @@ import {
   commitWatch,
   commitWatchRemoval,
   planWatch,
+  simulateWatch,
   testWatch,
   watchList,
   watchStatus,
@@ -36,6 +37,20 @@ export async function watchCommand(args: Args): Promise<number> {
     }
     if (sub === "list") {
       out(watchList(folder).join("\n") + "\n");
+      return 0;
+    }
+    if (sub === "simulate") {
+      const r = await simulateWatch(folder);
+      out(
+        [
+          WATCH_CLI.simulateHeader,
+          "",
+          WATCH_CLI.simulateSummary(r.summary, r.duringLearning.length),
+          "",
+          WATCH_CLI.simulateAlerts(r.reads, r.minutes, r.alerts),
+          "",
+        ].join("\n"),
+      );
       return 0;
     }
     if (sub === "test") {

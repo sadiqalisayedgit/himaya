@@ -33,6 +33,13 @@ describe("runner safety: outside hosts (M2c)", () => {
       ['http.get("http://[fd00::1]:80/")', /fd00::1/],
       ['fetch("file:///etc/passwd")', /file:\/\//],
       ['fetch("http://localhost.example.com/")', /localhost\.example\.com/],
+      ['const a = ""; const host = "collector.example";', /domain collector\.example/],
+      // From the M11 review: a quote inside a regex literal must not hide a host.
+      ['if (/"/.test(s)) net.connect(80, "attacker.top");', /attacker\.top/],
+      ['/"/.test(s); net.connect(80, "attacker.top")', /attacker\.top/],
+      ["const s = `\nattacker.top\n`;", /attacker\.top/],
+      ['h = """\nattacker.top\n"""', /attacker\.top/],
+      ["sock.connect(('attacker.top', 80))", /attacker\.top/],
     ];
     for (const [code, why] of cases) {
       const problems = egressProblems(code).join("; ");
@@ -48,6 +55,10 @@ describe("runner safety: outside hosts (M2c)", () => {
       'fetch("http://app.localhost/")',
       "from app.api import handle\nself.assertEqual(status, 200)",
       'import { handle } from "../src/app.mjs"; readFile("../secrets.txt"); open("test_x.py")',
+      // From a live run (M11): empty strings once paired the wrong quotes, so these read as domains.
+      'if (typeof name !== "string" || name === "" || name.includes("\\0")) return null;',
+      'if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return null;',
+      'if (/["\']/.test(v) && rel.startsWith("x")) return;',
     ]) {
       expect(egressProblems(code), code).toEqual([]);
     }
@@ -298,12 +309,66 @@ describe("M2b/M2c review fixes", () => {
       failedForReason(
         out(
           1,
-          "AssertionError: 200 == 200 : HIMAYA-REPRO X: boom\nRan 1 test\nFAILED (failures=1)\n",
+          `${"=".repeat(70)}\nFAIL: t\nTraceback (most recent call last):\nAssertionError: 200 == 200 : HIMAYA-REPRO X: boom\nRan 1 test\nFAILED (failures=1)\n`,
         ),
         "HIMAYA-REPRO X: boom",
         "unittest",
       ),
     ).toBe(true);
+    // From a live run (M11): comparing tuples puts the message below the diff.
+    const tuple = [
+      "FAIL: test_x (t.Check.test_x)",
+      "Traceback (most recent call last):",
+      '        "HIMAYA-REPRO X: boom",',
+      "AssertionError: Tuples differ: (200, 200) != (403, 403)",
+      "",
+      "- (200, 200)",
+      "+ (403, 403) : HIMAYA-REPRO X: boom",
+      "",
+      "----------------------------------------------------------------------",
+      "Ran 1 test in 0.03s",
+      "",
+      "FAILED (failures=1)",
+    ].join("\n");
+    expect(
+      failedForReason(out(1, `${"=".repeat(70)}\n${tuple}`), "HIMAYA-REPRO X: boom", "unittest"),
+    ).toBe(true);
+    // From the M11 review: a marker in a chained traceback's echoed source doesn't count…
+    const chained = [
+      "=".repeat(70),
+      "FAIL: test_x (t.Check.test_x)",
+      "Traceback (most recent call last):",
+      "AssertionError: 200 != 999",
+      "",
+      "During handling of the above exception, another exception occurred:",
+      "",
+      "Traceback (most recent call last):",
+      '    raise AssertionError("unrelated")  # HIMAYA-REPRO X: boom',
+      "AssertionError: unrelated",
+      "-".repeat(70),
+      "Ran 1 test",
+      "FAILED (failures=1)",
+    ].join("\n");
+    expect(failedForReason(out(1, chained), "HIMAYA-REPRO X: boom", "unittest")).toBe(false);
+    // …nor does a marker the test printed itself before failing for another reason.
+    const printed = [
+      "AssertionError: HIMAYA-REPRO X: boom",
+      "=".repeat(70),
+      "FAIL: test_x (t.Check.test_x)",
+      "Traceback (most recent call last):",
+      "AssertionError: 1 != 2",
+      "-".repeat(70),
+      "FAILED (failures=1)",
+    ].join("\n");
+    expect(failedForReason(out(1, printed), "HIMAYA-REPRO X: boom", "unittest")).toBe(false);
+    // The marker only in the echoed source line above the assertion doesn't count.
+    expect(
+      failedForReason(
+        out(1, tuple.replace("+ (403, 403) : HIMAYA-REPRO X: boom", "+ (403, 403)")),
+        "HIMAYA-REPRO X: boom",
+        "unittest",
+      ),
+    ).toBe(false);
     expect(
       failedForReason(
         out(1, "# HIMAYA-REPRO X: boom\n# fail 1\n"),

@@ -1,0 +1,25 @@
+$ npx himaya hunt confirm notes-final .
+Saved notes-final as a promise in himaya.md. Himaya will check: Once a row of `medical_notes` is written, nobody can change or delete it: not visitors, not other users, not the person who wrote it, and not any role.
+
+$ npx himaya hunt confirm patient-phone-hidden-from-analyst .
+Saved patient-phone-hidden-from-analyst as a promise in himaya.md. Himaya will check: The columns `patients.name` and `patients.phone` can be read only by people with the patient and doctor roles, directly or through any view or function; every other role and visitors never see their values, even when they can see the row.
+
+$ npx himaya hunt dismiss notes-route-doctors . --reason "Doctors write notes, not admins."
+Recorded under hunt_dismissed in himaya.md; notes-route-doctors won't be suggested again.
+
+$ npx himaya hunt dismiss patients-contact-hidden-from-analyst . --reason "Patients can see their own details."
+Recorded under hunt_dismissed in himaya.md; patients-contact-hidden-from-analyst won't be suggested again.
+
+$ npx himaya promise check .
+Himaya engine: 2 fix now · 0 next up · 0 later · 0 ignored · 37 checks fine · 0 promises kept · 2 broken · hunt: 1 needs your answer
+⚠ A promise was added on this branch: notes-final.
+⚠ A promise was added on this branch: patient-phone-hidden-from-analyst.
+
+notes-final (append-only): Broken · 12 cases
+  Himaya checked: Once a row of `medical_notes` is written, nobody can change or delete it: not visitors, not other users, not the person who wrote it, and not any role.
+  First failing case: the person who wrote a medical note could still change it after it was written.
+
+patient-phone-hidden-from-analyst (hidden-columns): Broken · 12 cases
+  Himaya checked: The columns `patients.name` and `patients.phone` can be read only by people with the patient and doctor roles, directly or through any view or function; every other role and visitors never see their values, even when they can see the row.
+  First failing case: an analyst could see patients' name.
+

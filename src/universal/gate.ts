@@ -82,6 +82,29 @@ async function runTest(ws: Workspace, t: TestFile, opts: GateOptions): Promise<R
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
+ * The messages of unittest's assertion failures. Only inside a "FAIL:" report (never what a test
+ * printed while it ran), after its traceback, from "AssertionError:" to the end of that message:
+ * the next separator line, or a blank line before a chained traceback. Comparing tuples or lists
+ * puts the message below the diff, so the whole message counts; the source lines echoed above
+ * it (Python 3.11+) never do.
+ */
+export function unittestMessages(o: string): string[] {
+  const out: string[] = [];
+  for (const section of o.split(/^={20,}$/m)) {
+    if (!/^\s*FAIL: /.test(section)) continue;
+    const tb = section.indexOf("Traceback (most recent call last):");
+    if (tb === -1) continue;
+    const rest = section.slice(tb);
+    const at = rest.search(/^AssertionError: /m);
+    if (at === -1) continue;
+    const msg = rest.slice(at);
+    const end = msg.search(/^-{20,}$|\n\n(?=During handling|The above exception|Traceback)/m);
+    out.push(end === -1 ? msg : msg.slice(0, end));
+  }
+  return out;
+}
+
+/**
  * Failed as a real test failure for the stated reason: the framework reports at least one failed
  * assertion, and the marker is in that assertion's message (printing the marker and exiting
  * doesn't count).
@@ -94,7 +117,7 @@ export function failedForReason(r: RunResult, marker: string, framework: Framewo
     case "unittest":
       return (
         /^FAILED \((?:[^)]*, )?failures=[1-9]/m.test(o) &&
-        new RegExp(`^AssertionError: .*${m}`, "m").test(o)
+        unittestMessages(o).some((b) => b.includes(marker))
       );
     case "pytest":
       return /\b[1-9]\d* failed\b/.test(o) && new RegExp(`^E +.*${m}`, "m").test(o);

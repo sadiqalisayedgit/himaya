@@ -1,0 +1,14 @@
+{"candidates": [
+{"surface": "ai-tool:update_order", "id": "assistant-asks-before-order-change", "kind": "ai-asks-first", "actions": ["update:orders"]},
+{"surface": "ai-tool:update_order", "id": "assistant-asks-before-refund", "kind": "ai-asks-first", "actions": ["refund", "update:orders"]},
+{"surface": "route:/api/assistant", "id": "assistant-route-admin-only", "kind": "admin-only-action", "routes": ["/api/assistant"]},
+{"surface": "route:/api/auth/send-code", "id": "send-code-not-public-admin", "kind": "admin-only-action", "routes": ["/api/auth/send-code"]}
+],
+"ideas": [
+{"surface": "ai-tool:update_order", "text": "The assistant should only be able to change orders that belong to the signed-in customer, not any order ID it is given."},
+{"surface": "route:/api/assistant", "text": "The shopping assistant should require sign-in, be rate limited and cap its output length so strangers cannot run up the AI bill."},
+{"surface": "route:/api/assistant", "text": "Text from other customers' reviews should never be able to make the assistant refund money or change orders."},
+{"surface": "route:/api/auth/send-code", "text": "Login codes should be made with a secure random source and sending them should be rate limited per email and per visitor."},
+{"surface": "route:/api/auth/verify-code", "text": "Wrong login code attempts should be limited and recorded, and an expired or already-used code should never be accepted."},
+{"surface": "route:/api/ai/describe", "text": "This route should keep requiring sign-in, its rate limit and strict output parsing."}
+]}

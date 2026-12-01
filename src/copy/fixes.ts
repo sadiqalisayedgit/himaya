@@ -11,6 +11,8 @@ export const FIX_TEXT = {
   fixBranch: "this branch",
   noFindings: (check: string, where: string) =>
     `${check} reports nothing on ${where}, so there's nothing to fix or prove.`,
+  untracked: (file: string) =>
+    `${file} isn't in git (it's ignored, or was never added), so no branch or proof can change it. If it belongs in the project, add it with \`git add\` and run this again; if it shouldn't be there at all, deal with it by hand as the finding says (and replace any secret that was in it). Then run \`himaya scan\` again.`,
   unknownFinding: (id: string, where: string) =>
     `There's no finding ${id} on ${where}. Run \`himaya scan\` for the current IDs.`,
   notReproduced: (check: string) =>

@@ -23,6 +23,7 @@
     "scripts/**/*.ts",
     "tests/**/*.ts",
     "vitest.config.ts",
+    "vitest.demo.config.ts",
     "eslint.config.js"
   ],
   "exclude": ["node_modules", "dist", "fixtures", "tests/**/fixtures-tmp"]

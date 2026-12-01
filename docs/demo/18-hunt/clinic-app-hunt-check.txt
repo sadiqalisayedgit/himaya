@@ -1,0 +1,43 @@
+Himaya hunt: 5 need your answer · 6 worth keeping · 10 unverified ideas · 0 dropped
+
+NEEDS YOUR ANSWER (suggested rules Himaya found broken; not problems until you say yes)
+- appointments-hidden-reason: Himaya checked this suggested rule and it doesn't hold: an analyst could see appointments' reason.
+  The rule, as Himaya reads it: The columns `appointments.reason` can be read only by people with the doctor and patient roles, directly or through any view or function; every other role and visitors never see their values, even when they can see the row.
+  Is this a rule for your app? Yes: himaya hunt confirm appointments-hidden-reason · No: himaya hunt dismiss appointments-hidden-reason --reason "..."
+- notes-final: Himaya checked this suggested rule and it doesn't hold: the person who wrote a medical note could still change it after it was written.
+  The rule, as Himaya reads it: Once a row of `medical_notes` is written, nobody can change or delete it: not visitors, not other users, not the person who wrote it, and not any role.
+  Is this a rule for your app? Yes: himaya hunt confirm notes-final · No: himaya hunt dismiss notes-final --reason "..."
+- patients-contact-hidden-from-analyst: Himaya checked this suggested rule and it doesn't hold: an analyst could see patients' name.
+  The rule, as Himaya reads it: The columns `patients.name`, `patients.phone` and `patients.date_of_birth` can be read only by people with the doctor role, directly or through any view or function; every other role and visitors never see their values, even when they can see the row.
+  Is this a rule for your app? Yes: himaya hunt confirm patients-contact-hidden-from-analyst · No: himaya hunt dismiss patients-contact-hidden-from-analyst --reason "..."
+- notes-route-doctors: Himaya checked this suggested rule and it doesn't hold: a signed-in user who isn't an admin could call POST /api/notes.
+  The rule, as Himaya reads it: Each of `/api/notes` checks on the server that the caller is an admin before reading or changing any data.
+  Is this a rule for your app? Yes: himaya hunt confirm notes-route-doctors · No: himaya hunt dismiss notes-route-doctors --reason "..."
+- patient-phone-hidden-from-analyst: Himaya checked this suggested rule and it doesn't hold: an analyst could see patients' name.
+  The rule, as Himaya reads it: The columns `patients.name` and `patients.phone` can be read only by people with the patient and doctor roles, directly or through any view or function; every other role and visitors never see their values, even when they can see the row.
+  Is this a rule for your app? Yes: himaya hunt confirm patient-phone-hidden-from-analyst · No: himaya hunt dismiss patient-phone-hidden-from-analyst --reason "..."
+
+WORTH KEEPING (held today; save them so Himaya checks them every time)
+- notes-body-doctors: Only people with the doctor and patient roles can change `medical_notes.body`, directly, on insert, or through a view or function. (himaya hunt confirm notes-body-doctors)
+- shares-no-edit-history: Once a row of `record_shares` is written, nobody can change or delete it: not visitors, not other users, not the person who wrote it, and not any role. (himaya hunt confirm shares-no-edit-history)
+- note-body-patient-doctor-only: The columns `medical_notes.body` can be read only by people with the patient and doctor roles, directly or through any view or function; every other role and visitors never see their values, even when they can see the row. (himaya hunt confirm note-body-patient-doctor-only)
+- note-author-doctors-only: Only people with the doctor role can change `medical_notes.body`, directly, on insert, or through a view or function. (himaya hunt confirm note-author-doctors-only)
+- patient-dob-roles: Only people with the patient and doctor roles can change `patients.date_of_birth`, directly, on insert, or through a view or function. (himaya hunt confirm patient-dob-roles)
+
+UNVERIFIED IDEAS (check these yourself; Himaya can't test them)
+- table:appointments: Analysts should see only appointment statistics without any patient identity, including through the appointment_stats view.
+- table:medical_notes: A doctor should only be able to read or write notes for patients they actually have an appointment with.
+- table:medical_notes: A note's author_id should always be a doctor who is the note's doctor_id.
+- table:patients: Analysts should not be able to see patient names or phone numbers.
+- table:record_shares: A share that has been revoked should stop giving access to the note immediately.
+  …and 5 more not shown.
+
+COULDN'T CHECK
+- appointments-parties: couldn't create test rows for appointments: appointments_patient_id_fkey needs a value Himaya can't make up. Add a seed: hint.
+- notes-parties: couldn't create test rows for medical_notes: medical_notes_patient_id_fkey needs a value Himaya can't make up. Add a seed: hint.
+- notes-shared: couldn't create test rows for medical_notes: medical_notes_patient_id_fkey needs a value Himaya can't make up. Add a seed: hint.
+- patients-own: a test change to patients failed even for the database owner (duplicate key value violates unique constraint "patients_user_id_key"). Add a seed: hint.
+- shares-own: couldn't create test rows for medical_notes: medical_notes_patient_id_fkey needs a value Himaya can't make up. Add a seed: hint.
+- doctor-login-link-hidden: couldn't create test rows for doctors: doctors_user_id_fkey needs a value Himaya can't make up. Add a seed: hint.
+- doctor-directory-admin-write: A visitor couldn't read doctors, so Himaya can't tell whether the rule works. Check role_membership in himaya.md and the table's grants.
+- doctor-user-id-hidden: couldn't create test rows for doctors: doctors_user_id_fkey needs a value Himaya can't make up. Add a seed: hint.
