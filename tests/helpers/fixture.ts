@@ -4,12 +4,16 @@
  */
 import { execFileSync } from "node:child_process";
 import {
+  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -44,8 +48,23 @@ export function tempFixture(
     templates.set(key, template);
   }
   const dir = mkdtempSync(join(tmpdir(), `himaya-fx-${name}-`));
-  cpSync(template, dir, { recursive: true });
+  copyTree(template, dir);
   return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+/**
+ * Copies a folder, `.git` included, file by file. `cpSync` with `recursive` failed on Node 24.22 on
+ * Linux (CI) with ENOENT for the copy's `.git/objects`; this plain walk has no such problem.
+ */
+function copyTree(from: string, to: string): void {
+  mkdirSync(to, { recursive: true });
+  for (const e of readdirSync(from, { withFileTypes: true })) {
+    const a = join(from, e.name);
+    const b = join(to, e.name);
+    if (e.isDirectory()) copyTree(a, b);
+    else if (e.isSymbolicLink()) symlinkSync(readlinkSync(a), b);
+    else if (e.isFile()) copyFileSync(a, b);
+  }
 }
 
 function buildFixture(name: string, dir: string, opts: { planted?: boolean; git?: boolean }): void {
