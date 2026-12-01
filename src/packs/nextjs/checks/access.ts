@@ -198,13 +198,23 @@ const ADMIN_PATH = /^(src\/)?(app|pages)\/(.*\/)?\(?admin\)?(\/|\.|$)/i;
 const ADMIN_FUNCTION = /^supabase\/functions\/[^/]*admin[^/]*\/index\.(ts|tsx|js|mjs)$/i;
 
 /** Files under an admin folder (route groups included), and the server-action files admin pages import. */
+/**
+ * Signing in, signing out and the second-factor step: they must work before anyone is an admin,
+ * so they are never admin functions (ACCESS-01 still checks their writes).
+ */
+const AUTH_FLOW =
+  /(^|\/)(login|log-?in|log-?out|sign-?in|sign-?out|sign-?up|auth|verify|two-?step|2fa|mfa|otp|password|reset-password)(\/|\.|$)/i;
+
 export function adminFiles(code: CodeModel, extra: Iterable<string> = []): Set<string> {
   const out = new Set(
-    [...code.files.keys()].filter((p) => ADMIN_PATH.test(p) || ADMIN_FUNCTION.test(p)),
+    [...code.files.keys()].filter(
+      (p) => (ADMIN_PATH.test(p) || ADMIN_FUNCTION.test(p)) && !AUTH_FLOW.test(p),
+    ),
   );
   for (const p of extra) out.add(p);
   for (const e of code.imports)
-    if (out.has(e.from) && code.directives.get(e.to)?.has("use server")) out.add(e.to);
+    if (out.has(e.from) && code.directives.get(e.to)?.has("use server") && !AUTH_FLOW.test(e.to))
+      out.add(e.to);
   return out;
 }
 
@@ -376,6 +386,8 @@ export const access03: Check = {
     for (const h of serverFunctions(code)) {
       const sf = code.files.get(h.file);
       if (!sf) continue;
+      // An admin may open any record: an action that checks the admin first isn't this problem.
+      if (checksAdmin(code, helpers, h.fn)) continue;
       const tainted = requestTaint(h);
       for (const ch of supabaseChains(h.file, sf)) {
         if (ch.kind !== "table" || !ch.target || !within(h.fn, ch.node)) continue;

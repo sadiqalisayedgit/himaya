@@ -18,7 +18,7 @@ import type { CodeModel } from "../../engine/project.js";
 const AUTH_CALL =
   /\.auth\.(getUser|getSession|getClaims)\s*\(|\bgetServerSession\s*\(|\bcurrentUser\s*\(|\bauth\s*\(\s*\)|\bgetAuth\s*\(|\bverifySession\s*\(/;
 const ROLE_READ =
-  /\bis_admin\b|\brole\s*[!=]==?\s*["'`]admin["'`]|["'`]admin["'`]\s*[!=]==?\s*[\w.?]*role\b|app_metadata\??\.role|\.isAdmin\b|\bhas_role\b|\bis_admin\s*\(/;
+  /\.from\(\s*["'`]\w*(admin|staff|moderator|manager)\w*["'`]\s*\)|\bis_admin\b|\brole\s*[!=]==?\s*["'`]admin["'`]|["'`]admin["'`]\s*[!=]==?\s*[\w.?]*role\b|app_metadata\??\.role|\.isAdmin\b|\bhas_role\b|\bis_admin\s*\(/;
 /** A role read from data the user can edit. */
 const EDITABLE_ROLE =
   /user_metadata\??\.(role|is_admin|isAdmin|admin)|user_metadata\??\[["'`](role|is_admin)/;
@@ -115,16 +115,42 @@ function findHelpers(code: CodeModel): Helpers {
       const editable = EDITABLE_ROLE.test(text);
       const readsRole =
         (ROLE_READ.test(text) && !editable) || called.some((h) => h.kind === "admin");
+      // Returning early on success and ending with a refusal refuses everyone else too:
+      // `if (check.ok) return …; if (…) redirect(…); notFound();`.
+      const ends = endsInRefusal(b.node);
       const refusesLogin =
         refusingIfs(b.node, loginCond, undefined, REFUSES_HARD) ||
-        called.some((h) => h.refusesItself);
+        called.some((h) => h.refusesItself) ||
+        ends;
       const refusesAdmin =
         (refusingIfs(b.node, adminCond, undefined, REFUSES_HARD) && !editable) ||
-        called.some((h) => h.kind === "admin" && h.refusesItself);
+        called.some((h) => h.kind === "admin" && h.refusesItself) ||
+        (ends && !editable);
       const kind: Kind = readsRole ? "admin" : "login";
       helpers.set(b.key, { kind, refusesItself: kind === "admin" ? refusesAdmin : refusesLogin });
     }
   return helpers;
+}
+
+/** Whether a function's last statement refuses the request (redirect, notFound, throw…). */
+function endsInRefusal(fn: Node): boolean {
+  const body =
+    Node.isFunctionDeclaration(fn) || Node.isArrowFunction(fn) || Node.isFunctionExpression(fn)
+      ? fn.getBody()
+      : undefined;
+  if (!body || !Node.isBlock(body)) return false;
+  const last = body.getStatements().at(-1);
+  if (!last) return false;
+  if (Node.isThrowStatement(last)) return true;
+  if (!Node.isExpressionStatement(last)) return false;
+  let e: Node = last.getExpression();
+  if (Node.isAwaitExpression(e)) e = e.getExpression();
+  return (
+    Node.isCallExpression(e) &&
+    /^(redirect|notFound|permanentRedirect|unauthorized|forbidden)$/.test(
+      e.getExpression().getText(),
+    )
+  );
 }
 
 /** Variables a call's result is stored in (`const s = await requireUser()`, `const { user } = …`). */

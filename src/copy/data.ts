@@ -41,6 +41,8 @@ export const DATA02 = {
 
 export const DATA_SEVERITY = {
   publicTableLow: "Listed as a public table with no user-specific columns.",
+  publicByDesign: (table: string) =>
+    `Nothing in ${table} points to a person, so it may be meant to be public. If it is, list it under public_tables in himaya.md and Himaya will stop mentioning it; if it isn't, limit who the rule lets read.`,
   definerCritical: "Visitors can call it, and it reads or writes a sensitive table.",
   viewCritical: "Visitors can read it, and it shows a sensitive table.",
   noRoleButOwner:

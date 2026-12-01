@@ -794,6 +794,12 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 |---|---|
 | Before release, fix the false alarms the read-only run on one of Sadiq's projects showed: ACCESS-02 must recognise guard helpers that end the request (redirect, notFound, throw) however their result is used, follow a server action one call into a local helper, and leave public sign-in and two-step actions alone; ACCESS-03 must accept reads through the user's own client on a table whose rules limit rows to the owner, and reads inside an admin-checked action; DATA-02 without a profile must not rank a public-read rule as Fix now on tables named or shaped as public (ask instead). Each with a fixture look-alike from that app's patterns (no code copied) | All three Fix now items on a carefully built app were false alarms: rule 6 says a false alarm costs more trust than a missed low-severity issue. |
 
+## Added (1 Dec 2026): release, threat watch and release prep (M13)
+
+| Decision | Why |
+|---|---|
+| (Real-world false alarms, done) An admin check is recognised when a helper looks the caller up in an admin membership table (a table named for admins, staff, moderators or managers) or reads a role, and refuses: either on an `if`, or by returning early on success and ending with `redirect`, `notFound`, `throw`, `forbidden` or `unauthorized`. Helpers built on such helpers count, so an action that calls a shared helper is covered. Sign-in, sign-out, sign-up, verification, two-step and password paths are never admin functions. ACCESS-03 skips actions that check the admin first. DATA-02 rates an every-row read rule on a table with nothing that points to a person as low, with a note to list it under `public_tables` | The read-only run on one of Sadiq's projects (AUDIT §11). A look-alike in `tests/checks/realworld.test.ts` (Himaya's own code and names) is clean, while an unguarded admin action and a public-read rule on a table of people's data are still caught. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

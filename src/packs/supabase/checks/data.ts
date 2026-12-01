@@ -222,13 +222,19 @@ export const data02: Check = {
         !first.signedInOnly &&
         !first.ownerPinned &&
         (await apiReachable(schema, t.name, "anon"));
+      // Everyone reading a table that holds nothing about a person is usually public by design
+      // (shop settings, closed days): worth a look, never Fix now. The profile settles it.
+      const publicByDesign =
+        first.rule === 1 && p.cmd === "SELECT" && reasons.length === 1 && !isSensitive(ctx, t);
       const severity = first.form
         ? { severity: "medium" as const, severityReason: DATA02.formWhy }
-        : reasons.some((r) => r.critical)
-          ? { severity: "critical" as const, severityReason: DATA02.criticalWhy }
-          : first.ownerPinned
-            ? { severity: "medium" as const, severityReason: DATA_SEVERITY.noRoleButOwner }
-            : {};
+        : publicByDesign
+          ? { severity: "low" as const, severityReason: DATA_SEVERITY.publicByDesign(t.name) }
+          : reasons.some((r) => r.critical)
+            ? { severity: "critical" as const, severityReason: DATA02.criticalWhy }
+            : first.ownerPinned
+              ? { severity: "medium" as const, severityReason: DATA_SEVERITY.noRoleButOwner }
+              : {};
       out.push(
         makeFinding(ctx, {
           checkId: "DATA-02",
@@ -238,7 +244,7 @@ export const data02: Check = {
           anchor: `policy:${p.table}:${p.name}`,
           subject: p.table,
           title: c.says(first.says),
-          explanation: `${reasons.map((r) => r.why).join(" ")} ${first.form ? DATA02.fixRateLimit : DATA02.fixOwner}`,
+          explanation: `${reasons.map((r) => r.why).join(" ")} ${first.form ? DATA02.fixRateLimit : publicByDesign ? DATA_SEVERITY.publicByDesign(t.name) : DATA02.fixOwner}`,
           evidence: firstLine(st, `policy "${p.name}" on ${p.table}`),
           ...severity,
           exposure: visitorsReach ? "public" : "authenticated",
