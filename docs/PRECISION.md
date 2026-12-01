@@ -101,6 +101,7 @@ must still be caught, so a rule that is too broad fails a test.
 | All versions of a partly hijacked package | 1 | DEPS-04 checks every installed copy against the hijacked releases. |
 | Demo sign-in code | 1 | HARD-08 rates guessable tokens low in a file that declares made-up users and imports no real auth or database client. |
 | A per-user quota not recognised as a limit | 1 (after) | AI-01 accepts a quota result tested on a field such as `ok` before the AI call. Reading a credits column without enforcing it doesn't count. |
+| A `.env` secret in a folder that isn't a git repository reported as committed | (own projects) | SEC-02 rates it a low note there; keys written into code are still findings. |
 | Test code judged as app code, and a crash on a huge test folder | (crash) | Test, spec, story and mock files are left out of the code checks, except test folders under routes and server functions, which are reachable. The code model stops at 4,000 files, keeping server files first, and the report says so. |
 
 ## The independent review
@@ -138,12 +139,23 @@ same 25 items, with the same verdicts.
 
 ## Limits of this measurement
 
-- 18 apps from one builder (Lovable) and one stack (React with Supabase); no Bolt or Replit apps,
-  and no Next.js apps.
-- Every verdict was made by one reviewer (Claude Code) reading the code. A second reviewer would
-  make the rate more trustworthy.
-- Precision only: missed problems weren't measured beyond the coverage gaps above.
+1. **The verdicts were judged by an AI and still need a human spot-check.** Every "real" and
+   "false alarm" above was decided by Claude Code reading the code. Until a person has checked a
+   sample of them, treat both rates as estimates.
+2. **All 18 apps came from one builder (Lovable)**, on one stack (React with Supabase). Apps from
+   Bolt, Replit or other builders, and Next.js apps, weren't measured.
+3. **The false-negative rate wasn't measured.** This phase counted false alarms only. How many real
+   problems Himaya misses in these apps is unknown beyond the coverage gaps above.
+
+Also:
 - The same apps were used to find and to fix the patterns, so the "after" rate is optimistic. A
   fresh set of apps is the real test.
-- The maintainer's own projects are added only with the maintainer's approval for each one; the
-  first (AUDIT §11) gave 3 false alarms out of 3, fixed in M13.
+
+## The maintainer's own projects (anonymous counts)
+
+Scanned read-only, one at a time, each with the maintainer's approval; nothing in them was run or
+changed. Four projects so far: one in M12 (AUDIT §11: 3 Fix now items, all false alarms, fixed in
+M13), and three on 2 December 2026, which together had **1 Fix now item, a false alarm**: a
+secret-named value in a `.env` file in a folder that isn't a git repository, reported as
+"committed". Outside git, a `.env` secret is now a low note (add `.env` to `.gitignore` before using
+git); a key written into code is still a finding. After the fix: no Fix now items.

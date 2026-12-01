@@ -827,6 +827,8 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | A `next.config` file means Next.js only when Next.js is installed or there's no Vite config | Two Vite apps kept a leftover `next.config.js`, so browser pages were judged as Next.js server pages. |
 | "Made-up" values count as placeholders only for hits in known key formats (alphabet runs of six, words like synthetic, dummy, redacted, example outside a host name, a `_fake` tail), never for `.env` values or database URLs, and the word FAKE alone doesn't count | Redaction test suites are full of made-up keys, but a weak real password must still be found. Himaya's own fixture keys say FAKE and must still be found. |
 | The user-editable balance (DATA-04) and schema helper functions (DATA-05) stay reported | Whether a balance is an entitlement depends on the app; definer functions that change the schema for any visitor deserve a look. Both are recorded as the remaining false alarms. |
+| In a folder that isn't a git repository, a secret in a `.env` file is a low note, not "committed" | Found on one of Sadiq's own projects: outside git nothing is committed and `.env` is where settings belong. Keys written into code files are still findings; the weak-value rules are unchanged. |
+| Sadiq's own projects appear in `docs/PRECISION.md` only as anonymous counts, and any real-looking keys in them are reported to him privately, never in the repository | His instruction, 2 Dec 2026. |
 
 ## Sadiq decides (Claude Code stops and asks)
 

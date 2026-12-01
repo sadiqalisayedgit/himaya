@@ -269,6 +269,13 @@ export const PAY_TEXT = {
 } as const;
 
 /** The pieces of the hardening checks' explanations (CHECKS.md: Hardening). */
+/** SEC-02 in a folder that isn't a git repository. */
+export const SEC02_TEXT = {
+  envOutsideGit: (what: string) =>
+    `${what} This folder isn't a git repository, so nothing is committed, and a .env file is the right place for settings. Before you start using git here, add .env to .gitignore so it never gets committed.`,
+  envOutsideGitWhy: "this folder isn't a git repository, so the .env file isn't committed anywhere",
+};
+
 export const HARD_TEXT = {
   hostHeadersUnknown:
     "This app's security headers are set by its host, and there's no host config in the project (vercel.json, netlify.toml or _headers), so Himaya can't check them. Check them with your host.",

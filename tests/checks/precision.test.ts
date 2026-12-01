@@ -23,6 +23,7 @@ async function project(
   files: Record<string, string>,
   checks: string[],
   pkg = VITE_PKG,
+  git = true,
 ): Promise<ScanResult> {
   const d = mkdtempSync(join(tmpdir(), "himaya-precision-"));
   try {
@@ -48,9 +49,11 @@ async function project(
         ],
         { cwd: d, stdio: "ignore" },
       );
-    g("init", "-q", "-b", "main");
-    g("add", "-A");
-    g("commit", "-q", "-m", "app");
+    if (git) {
+      g("init", "-q", "-b", "main");
+      g("add", "-A");
+      g("commit", "-q", "-m", "app");
+    }
     return await scan(d, { online: false, checks });
   } finally {
     rmSync(d, { recursive: true, force: true });
@@ -785,5 +788,24 @@ export function hashPassword(password: string) {
       ["DEPS-04"],
     );
     expect(anchored(r, "DEPS-04", "ua-parser-js").length).toBeGreaterThan(0);
+  }, 60_000);
+});
+
+describe("SEC-02 in a folder that isn't a git repository", () => {
+  it("notes a .env secret as low, and still reports a key written into code", async () => {
+    const key = "sk-proj-" + "q7Rk2Lm9Xw4Zt8Vn3Bp6Hy1Jd5Fs0Gc";
+    const r = await project(
+      {
+        ".env": "SESSION_SECRET=q7Rk2Lm9Xw4Zt8Vn3Bp6Hy1Jd5\n",
+        "scripts/ask.js": `export const key = "${key}";\n`,
+      },
+      ["SEC-02"],
+      VITE_PKG,
+      false,
+    );
+    const sev = (file: string) => all(r).find((f) => f.location.file === file)?.severity;
+    expect(sev(".env")).toBe("low");
+    expect(["high", "critical"]).toContain(sev("scripts/ask.js"));
+    expect(JSON.stringify(all(r))).not.toMatch(/committed \.env/);
   }, 60_000);
 });

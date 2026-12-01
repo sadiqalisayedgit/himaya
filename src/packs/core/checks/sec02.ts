@@ -13,7 +13,7 @@ import { parseEnvFile } from "../../../universal/settings.js";
 import { isRecord, parseConfig } from "../../../engine/configs.js";
 import { sha256 } from "../../../engine/hash.js";
 import { maskValue } from "../../../engine/mask.js";
-import { copyFor } from "../../../copy/checks.js";
+import { copyFor, SEC02_TEXT } from "../../../copy/checks.js";
 
 const ENV_FILE = /(^|\/)\.env(\.[^/]+)?$/;
 const ENV_TEMPLATE = /\.(example|sample|template|dist)$/;
@@ -116,7 +116,9 @@ export const sec02: Check = {
             lines.findIndex((l) => new RegExp(`^\\s*(export\\s+)?${name}\\s*=`).test(l)) + 1;
           add({
             line: line || 1,
-            label: `${name} in a committed ${f.path.split("/").pop() ?? ".env"} file`,
+            label: tracked
+              ? `${name} in a committed ${f.path.split("/").pop() ?? ".env"} file`
+              : name,
             touches: touchesFor(kind),
             value: v,
           });
@@ -147,6 +149,9 @@ export const sec02: Check = {
       if (!first) continue;
       const touches = [...new Set(hits.flatMap((h) => h.touches))];
       const labels = [...new Set(hits.map((h) => h.label))];
+      // Outside git, a .env file is where settings belong: nothing is committed. Still noted,
+      // because the folder may become a repository later.
+      const envOutsideGit = !tracked && ENV_FILE.test(f.path) && !template;
       const what =
         hits.length === 1
           ? `${f.path} contains ${first.label}.`
@@ -160,13 +165,15 @@ export const sec02: Check = {
           line: first.line,
           anchor: "secrets",
           title: c.says(""),
-          explanation: c.explain(what),
+          explanation: envOutsideGit ? SEC02_TEXT.envOutsideGit(what) : c.explain(what),
           // Never the raw line: only what was found and a masked value.
           evidence: `${first.label}: ${maskValue(first.value)}`,
           exposure: repoExposure(ctx),
           touches,
           confidence: tracked ? "certain" : "likely",
-          humanStep: c.humanStep?.("") ?? "",
+          ...(envOutsideGit
+            ? { severity: "low" as const, severityReason: SEC02_TEXT.envOutsideGitWhy }
+            : { humanStep: c.humanStep?.("") ?? "" }),
         }),
       );
     }
