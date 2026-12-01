@@ -127,7 +127,7 @@ Searched `src/`, `agent/`, `README.md` and `docs/` (DEMO recordings aside) for "
 
 A full scan of `vulnerable-store` (46 files, 12 tables, every pack) takes **4.7–5.0 seconds** over three runs, against the 30-second target.
 
-**Not met:** the engineering standard "keep the full test suite under two minutes". The suite takes about 4 minutes on a quiet machine and timed out under load during M11 and M12. Every failing file passed when run on its own (87 of 87). A speed pass is recommended before release.
+**Not met:** the engineering standard "keep the full test suite under two minutes". The suite takes about 4 minutes on a quiet machine and timed out under load during M11 and M12. Every failing file passed when run on its own (87 of 87). A speed pass is recommended before release. M13 looked again: tests already share one scan per fixture per process, and more workers made it slower (the Mac has four cores and the suite is CPU-bound). Most of the time goes on loading in-memory databases from their saved folders and on end-to-end fix and universal-loop runs; reusing database instances between tests would help but is a structural change, deferred until after release. On GitHub's runners the suite takes about 3.5 minutes. The Stop hook's time budget times out rather than failing.
 
 ## 10. Independent review
 
