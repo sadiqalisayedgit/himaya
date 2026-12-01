@@ -150,4 +150,8 @@ It confirmed the rest held: git's read paths, the harness's permission model and
 
 ## 11. Real-world test
 
-🔒 Waiting for Sadiq: whether to run Himaya read-only (`scan` and `threats` only) on one of his own projects.
+With Sadiq's yes, Himaya ran read-only (`scan` and `threats` only, nothing changed, nothing sent) on one of his own projects: a Next.js and Supabase app with 521 files, 27 tables and 9 migrations, and no `himaya.md`. The scan took about 12 seconds; Himaya reported 3 Fix now and 6 Later, and four threat tracks At risk or covered. Details of his project stay out of this repository.
+
+What it taught about Himaya (for follow-up; nothing here is a finding about his app until he confirms it):
+- Without a profile, a public-read rule on tables whose names say they are public (for example `…_public`) ranks as Fix now. The profile's `public_tables` is the intended answer, but a first run without one should be quieter about tables named that way.
+- One check reported many places at once (admin actions that may rely on a shared check Himaya doesn't recognise). Whether those are real needs the code read; Sadiq can allow that as a separate, read-only step.
