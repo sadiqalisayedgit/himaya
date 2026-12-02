@@ -306,6 +306,13 @@ Measured on public apps built with AI app builders, read-only, judged by AI revi
   Worth a look was 11 real, 10 false. Under the old ranking Fix now would have been 25 items, 15
   real and 10 false; the new policy moved 13 real problems below Fix now. Whether to release with
   this result is the maintainer's decision.
+- Two general rules then fixed set #1's false-alarm patterns (a local placeholder database, a
+  harmless build hook), each narrowed after an independent review, and a **second sealed set** of
+  20 fresh apps was frozen and scanned once against the same marks. **It failed two marks:** Fix
+  now had 4 real items out of 6 (a placeholder key in a guide, and a real-shaped token in a
+  comment that can't be told apart from a live one), and 3 of 5 questions were pointless (one
+  app's safe rules, checked through a helper Himaya didn't follow). The old ranking would have put
+  22 items in Fix now, 9 real. v0.1 isn't released; the maintainer decides what happens next.
 
 ---
 

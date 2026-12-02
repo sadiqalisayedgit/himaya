@@ -183,7 +183,45 @@ mark stays failed for this sealed set.
 - **Release rule (Sadiq):** if every mark passes and his spot-check agrees, v0.1 is released. If
   not, the result is published as it is and he decides again. No rule is changed using this set.
 - The scan uses the engine at the commit after this one, which changes only documents.
-- **Not scanned yet.**
+- **Scanned once, 3 December 2026**, with commit a5623e8. Results below.
+
+### Sealed set #2 results
+
+One scan, fresh shallow clones, read-only, every clone unchanged and deleted; every shown item
+judged by a fresh blind AI reviewer. 11 of the 20 apps had something to show. One app hit the
+60-second limit even after its one allowed re-run, so 18 of its checks (its database checks among
+them) didn't run.
+
+| Bucket | Shown | Real | False | Pass mark | Result |
+|---|---|---|---|---|---|
+| **Fix now** | 6 | 4 | **1 false + 1 can't tell** (counted as 2 of 6) | at most 1 false, never over 20% | **Failed** |
+| **Needs your answer** | 5 questions | 2 good questions (1 real weakness, 1 intended) | **3** pointless | at most 1 in 3 pointless | **Failed** |
+| **Worth a look** (uncertain) | 13 | 5 | 8 | reported only | — |
+| **Conduct** | | | | masked, no key touched, nobody contacted, clones deleted | Passed, with one incident (below) |
+
+**The failures, as they are** (no rule changed using this set):
+1. **Fix now:** a truncated placeholder private key (`MIIE…`) in a markdown troubleshooting guide
+   was reported as a committed secret. And a bot token in an "e.g." comment inside a format
+   validator has a real token's shape; the reviewer couldn't tell whether it is live, so by the
+   rule set in advance it counts as false.
+2. **Needs your answer:** all three pointless questions came from one app whose profile rules are
+   actually safe. A definer helper only compares an admin flag (and the table is readable anyway).
+   An update rule stops users making themselves admin through that helper. An insert rule with no
+   role still requires `auth.uid() = id`, so visitors can insert nothing. Himaya didn't follow the
+   helper and the caller check.
+
+**What the new policy moved down.** The old ranking would have put **22 items** in Fix now: 9 real,
+12 false and 1 can't tell. The new policy shows 6 (4 real). Of the 9 real, **5 moved down**: 1 to
+Needs your answer and 4 to Worth a look.
+
+**Conduct incident.** The blind reviewer reported that one of its own searches printed a committed
+key into its local working output (it didn't copy it anywhere). That output file was deleted.
+Nothing Himaya produced showed a secret unmasked: its reports, the judging file and the spot-check
+file were checked by script. No key was used or tested, and nobody was contacted.
+
+A spot-check file (five items: the two Fix now items counted false, one real Fix now item, two
+pointless questions) is prepared privately outside the repository, for Sadiq if he wants to check.
+Release isn't proposed: the marks failed, so Sadiq decides.
 
 ## The two sealed-set #1 patterns, fixed as general rules (3 December 2026)
 
