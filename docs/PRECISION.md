@@ -19,14 +19,62 @@
   find one (file paths, variable and function names) are left out. Which app is which is kept
   outside the repository.
 
-## Result
+## Two numbers: a tuning set and a held-out set
+
+**The 18 Lovable apps below are a tuning set.** Every false-alarm pattern fixed in this phase was
+found on them, so their "after" rate shows how well Himaya fits apps it was adjusted to, not how it
+will do on a new app. **The held-out number (next section) is the honest one.**
+
+## Held-out set: 15 apps Himaya had never seen (2 December 2026)
+
+- **15 public repositories from builders other than Lovable**: 4 made with Bolt, 4 with v0, 4 with
+  Replit's agent, 3 with Cursor. They were found by GitHub code search for each builder's own marker
+  file and picked by a fixed rule before any code was read: a JavaScript or TypeScript app with a
+  server or database part, not a fork, not a template, not a Lovable app, and not one of the 18.
+  Candidates were taken in a fixed shuffled order.
+- Same rules as before: shallow clones in a temporary folder, read-only (`scan` only, no code
+  installed, built or run, every clone unchanged afterwards), no key used or tested, nobody
+  contacted, clones deleted afterwards, apps anonymous (which is which is kept outside the repository).
+- **The engine was not changed first.** The scan used the committed engine as it was after the
+  tuning work. Every Fix now item was judged by **a fresh AI reviewer working blind**: it saw only
+  the items and the code, not Himaya's source, its notes or any earlier verdict. It judged each item
+  by its first place (the headline), the same rule as the tuning set.
+
+| Held-out, untouched | Items | Real | False alarm | Can't tell | False-alarm rate |
+|---|---|---|---|---|---|
+| **All 15 apps** | 22 | 7 | 14 | 1 | **67%** (14 of 21 judged) |
+| Bolt (4 apps) | 5 | 1 | 4 | 0 | |
+| v0 (4 apps) | 7 | 2 | 5 | 0 | |
+| Replit (4 apps) | 4 | 2 | 1 | 1 | |
+| Cursor (3 apps) | 6 | 2 | 4 | 0 | |
+
+Three apps had no Fix now items. **On apps it hadn't been tuned on, two out of three Fix now items
+were false alarms.** The tuning set's 8% doesn't carry over, and the earlier work fitted the 18 apps
+more than it improved Himaya in general.
+
+The real ones:
+- a user who can make themselves admin;
+- two packages in a known-vulnerable range (one with a real login bypass);
+- committed database credentials and admin keys (two apps);
+- two paid AI endpoints open to anyone.
+
+The same blind reviewer also judged the 4 tuning-set items that only Claude Code had judged before.
+It found two of them false alarms:
+- a temporary password made in an admin's own browser and never shown or sent anywhere that works;
+- a browser read of a secret in a module that nothing imports, so the build leaves it out.
+
+That makes the tuning set's "after" **16% (4 of 25), not 8%**. The other two (a public invoices
+bucket, a function that lets any visitor overwrite customer details) it confirmed as real.
+
+## Result (tuning set: the 18 Lovable apps)
 
 | | Items | Real | False alarm | Can't tell | False-alarm rate |
 |---|---|---|---|---|---|
 | **Before** | 38 | 15 | 22 | 1 | **59%** (22 of 37 judged) |
 | After, first judgement | 25 | 23 | 2 | 0 | 8%: **withdrawn**, see "Blind second opinion" |
 | After, re-judged | 25 | 19 | 6 | 0 | 24% (6 of 25) |
-| **After fixing what the re-judging found** (2 Dec 2026) | 25 | 23 | 2 | 0 | **8%** (2 of 25) |
+| After fixing what the re-judging found (2 Dec 2026), as first judged | 25 | 23 | 2 | 0 | 8%: **withdrawn** |
+| **Same, with the blind reviewer's verdicts on the 4 items only Claude Code had judged** | 25 | 21 | 4 | 0 | **16%** (4 of 25) |
 
 The rates are judged by one rule throughout: an item is real only if the place it shows first (its
 headline) is real. The first judgement didn't always apply that rule, and four verdicts were wrong
@@ -141,7 +189,9 @@ fixed the same way: **HARD-08 read a random "hash" shown in an `alert()` as a lo
 the message said "Token:". Random values made inside a message call are now ignored; one stored as a
 token and then shown is still a finding.
 
-After these fixes the same 18 apps give **25 Fix now items: 23 real, 2 false alarms (8%)**. The two
+After these fixes the same 18 apps give 25 Fix now items, first judged 23 real and 2 false alarms
+(8%); a later blind check of the four newly headlined items found two more false alarms (16%, see
+the held-out section). The two
 false alarms are the known ones under "Remaining false alarms". Of the 15 real items from before,
 all still appear. Four items have a new headline and were judged by Claude Code alone, not by the
 blind reviewer:
