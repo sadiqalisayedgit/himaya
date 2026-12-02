@@ -466,6 +466,42 @@ export const pay02: Check = {
 const PAID =
   /status["']?\s*:\s*["'`](paid|completed|succeeded|captured)["'`]|\bpaid\s*:\s*true|\bis_paid\s*:\s*true/;
 
+/** Every chain in `fn` that sets a payment record to paid. */
+function paidChains(code: CodeModel, file: string, fn: Node): SupabaseChain[] {
+  const sf = code.files.get(file);
+  if (!sf) return [];
+  return supabaseChains(file, sf).filter(
+    (ch) =>
+      ch.kind === "table" &&
+      !!ch.target &&
+      PAYMENT_TABLE.test(ch.target) &&
+      within(fn, ch.node) &&
+      ch.ops.some((op) => op.name === "update" && PAID.test(op.args[0]?.getText() ?? "")),
+  );
+}
+
+/**
+ * The paid update itself made conditional on the payment's value (`.update({ status: "paid" })
+ * .eq("amount_cents", session.amount_total)`): the value must come from the payment, not from a
+ * literal or from the stored record being updated.
+ */
+function chainConditional(fn: Node, ch: SupabaseChain, what: RegExp): boolean {
+  const stored = storedRecords(fn);
+  return ch.ops.some((o) => {
+    if (o.name !== "eq" && o.name !== "ilike") return false;
+    if (!what.test(o.args[0]?.getText() ?? "")) return false;
+    const v = o.args[1];
+    if (
+      !v ||
+      Node.isStringLiteral(v) ||
+      Node.isNumericLiteral(v) ||
+      Node.isNoSubstitutionTemplateLiteral(v)
+    )
+      return false;
+    return !stored.some((n) => new RegExp(`\\b${n}\\b`).test(v.getText()));
+  });
+}
+
 /** Where `fn` sets a payment record (order, invoice, booking…) to paid. */
 function markedPaid(code: CodeModel, file: string, fn: Node): Node | null {
   const sf = code.files.get(file);
@@ -511,12 +547,8 @@ function comparedWithStored(code: CodeModel, file: string, fn: Node, what: RegEx
         within(fn, ch.node) &&
         !!ch.target &&
         PAYMENT_TABLE.test(ch.target) &&
-        // A read filtered by it, or the paid update itself made conditional on it
-        // (`.update({ status: "paid" }).eq("amount_cents", session.amount_total)`).
-        ch.ops.some((o) => o.name === "select" || o.name === "update") &&
-        ch.ops.some(
-          (o) => (o.name === "eq" || o.name === "ilike") && what.test(o.args[0]?.getText() ?? ""),
-        ),
+        ch.ops.some((o) => o.name === "select") &&
+        ch.ops.some((o) => o.name === "eq" && what.test(o.args[0]?.getText() ?? "")),
     )
   );
 }
@@ -532,9 +564,19 @@ export const pay03: Check = {
       if (skip.has(`${h.file}#${h.method}`)) continue;
       const node = markedPaid(code, h.file, h.fn);
       if (!node) continue;
-      const amount = comparedWithStored(code, h.file, h.fn, /amount|total/i);
-      const currency = comparedWithStored(code, h.file, h.fn, /currency/i);
-      if (amount && currency) continue;
+      const amountCompared = comparedWithStored(code, h.file, h.fn, /amount|total/i);
+      const currencyCompared = comparedWithStored(code, h.file, h.fn, /currency/i);
+      // Every paid update must be covered: by a comparison with the stored order, or by being
+      // conditional on the payment's own amount and currency.
+      const chains = paidChains(code, h.file, h.fn);
+      const covered = (ch: SupabaseChain) =>
+        (amountCompared || chainConditional(h.fn, ch, /amount|total/i)) &&
+        (currencyCompared || chainConditional(h.fn, ch, /currency/i));
+      const amount =
+        amountCompared || chains.every((ch) => chainConditional(h.fn, ch, /amount|total/i));
+      const currency =
+        currencyCompared || chains.every((ch) => chainConditional(h.fn, ch, /currency/i));
+      if (chains.length ? chains.every(covered) : amount && currency) continue;
       out.push(
         makeFinding(ctx, {
           checkId: "PAY-03",

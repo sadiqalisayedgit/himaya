@@ -192,6 +192,8 @@ export const CODE_FIX = {
 } as const;
 
 export const PAY_FIX = {
+  stripeTotal:
+    "Stripe's paid amount includes tax, shipping and discounts: make sure the amount you store on the order is that final total, or every real payment will stay unpaid.",
   coupons:
     "If the app has coupons or discounts, apply them on the server too, from your own table, and check each code is valid and unused.",
   webhookSecret:

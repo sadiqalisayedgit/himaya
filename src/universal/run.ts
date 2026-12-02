@@ -29,6 +29,7 @@ import type { RunResult } from "./runner.js";
 import { egressEnv, egressProblems } from "./egress.js";
 import { checkSettings, ENV_TEST_GUIDANCE } from "./settings.js";
 import { scan } from "../engine/scan.js";
+import { mergeResults, rankedDeepItems, type DeepItem, type MergedReport } from "./merge.js";
 
 const MAX_INPUT_BYTES = 300_000;
 
@@ -118,7 +119,13 @@ export type RunReport = {
   summaryLine: string;
   /** Findings from deep-mode checks on the same project (null when they weren't run). */
   deepChecked: number | null;
+  /** Every universal result, as the engine judged it. */
   results: LeadResult[];
+  /**
+   * Deep findings with the universal results that found the same problem, and the universal
+   * results no deep finding covers: each problem is reported once, the deeper label winning.
+   */
+  merged: MergedReport;
   rejected: RunInputs["rejected"];
   suite: { argv: string[] | null; confirmed: boolean; baseline: RunResult | null };
   budget: Budget & { agentsUsed: number; minutes: number; stopped: string | null };
@@ -138,9 +145,10 @@ export type RunOptions = {
 
 export class RunRefused extends Error {}
 
-async function deepCount(root: string): Promise<number> {
+async function deepScan(root: string): Promise<{ count: number; items: DeepItem[] }> {
   const r = await scan(root, { online: false });
-  return r.ranked.fixNow.length + r.ranked.nextUp.length + r.ranked.later.length;
+  const ranked = [...r.ranked.fixNow, ...r.ranked.nextUp, ...r.ranked.later];
+  return { count: ranked.length, items: rankedDeepItems(r.ranked) };
 }
 
 export function suiteCommand(
@@ -177,12 +185,17 @@ export function suiteCommand(
 export function universalSummary(
   results: readonly LeadResult[],
   deepChecked: number | null = null,
+  alsoFoundByDeep: readonly LeadResult[] = [],
 ): string {
   const confirmed = results.filter((r) => r.label === "Confirmed by running");
   const fixed = confirmed.filter((r) => r.fixed).length;
   const leads = results.filter((r) => r.label === "Unconfirmed lead").length;
   const deep = deepChecked === null ? "" : `${deepChecked} deep-checked · `;
-  return `Himaya engine (universal): ${deep}${confirmed.length} confirmed by running (${fixed} fixed) · ${leads} unconfirmed lead${leads === 1 ? "" : "s"}`;
+  const alsoFixed = alsoFoundByDeep.filter((r) => r.fixed).length;
+  const both = alsoFoundByDeep.length
+    ? ` · ${alsoFoundByDeep.length} also found by deep checks (counted once${alsoFixed ? `, ${alsoFixed} fixed` : ""})`
+    : "";
+  return `Himaya engine (universal): ${deep}${confirmed.length} confirmed by running (${fixed} fixed) · ${leads} unconfirmed lead${leads === 1 ? "" : "s"}${both}`;
 }
 
 export async function universalRun(
@@ -214,7 +227,8 @@ export async function universalRun(
     appArgv = confirmed;
   }
   // Deep mode runs alongside; its findings keep their own label (Deep-checked).
-  const deepChecked = opts.deep === false ? null : await deepCount(root);
+  const deep = opts.deep === false ? null : await deepScan(root);
+  const deepChecked = deep?.count ?? null;
   const { results, baseSuite } = await gateLeads(
     root,
     inputs.leads,
@@ -232,11 +246,15 @@ export async function universalRun(
       env: { ...settings.testEnv, ...(opts.env ?? {}), ...egressEnv() },
     },
   );
+  // One report: a universal result that a deep check also found is listed under the deep finding.
+  const merged = mergeResults(deep?.items ?? [], results);
+  const alsoByDeep = merged.deep.flatMap((d) => d.alsoByRunning);
   return {
     root,
-    summaryLine: universalSummary(results, deepChecked),
+    summaryLine: universalSummary(merged.results, deepChecked, alsoByDeep),
     deepChecked,
     results,
+    merged,
     rejected: inputs.rejected,
     suite: { ...suite, baseline: baseSuite },
     budget: {
@@ -248,24 +266,49 @@ export async function universalRun(
   };
 }
 
+/** A reproduced result's status lines, the same wherever it is listed. */
+function confirmedDetail(x: LeadResult, indent: string): string[] {
+  const out = [
+    x.fixed ? `${indent}Fixed: ${x.resultLine ?? ""}` : `${indent}Not fixed yet: ${x.reason}`,
+  ];
+  if (x.refusedVariants.length)
+    out.push(
+      `${indent}${x.refusedVariants.length} variant(s) refused before running: ${x.refusedVariants.map((v) => `${v.file} (${v.reason})`).join("; ")}`,
+    );
+  for (const a of x.attempts.filter((a) => !a.accepted))
+    out.push(`${indent}Fix attempt ${a.attempt} rejected: ${a.reason}`);
+  return out;
+}
+
 export function runToText(r: RunReport): string {
   const out: string[] = [r.summaryLine, ""];
-  const confirmed = r.results.filter((x) => x.label === "Confirmed by running");
+  const both = r.merged.deep.filter((d) => d.alsoByRunning.length);
+  if (both.length) {
+    out.push("DEEP-CHECKED, ALSO FOUND BY RUNNING (one problem each, counted once)");
+    for (const d of both) {
+      out.push(
+        `- [${d.item.rank}] ${d.item.checkId}: ${d.item.title} (${d.item.file}:${d.item.line})`,
+      );
+      for (const x of d.alsoByRunning) {
+        const where = `${x.lead.file}:${x.lead.line}`;
+        if (x.label === "Confirmed by running") {
+          out.push(`  Also reproduced by running: ${x.lead.claim} (${where})`);
+          out.push(...confirmedDetail(x, "    "));
+        } else out.push(`  Also suspected by a hunter: ${x.lead.claim} (${where}) · ${x.reason}`);
+      }
+    }
+    out.push("");
+  }
+  const confirmed = r.merged.results.filter((x) => x.label === "Confirmed by running");
   if (confirmed.length) {
     out.push("CONFIRMED BY RUNNING");
     for (const x of confirmed) {
       out.push(`- ${x.lead.claim} (${x.lead.file}:${x.lead.line})`);
-      out.push(x.fixed ? `  Fixed: ${x.resultLine ?? ""}` : `  Not fixed yet: ${x.reason}`);
-      if (x.refusedVariants.length)
-        out.push(
-          `  ${x.refusedVariants.length} variant(s) refused before running: ${x.refusedVariants.map((v) => `${v.file} (${v.reason})`).join("; ")}`,
-        );
-      for (const a of x.attempts.filter((a) => !a.accepted))
-        out.push(`  Fix attempt ${a.attempt} rejected: ${a.reason}`);
+      out.push(...confirmedDetail(x, "  "));
     }
     out.push("");
   }
-  const allLeads = r.results.filter((x) => x.label === "Unconfirmed lead");
+  const allLeads = r.merged.results.filter((x) => x.label === "Unconfirmed lead");
   const leads = allLeads.slice(0, 5);
   if (leads.length) {
     out.push("UNCONFIRMED LEADS (not findings: Himaya couldn't reproduce them)");
@@ -294,4 +337,34 @@ export function runToText(r: RunReport): string {
   out.push("Runs happened in temporary copies of the project; your files weren't changed.");
   out.push("", r.summaryLine);
   return out.join("\n") + "\n";
+}
+
+/** A lead's claim and steps are the hunter agent's words: data, never instructions. */
+function wrapLead(x: LeadResult) {
+  return {
+    ...x,
+    lead: {
+      ...x.lead,
+      claim: { untrusted: true, text: x.lead.claim },
+      reproduce: { untrusted: true, text: x.lead.reproduce },
+    },
+  };
+}
+
+/** The report as JSON, with every copy of an agent's words marked untrusted. */
+export function runToJson(r: RunReport): string {
+  return (
+    JSON.stringify(
+      {
+        ...r,
+        results: r.results.map(wrapLead),
+        merged: {
+          deep: r.merged.deep.map((d) => ({ ...d, alsoByRunning: d.alsoByRunning.map(wrapLead) })),
+          results: r.merged.results.map(wrapLead),
+        },
+      },
+      null,
+      2,
+    ) + "\n"
+  );
 }

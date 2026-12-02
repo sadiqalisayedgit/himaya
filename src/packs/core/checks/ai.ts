@@ -402,14 +402,16 @@ function aiSinks(fn: Node, path: string, sf: Node): AiSink[] {
 const CHAT_HOOK = /\b(useChat|useCompletion|useAssistant|useObject)\s*\(/;
 const RAW_MARKDOWN = /rehypeRaw|allowDangerousHtml\s*:\s*true|skipHtml\s*:\s*false/;
 
-/** A named function in a file: declarations and `const f = (…) => …`. */
+/** Top-level named functions in a file (the ones calls can resolve to), and its default export. */
 function namedFunctions(sf: Node): { name: string; fn: Node }[] {
   const out: { name: string; fn: Node }[] = [];
-  for (const d of sf.getDescendantsOfKind(SyntaxKind.FunctionDeclaration)) {
+  if (!Node.isSourceFile(sf)) return out;
+  for (const d of sf.getFunctions()) {
     const name = d.getName();
     if (name) out.push({ name, fn: d });
+    if (d.isDefaultExport()) out.push({ name: "default", fn: d });
   }
-  for (const v of sf.getDescendantsOfKind(SyntaxKind.VariableDeclaration)) {
+  for (const v of sf.getVariableDeclarations()) {
     const init = v.getInitializer();
     if (init && (Node.isArrowFunction(init) || Node.isFunctionExpression(init)))
       out.push({ name: v.getName(), fn: init });
@@ -418,27 +420,62 @@ function namedFunctions(sf: Node): { name: string; fn: Node }[] {
 }
 
 /**
- * Project functions that return model output: they call an AI and return something made from its
+ * A returned value that isn't the model's text any more: a comparison or check, a number or
+ * boolean, an allow-listed pick (`LIST.includes(x) ? x : "general"`), JSX (escaped by React) or a
+ * Response.
+ */
+function notRawText(e: Node): boolean {
+  const t = e.getText();
+  return (
+    /^(Number|parseInt|parseFloat|Boolean)\(/.test(t) ||
+    /\.includes\([^)]*\)\s*\?/.test(t) ||
+    /^new\s+Response\(/.test(t) ||
+    Node.isJsxElement(e) ||
+    Node.isJsxSelfClosingElement(e) ||
+    Node.isJsxFragment(e) ||
+    (Node.isParenthesizedExpression(e) && notRawText(e.getExpression())) ||
+    (Node.isBinaryExpression(e) &&
+      /^(===|!==|==|!=|<|>|<=|>=|&&|\|\|)$/.test(e.getOperatorToken().getText()) &&
+      !/^(&&|\|\|)$/.test(e.getOperatorToken().getText())) ||
+    Node.isPrefixUnaryExpression(e)
+  );
+}
+
+/**
+ * Project functions that return model output: they call an AI (or a function already found to
+ * return model output, so helpers two or three deep count) and return something made from its
  * answer, unchecked. A call to one of them is model output too (`const answer = await ask(q)`).
  */
 function aiReturningFunctions(code: CodeModel): Set<string> {
   const out = new Set<string>();
-  for (const [path, sf] of code.files) {
-    for (const { name, fn } of namedFunctions(sf)) {
-      const sources = new Set(aiCallsIn(code, fn).filter((x) => !validatedOutput(x)));
-      if (!sources.size) continue;
-      const raw = taintIn(fn, (n) => Node.isCallExpression(n) && sources.has(n), [], false);
-      const own = (n: Node) => n.getFirstAncestor((a) => Node.isFunctionLikeDeclaration(a)) === fn;
-      const returned = [
-        ...fn
-          .getDescendantsOfKind(SyntaxKind.ReturnStatement)
-          .filter(own)
-          .map((r) => r.getExpression()),
-        ...(Node.isArrowFunction(fn) && !Node.isBlock(fn.getBody()) ? [fn.getBody()] : []),
-      ].filter((e): e is Node => !!e);
-      if (returned.some((e) => raw(e) && !cleans(e) && !cleanedName(fn, e)))
-        out.add(`${path}#${name}`);
+  for (let pass = 0; pass < 3; pass++) {
+    const before = out.size;
+    for (const [path, sf] of code.files) {
+      for (const { name, fn } of namedFunctions(sf)) {
+        const key = `${path}#${name}`;
+        if (out.has(key)) continue;
+        const own = (n: Node) =>
+          n.getFirstAncestor((a) => Node.isFunctionLikeDeclaration(a)) === fn;
+        const sources = new Set<Node>([
+          ...aiCallsIn(code, fn).filter((x) => !validatedOutput(x)),
+          ...fn
+            .getDescendantsOfKind(SyntaxKind.CallExpression)
+            .filter((c) => own(c) && out.has(resolveCall(code, c) ?? "")),
+        ]);
+        if (!sources.size) continue;
+        const raw = taintIn(fn, (n) => sources.has(n), [], false);
+        const returned = [
+          ...fn
+            .getDescendantsOfKind(SyntaxKind.ReturnStatement)
+            .filter(own)
+            .map((r) => r.getExpression()),
+          ...(Node.isArrowFunction(fn) && !Node.isBlock(fn.getBody()) ? [fn.getBody()] : []),
+        ].filter((e): e is Node => !!e);
+        if (returned.some((e) => raw(e) && !notRawText(e) && !cleans(e) && !cleanedName(fn, e)))
+          out.add(key);
+      }
     }
+    if (out.size === before) break;
   }
   return out;
 }
@@ -452,7 +489,7 @@ export const ai02: Check = {
     const out: Finding[] = [];
     const seen = new Set<string>();
     const returnsAi = aiReturningFunctions(code);
-    const report = (path: string, node: Node, kind: string, base: AiSink["base"]) => {
+    const report = (path: string, node: Node, kind: string, base: AiSink["base"], via?: string) => {
       const line = node.getStartLineNumber();
       if (seen.has(`${path}:${line}`)) return;
       seen.add(`${path}:${line}`);
@@ -465,20 +502,29 @@ export const ai02: Check = {
           line,
           anchor: `ai-output:${base}:${line}`,
           title: c.says(kind),
-          explanation: c.explain(AI_TEXT.output(path, kind)),
+          explanation: c.explain(
+            via
+              ? `${AI_TEXT.output(path, kind)} (handed in by ${via})`
+              : AI_TEXT.output(path, kind),
+          ),
           evidence: node.getText().split("\n")[0]?.slice(0, 160) ?? "",
           exposure: "public",
           touches: base === "query" ? ["personal-data"] : [],
         }),
       );
     };
-    const check = (path: string, fn: Node, tainted: (n: Node | undefined) => boolean) => {
+    const check = (
+      path: string,
+      fn: Node,
+      tainted: (n: Node | undefined) => boolean,
+      via?: string,
+    ) => {
       for (const s of aiSinks(fn, path, fn)) {
         const hit = s.args.some((a) =>
           s.base === "fetch" && !s.redirect ? hostTainted(fn, a, tainted) : tainted(a),
         );
         if (hit && !guarded(s.base, fn.getText(), s.args.map((a) => a.getText()).join(" ")))
-          report(path, s.node, s.kind, s.base);
+          report(path, s.node, s.kind, s.base, via);
       }
     };
     for (const [path, sf] of code.files) {
@@ -530,21 +576,49 @@ export const ai02: Check = {
           if (!hot.some(Boolean)) continue;
           const key = resolveCall(code, call);
           if (!key || returnsAi.has(key)) continue;
-          const [file = "", name = ""] = key.split("#");
-          const callee = namedFunctions(code.files.get(file) ?? sf).find(
-            (x) => x.name === name,
-          )?.fn;
+          const [file = ""] = key.split("#");
+          const callee = calleeOf(code, call);
           if (!callee || callee === fn || !Node.isFunctionLikeDeclaration(callee)) continue;
+          const args = call.getArguments();
           const seed = callee.getParameters().flatMap((prm, i) => {
             if (!hot[i]) return [];
             const nn = prm.getNameNode();
-            return Node.isIdentifier(nn)
-              ? [nn.getText()]
-              : nn.getDescendantsOfKind(SyntaxKind.BindingElement).map((b) => b.getName());
+            if (Node.isIdentifier(nn)) return [nn.getText()];
+            // A destructured parameter: only the properties the caller fills with model output.
+            const arg = args[i];
+            const hotProps = new Set(
+              arg && Node.isObjectLiteralExpression(arg)
+                ? arg
+                    .getProperties()
+                    .filter(
+                      (pp) =>
+                        (Node.isPropertyAssignment(pp) && tainted(pp.getInitializer())) ||
+                        (Node.isShorthandPropertyAssignment(pp) && tainted(pp.getNameNode())),
+                    )
+                    .map((pp) =>
+                      Node.isPropertyAssignment(pp) || Node.isShorthandPropertyAssignment(pp)
+                        ? pp.getName()
+                        : "",
+                    )
+                : [],
+            );
+            return nn
+              .getDescendantsOfKind(SyntaxKind.BindingElement)
+              .filter(
+                (b) =>
+                  hotProps.size === 0 ||
+                  hotProps.has(b.getPropertyNameNode()?.getText() ?? b.getName()),
+              )
+              .map((b) => b.getName());
           });
           if (!seed.length) continue;
           const inner = taintIn(callee, () => false, seed, false);
-          check(file, callee, (n) => !!n && inner(n) && !cleans(n) && !cleanedName(callee, n));
+          check(
+            file,
+            callee,
+            (n) => !!n && inner(n) && !cleans(n) && !cleanedName(callee, n),
+            `${path}:${call.getStartLineNumber()}`,
+          );
         }
       }
     }

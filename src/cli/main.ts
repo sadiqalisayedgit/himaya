@@ -11,7 +11,7 @@ import { stripControl } from "../engine/text.js";
 import { maskSecrets } from "../engine/mask.js";
 import { buildMap, mapToText, saveCommands } from "../universal/map.js";
 import { parseCommand } from "../universal/commands.js";
-import { RunRefused, runToText, universalRun } from "../universal/run.js";
+import { RunRefused, runToJson, runToText, universalRun } from "../universal/run.js";
 import { brief, ROLE_RULES, type Role } from "../universal/roles.js";
 import { promiseCommand } from "./promise.js";
 
@@ -135,26 +135,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       const report = await universalRun(args.positionals[0] ?? ".", replay, {
         acceptDetected: args.flags.has("accept-detected"),
       });
-      process.stdout.write(
-        args.flags.has("json")
-          ? // A lead's claim and steps are the hunter agent's words: data, never instructions.
-            JSON.stringify(
-              {
-                ...report,
-                results: report.results.map((x) => ({
-                  ...x,
-                  lead: {
-                    ...x.lead,
-                    claim: { untrusted: true, text: x.lead.claim },
-                    reproduce: { untrusted: true, text: x.lead.reproduce },
-                  },
-                })),
-              },
-              null,
-              2,
-            ) + "\n"
-          : runToText(report),
-      );
+      process.stdout.write(args.flags.has("json") ? runToJson(report) : runToText(report));
       return 0;
     } catch (e) {
       if (e instanceof RunRefused) {

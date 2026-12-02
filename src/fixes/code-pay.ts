@@ -100,7 +100,11 @@ const ORDER = {
   status: "pending",
   total_paise: 249900,
   amount_cents: 249900,
+  total_cents: 249900,
+  amount: 249900,
+  total: 249900,
   currency: "INR",
+  stripe_payment_intent_id: "pi_himaya_1",
   email: USERS.a.email,
 };
 const ORDER2 = {
@@ -401,6 +405,9 @@ const STRIPE_EVENT = (
       payment_status: "paid",
       amount_total: o.amount_total ?? 249900,
       currency: o.currency ?? "inr",
+      client_reference_id: "o-1",
+      payment_intent: "pi_himaya_1",
+      metadata: { order_id: "o-1", orderId: "o-1" },
     },
   },
 });
@@ -590,8 +597,35 @@ function stripeCall(ref: HandlerRef, body: string): HarnessCall {
   };
 }
 
-/** Whether a handler takes Stripe's events (its own text names Stripe). */
-const stripeHandler = (tree: Tree, ref: HandlerRef) => /stripe/i.test(tree.text(ref.file) ?? "");
+/** A PaymentIntent event, for handlers that act on payment_intent.succeeded. */
+const STRIPE_PI_EVENT = (o: { amount_received?: number; currency?: string } = {}) => ({
+  id: "evt_pi_1",
+  object: "event",
+  type: "payment_intent.succeeded",
+  data: {
+    object: {
+      id: "pi_himaya_1",
+      object: "payment_intent",
+      status: "succeeded",
+      amount: o.amount_received ?? 249900,
+      amount_received: o.amount_received ?? 249900,
+      currency: o.currency ?? "inr",
+      metadata: { order_id: "o-1", orderId: "o-1" },
+    },
+  },
+});
+
+/**
+ * Whether a handler takes Stripe's webhooks: it checks Stripe's signature or reads Stripe's event
+ * types, not merely mentions the word (a stripe_customer_id column doesn't count).
+ */
+const STRIPE_WEBHOOK =
+  /constructEvent(Async)?\s*\(|stripe-signature|checkout\.session\.\w+|payment_intent\.\w+/;
+const stripeHandler = (tree: Tree, ref: HandlerRef) =>
+  STRIPE_WEBHOOK.test(tree.text(ref.file) ?? "");
+/** Whether a Stripe handler acts on PaymentIntents rather than Checkout Sessions. */
+const intentHandler = (text: string) =>
+  /payment_intent\.succeeded/.test(text) && !/checkout\.session/.test(text);
 
 const pay03: FixSpec = {
   checkId: "PAY-03",
@@ -612,7 +646,19 @@ const pay03: FixSpec = {
           order: Record<string, Json> = ORDER,
         ) => ({
           db: { orders: [{ ...order }] },
-          calls: [stripeCall(ref, json(STRIPE_EVENT("cs_himaya_1", o)))],
+          calls: [
+            stripeCall(
+              ref,
+              json(
+                intentHandler(tree.text(ref.file) ?? "")
+                  ? STRIPE_PI_EVENT({
+                      ...(o.amount_total === undefined ? {} : { amount_received: o.amount_total }),
+                      ...(o.currency === undefined ? {} : { currency: o.currency }),
+                    })
+                  : STRIPE_EVENT("cs_himaya_1", o),
+              ),
+            ),
+          ],
         });
         for (const [name, c] of [
           ["a 1-unit payment for a 2,499-unit order", deliverStripe({ amount_total: 100 })],
@@ -689,12 +735,14 @@ const pay03: FixSpec = {
       if (!u) return null;
       // Stripe names the paid amount amount_total (a Checkout Session) or amount_received (a
       // PaymentIntent), and writes currencies in lower case.
-      const stripe = /stripe/i.test(before);
+      const stripe = STRIPE_WEBHOOK.test(before);
       const amountField = !stripe
         ? "amount"
         : /payment_intent\./.test(before) && !/checkout\.session/.test(before)
           ? "amount_received"
           : "amount_total";
+      // Stripe writes currencies in lower case. ilike without wildcards is a case-insensitive
+      // equality here, and the value comes from a payload whose signature was already checked.
       const currency = stripe
         ? `.ilike("currency", ${u.payment}.currency ?? "")`
         : `.eq("currency", ${u.payment}.currency)`;
@@ -703,7 +751,8 @@ const pay03: FixSpec = {
       );
       edits.push({ path: ref.file, before, after: sf.getFullText() });
     }
-    return { edits, humanSteps: [PAY_FIX.review] };
+    const stripeFix = findings.some((f) => STRIPE_WEBHOOK.test(tree.text(f.location.file) ?? ""));
+    return { edits, humanSteps: [PAY_FIX.review, ...(stripeFix ? [PAY_FIX.stripeTotal] : [])] };
   },
 };
 

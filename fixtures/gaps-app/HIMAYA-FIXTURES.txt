@@ -25,3 +25,6 @@ Added after the independent review:
 - Gap 2 also: app/api/archive/route.ts (shelljs exec), app/api/ping/route.ts (exec renamed),
   app/api/history/route.ts (/bin/bash -lc). Look-alike: app/api/convert/route.ts (execFile with a
   fixed program and no shell; the file name is only an argument).
+- Gap 4 look-alikes (must NOT be flagged for AI-02): lib/ai-twins.ts and app/api/ai-twins/route.ts
+  (a number made from the answer, model text in a different argument from the one that reaches the
+  filter, and a nested function sharing a name with a top-level one).

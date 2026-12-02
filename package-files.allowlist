@@ -177,6 +177,7 @@ dist/universal/entrypoints.js
 dist/universal/gate.js
 dist/universal/manifests.js
 dist/universal/map.js
+dist/universal/merge.js
 dist/universal/parsers.js
 dist/universal/roles.js
 dist/universal/run.js
