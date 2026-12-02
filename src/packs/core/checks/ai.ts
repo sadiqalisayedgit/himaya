@@ -230,6 +230,138 @@ function quotaRefuses(code: CodeModel, fn: Node): boolean {
   });
 }
 
+const TOO_MANY = /\bstatus\s*:\s*429\b|\.status\(\s*429\s*\)|\b429\b\s*\)/;
+
+/** Names a declaration binds: `x`, or each name in `{ a, b: c }` / `[a, b]`. */
+function boundNames(d: Node): string[] {
+  if (!Node.isVariableDeclaration(d)) return [];
+  return [d.getNameNode(), ...d.getNameNode().getDescendants()]
+    .filter(Node.isIdentifier)
+    .filter((i) => {
+      const parent = i.getParent();
+      return !(Node.isBindingElement(parent) && parent.getPropertyNameNode() === i);
+    })
+    .map((i) => i.getText());
+}
+
+/** An `if` before `pos` that tests one of `names` and returns or throws. */
+function refusesOn(fn: Node, names: readonly string[], pos: number): boolean {
+  return fn
+    .getDescendantsOfKind(SyntaxKind.IfStatement)
+    .some(
+      (s) =>
+        s.getStart() < pos &&
+        REFUSES.test(s.getThenStatement().getText()) &&
+        [s.getExpression(), ...s.getExpression().getDescendants()]
+          .filter(Node.isIdentifier)
+          .some((i) => names.includes(i.getText())),
+    );
+}
+
+/** The project helpers called (awaited into a variable) before `pos`, with what they bind. */
+function helperResults(code: CodeModel, fn: Node, pos: number) {
+  return fn
+    .getDescendantsOfKind(SyntaxKind.VariableDeclaration)
+    .filter((d) => d.getStart() < pos)
+    .flatMap((d) => {
+      const init = d.getInitializer();
+      const call = init && Node.isAwaitExpression(init) ? init.getExpression() : init;
+      if (!call || !Node.isCallExpression(call)) return [];
+      const callee = calleeOf(code, call);
+      return callee ? [{ call, callee, names: boundNames(d) }] : [];
+    });
+}
+
+/**
+ * A "too many requests" refusal (429) in an `if` that compares a count or a time (`>= 5`,
+ * `.length`, `Date.now() - …`), before the first AI call: in the handler, or in a project helper
+ * that doesn't call the AI itself (passing on the provider's own 429 isn't a limit) and whose
+ * result the handler refuses on.
+ */
+function limitIf(scope: Node, before: number): boolean {
+  return scope.getDescendantsOfKind(SyntaxKind.IfStatement).some((s) => {
+    if (s.getStart() > before) return false;
+    const cond = s.getExpression().getText();
+    return (
+      TOO_MANY.test(s.getThenStatement().getText()) &&
+      /[<>]=?|\.length\b|Date\.now\(\)|getTime\(\)/.test(cond) &&
+      !/\bstatus\b/.test(cond)
+    );
+  });
+}
+
+function tooManyBefore(code: CodeModel, fn: Node): boolean {
+  const firstAi = Math.min(
+    ...aiCallsOf(code, fn).map((c) => (within(fn, c) ? c.getStart() : Number.MAX_SAFE_INTEGER)),
+    ...fn
+      .getDescendantsOfKind(SyntaxKind.CallExpression)
+      .filter((c) => {
+        const callee = calleeOf(code, c);
+        return !!callee && callee !== fn && aiCallsIn(code, callee).length > 0;
+      })
+      .map((c) => c.getStart()),
+    Number.MAX_SAFE_INTEGER,
+  );
+  if (firstAi === Number.MAX_SAFE_INTEGER) return false;
+  if (limitIf(fn, firstAi)) return true;
+  return helperResults(code, fn, firstAi).some(
+    (h) =>
+      aiCallsIn(code, h.callee).length === 0 &&
+      limitIf(h.callee, Number.MAX_SAFE_INTEGER) &&
+      refusesOn(fn, h.names, firstAi),
+  );
+}
+
+/**
+ * An API key from a request header, checked by a project helper that looks it up in a table
+ * (`const { data } = await db.from(…).select(…).eq(col, key)…`) and refuses with 401/403 in an
+ * `if` on that result, with the handler refusing on the helper's answer before the AI call. The
+ * public `apikey` and `authorization` headers don't count.
+ */
+function keyHelperRefuses(code: CodeModel, fn: Node): boolean {
+  const firstAi = Math.min(
+    ...aiCallsOf(code, fn).map((c) => c.getStart()),
+    Number.MAX_SAFE_INTEGER,
+  );
+  const keys = fn
+    .getDescendantsOfKind(SyntaxKind.VariableDeclaration)
+    .filter((d) => {
+      const m = /headers\.get\(\s*["'`]([^"'`]+)["'`]\s*\)/.exec(
+        d.getInitializer()?.getText() ?? "",
+      );
+      const header = (m?.[1] ?? "").toLowerCase();
+      return /(key|token)/.test(header) && !/^(apikey|authorization)$/.test(header);
+    })
+    .map((d) => d.getName());
+  if (!keys.length) return false;
+  return helperResults(code, fn, firstAi).some((h) => {
+    const arg = h.call.getArguments()[0]?.getText() ?? "";
+    if (!keys.includes(arg) || !refusesOn(fn, h.names, firstAi)) return false;
+    const params =
+      Node.isFunctionDeclaration(h.callee) ||
+      Node.isArrowFunction(h.callee) ||
+      Node.isFunctionExpression(h.callee)
+        ? h.callee.getParameters().map((p) => p.getName())
+        : [];
+    const first = params[0];
+    if (first === undefined) return false;
+    const body = h.callee.getText();
+    const lookup = new RegExp(
+      `(?:const|let)\\s+\\{[^}]*?(?:data\\s*:\\s*)?(\\w+)[^}]*\\}\\s*=\\s*await[^;]*?\\.select\\([^;]*?\\.eq\\(\\s*["'\`][\\w.]+["'\`]\\s*,\\s*${first}\\s*\\)`,
+    ).exec(body);
+    const found = lookup?.[1];
+    return (
+      !!found &&
+      // `if (!found)` or `if (error || !found)`: refusing when any part is true; never `&&`.
+      [...body.matchAll(/if\s*\(([^{;]*)\)\s*\{?[^;]*?\b(401|403)\b/g)].some(
+        (c) =>
+          new RegExp(`(^|\\|\\|)\\s*!\\s*${found}\\s*(\\|\\||$)`).test((c[1] ?? "").trim()) &&
+          !/&&/.test(c[1] ?? ""),
+      )
+    );
+  });
+}
+
 export const ai01: Check = {
   id: "AI-01",
   run(ctx) {
@@ -245,8 +377,8 @@ export const ai01: Check = {
       if (!calls.length) continue;
       // Admin-only actions aren't open to anyone: only the owner's team can run up the bill.
       if (checksAdmin(code, helpers, h.fn)) continue;
-      const loggedIn = checksLogin(code, helpers, h.fn);
-      const limited = limitsIn(code, h.fn) || quotaRefuses(code, h.fn);
+      const loggedIn = checksLogin(code, helpers, h.fn) || keyHelperRefuses(code, h.fn);
+      const limited = limitsIn(code, h.fn) || quotaRefuses(code, h.fn) || tooManyBefore(code, h.fn);
       const capped = capRefuses(code, h.fn);
       const tokens = calls.every((x) => TOKEN_CAP.test(x.getText()));
       const url = routeUrl(h.file);

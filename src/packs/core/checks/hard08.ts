@@ -4,6 +4,7 @@
  * with md5/sha1/sha256, jwt.decode where jwt.verify is needed, jwt.verify without fixed
  * algorithms, signing secrets written in code, and secrets compared with ===. Text only.
  */
+import { viteBundle } from "../../nextjs/checks/sec01.js";
 import type { Check } from "../../../engine/packs.js";
 import type { Finding } from "../../../engine/finding.js";
 import type { Severity } from "../../../engine/checks-list.js";
@@ -31,6 +32,13 @@ const DEMO_LIST =
   /\b(const|let|var)\s+(simulated|mock|fake|dummy|demo)[A-Z_]?\w*(Users?|Accounts?)\s*(:[^=]+)?=\s*\[/;
 const REAL_AUTH =
   /from\s+["'`][^"'`]*(supabase|bcrypt|argon2|jsonwebtoken|jose|prisma|firebase|next-auth|@auth\/|lucia|clerk|drizzle|mongoose|pg)["'`/]/;
+/**
+ * IDs a browser makes for itself (a chat or request session), as opposed to values that let
+ * someone else in (an invite, a reset link, a password), which stay serious wherever they're made.
+ */
+const BROWSER_ID =
+  /^`?(?!.*(pass|reset|invite|otp|magic|coupon|voucher|secret|api_?key|verification))[\w$]*(session|conversation|chat|request|trace|device|client)_?id`?$/i;
+
 /** A token labelled as made up: `mock_token_${…}`, `"fake-" + …`. */
 const DEMO_VALUE = /["'`](mock|fake|dummy|demo)[_-]/i;
 
@@ -135,14 +143,37 @@ function hitsIn(text: string, verifiesAnywhere: boolean): Hit[] {
       hash &&
       line.includes(hash[0].split("(")[0] ?? "") &&
       /pass(word|wd)?|\bpwd\b/i.test(hash[2] ?? "")
-    )
+    ) {
+      // Checking old fast hashes while new passwords use a slow one: the value is only compared,
+      // never written, and the same file uses scrypt, argon2, bcrypt or PBKDF2.
+      const name = assignedName(line, line.search(/createHash|\b(md5|sha1)\(/));
+      const after = lines.slice(i + 1, i + 6).join("\n");
+      const pw = (hash[2] ?? "").trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const plain = text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, "");
+      const before = lines.slice(Math.max(0, i - 3), i + 1).join("\n");
+      const legacyCheck =
+        // A slow hash of the same password elsewhere in the file (not in a comment, not a key).
+        pw !== "" &&
+        new RegExp(
+          `(scrypt(Sync|Async)?|pbkdf2(Sync)?|argon2\\.hash|bcrypt\\.hash(Sync)?)\\s*\\(\\s*${pw}\\b`,
+        ).test(plain) &&
+        // Only for hashes in the old format.
+        /\{64\}|\{40\}|\{32\}|length\s*===?\s*(64|40|32)|legacy|startsWith\(/i.test(before) &&
+        name !== null &&
+        new RegExp(
+          `(timingSafe\\w*\\([^)]*\\b${name}\\b|\\b${name}\\s*[!=]==?|[!=]==?\\s*${name}\\b)`,
+        ).test(after) &&
+        !new RegExp(
+          `(insert|update|upsert|set|values|create)\\s*\\([^)]*\\b${name}\\b|:\\s*${name}\\b|[{,]\\s*${name}\\s*[,}]`,
+        ).test(after);
       out.push({
         kind: "passwordHash",
         line: i + 1,
         detail: hash[1] ?? HARD_TEXT.fastHash,
-        severity: "high",
-        reason: HARD_TEXT.passwordsAtRisk,
+        severity: legacyCheck ? "low" : "high",
+        reason: legacyCheck ? HARD_TEXT.legacyHashCheck : HARD_TEXT.passwordsAtRisk,
       });
+    }
     // A signature compared with ===.
     const cmp =
       /([\w$.[\]"']*(signature|hmac|digest|secret|apiKey|api_key|token)\w*)\s*(!==?|===?)\s*([\w$.[\]]+)/i.exec(
@@ -207,9 +238,32 @@ export const hard08: Check = {
     const verifiesAnywhere = files.some((f) =>
       /\bjwt\.verify\(|\bjwtVerify\(/.test(ctx.text(f.path) ?? ""),
     );
+    const code = ctx.code();
+    // A Vite app's client may live outside src/ (client/src/…): follow the bundle from index.html.
+    const bundle = ctx.discovered.vite.present ? viteBundle(ctx, code) : null;
+    // Modules server code imports: a value made there may be made on the server.
+    const serverSide = new Set<string>();
+    const queue = [...code.files.keys()].filter(
+      (p) =>
+        /^(server|api|backend|supabase\/functions)\/|(^|\/)(app|pages)\/api\/|(^|\/)route\.[cm]?[jt]s$|\.server\.[cm]?[jt]sx?$/.test(
+          p,
+        ) || code.directives.get(p)?.has("use server") === true,
+    );
+    while (queue.length) {
+      const next = queue.pop();
+      if (next === undefined || serverSide.has(next)) continue;
+      serverSide.add(next);
+      for (const e of code.imports) if (e.from === next && !e.typeOnly) queue.push(e.to);
+    }
     for (const f of files) {
       const text = ctx.text(f.path);
       if (!text) continue;
+      // Made in the visitor's own browser: nobody else can see that browser's generator.
+      const browserMade =
+        !serverSide.has(f.path) &&
+        (code.clientReachable.has(f.path) ||
+          bundle?.has(f.path) === true ||
+          /^\s*["']use client["']/.test(text));
       const seen = new Set<string>();
       const demoFile = DEMO_LIST.test(text) && !REAL_AUTH.test(text);
       for (const hit of hitsIn(text, verifiesAnywhere)) {
@@ -238,9 +292,11 @@ export const hard08: Check = {
             ...(hit.kind === "guessable" &&
             (demoFile || DEMO_VALUE.test(text.split("\n")[hit.line - 1] ?? ""))
               ? { severity: "low" as const, severityReason: HARD_TEXT.demoCode }
-              : hit.severity
-                ? { severity: hit.severity, severityReason: hit.reason ?? "" }
-                : {}),
+              : hit.kind === "guessable" && browserMade && BROWSER_ID.test(hit.detail)
+                ? { severity: "low" as const, severityReason: HARD_TEXT.browserMade }
+                : hit.severity
+                  ? { severity: hit.severity, severityReason: hit.reason ?? "" }
+                  : {}),
           }),
         );
       }

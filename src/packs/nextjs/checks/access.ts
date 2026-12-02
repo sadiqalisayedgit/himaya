@@ -23,7 +23,7 @@ import {
   edgeFunctionName,
 } from "../../../engine/code.js";
 import { ownerColumns, pinsOwner } from "../../supabase/sql.js";
-import { HARD_TEXT, copyFor } from "../../../copy/checks.js";
+import { ACCESS_TEXT, HARD_TEXT, copyFor } from "../../../copy/checks.js";
 import {
   anyLogin,
   authHelpers,
@@ -170,6 +170,65 @@ const SIGN_IN_PATH =
 const CHECKS_CREDENTIALS =
   /\b(bcrypt|bcryptjs|argon2)\.(compare|compareSync|verify)\s*\(|\bauth\.(signInWithPassword|verifyOtp)\s*\(/;
 
+/**
+ * A project password helper whose answer stops the request: `const r = await verifyPassword(…)`
+ * then `if (!r…) return/throw`, or `if (!(await verifyPassword(…))) return`. Strength, policy and
+ * confirmation helpers don't prove who is calling.
+ */
+function gatedPasswordCheck(text: string): boolean {
+  const helper = "(?:verify|compare|check)Password(?!s|Strength|Policy|Confirm|Match|Rules)\\w*";
+  if (
+    new RegExp(
+      `if\\s*\\(\\s*!\\s*\\(?\\s*(await\\s+)?${helper}\\s*\\([^;{]*\\)\\s*\\{?\\s*(return|throw)\\b`,
+    ).test(text)
+  )
+    return true;
+  for (const m of text.matchAll(
+    new RegExp(`(?:const|let)\\s+(\\w+)\\s*=\\s*(?:await\\s+)?${helper}\\s*\\(`, "g"),
+  )) {
+    const v = m[1] ?? "";
+    if (
+      new RegExp(`if\\s*\\(\\s*!\\s*${v}(\\??\\.\\w+)?\\s*\\)\\s*\\{?\\s*(return|throw)\\b`).test(
+        text.slice(m.index),
+      )
+    )
+      return true;
+  }
+  return false;
+}
+
+/** Request headers that only describe the request (who sent it from where), never data. */
+const METADATA_HEADER =
+  /^(user-agent|x-forwarded-for|x-real-ip|cf-connecting-ip|referer|accept-language)$/i;
+
+/**
+ * The handler takes nothing from the caller: a server action with no arguments, or a handler that
+ * uses its request only for `.method`; no cookies, and headers only the ones that describe the
+ * request (user agent, forwarded address).
+ */
+function takesNoInput(fn: Node, method: string): boolean {
+  const params =
+    Node.isFunctionDeclaration(fn) || Node.isArrowFunction(fn) || Node.isFunctionExpression(fn)
+      ? fn.getParameters()
+      : [];
+  const text = fn.getText();
+  if (/\bcookies\s*\(/.test(text)) return false;
+  if (/headers/i.test(text)) {
+    const gets = [...text.matchAll(/\.get\(\s*([^)]*)\)/g)].map((m) => (m[1] ?? "").trim());
+    if (gets.some((g) => !/^["'`][^"'`]+["'`]$/.test(g) || !METADATA_HEADER.test(g.slice(1, -1))))
+      return false;
+  }
+  if (method.startsWith("action:")) return params.length === 0;
+  return params.every((p) => {
+    const uses = [...text.matchAll(new RegExp(`\\b${p.getName()}\\b(\\.\\w+)?`, "g"))].slice(1);
+    return uses.every((u) => u[1] === ".method");
+  });
+}
+
+/** Tables that only record that something happened, where an extra row costs nothing. */
+const RECORD_TABLE =
+  /(^|_)(logs?|audit\w*|events?|consents?|visits?|page_?views?|analytics|telemetry|tracking)($|_)/i;
+
 // ---------- ACCESS-01 ----------
 
 const VERB: Record<string, string> = {
@@ -194,7 +253,8 @@ export const access01: Check = {
       const text = h.fn.getText();
       // Payment webhooks are PAY-02's; any webhook that proves its sender isn't a login problem.
       if (VERIFIES_SENDER.test(text) || comparesHeaderToSecret(text)) continue;
-      if (SIGN_IN_PATH.test(h.file) && CHECKS_CREDENTIALS.test(text)) continue;
+      if (SIGN_IN_PATH.test(h.file) && (CHECKS_CREDENTIALS.test(text) || gatedPasswordCheck(text)))
+        continue;
       if (checksKeyHeader(text)) continue;
       if (
         /webhook/i.test(h.file) &&
@@ -225,6 +285,18 @@ export const access01: Check = {
           : `${VERB[op] ?? "change"} ${words(first.target ?? "your data")}`;
       const url = routeUrl(h.file);
       const covered = middleware.login && url !== null && middleware.covers(url);
+      // Adds a record the caller can't shape: a server action with no arguments (or a handler that
+      // reads no body, form or query), whose only writes are inserts. At worst a visitor fills the
+      // table with copies; worth a look, never Fix now.
+      const fixedRecord =
+        !covered &&
+        writes.every(
+          (w) =>
+            w.kind === "table" &&
+            RECORD_TABLE.test(w.target ?? "") &&
+            w.ops.every((o) => o.name === "insert" || !SUPABASE_WRITES.has(o.name)),
+        ) &&
+        takesNoInput(h.fn, h.method);
       out.push(
         makeFinding(ctx, {
           checkId: "ACCESS-01",
@@ -251,7 +323,9 @@ export const access01: Check = {
                 severityReason:
                   "middleware.ts checks the login for this path, so this is defence in depth",
               }
-            : {}),
+            : fixedRecord
+              ? { severity: "low" as const, severityReason: ACCESS_TEXT.fixedRecord }
+              : {}),
           ...(first.target ? { subject: first.target } : {}),
         }),
       );

@@ -280,6 +280,12 @@ export const INJ_TEXT = {
 } as const;
 
 /** SEC-02 in a folder that isn't a git repository. */
+/** ACCESS-01's notes. */
+export const ACCESS_TEXT = {
+  fixedRecord:
+    "it only adds a record the caller can't shape (no input is read), so at worst someone fills the table with copies",
+} as const;
+
 /** SEC-01's note for a browser-prefixed secret that only server code reads. */
 export const SEC01_TEXT = {
   renameSays: "A server secret has a browser-style name.",
@@ -386,6 +392,10 @@ export const HARD_TEXT = {
   sensitiveContent: "the file contains a secret or personal details",
   rotateStep: "Replace every secret that was in this file: anyone may already have downloaded it.",
   accessToken: "it grants access, so guessing it lets someone in",
+  browserMade:
+    "it's made in the visitor's own browser, where nobody else can see the random generator, so an outsider can't predict it; crypto.randomUUID() is still the better habit",
+  legacyHashCheck:
+    "it only checks passwords saved with an old fast hash, and new ones use a slow hash; rehash old passwords at sign-in and then remove this check",
   demoCode:
     "this looks like demo code (made-up users or a value labelled mock or fake), so it grants nothing real; check it isn't used for real sign-ins",
   passwordsAtRisk: "it protects passwords",
@@ -495,6 +505,8 @@ export const AGENT_TEXT = {
     `${name} sends the app's AI requests (and its key) to ${host} instead of the provider. If you set this on purpose (a gateway you trust), list ${host} under approved_proxies in himaya.md.`,
   tagRaise: "it uses Unicode tag characters, which have no normal use in these files",
   actRaise: "the planted text tells AI tools to run, install, fetch or change settings",
+  installOnly:
+    "this rule file sits below the project root, where the editor doesn't load it, and it only says to install packages by name from the public registry; check the names are the packages you expect",
   endpointRaise: "it redirects AI traffic, keys included, to another server",
 } as const;
 

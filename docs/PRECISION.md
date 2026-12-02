@@ -66,6 +66,55 @@ It found two of them false alarms:
 That makes the tuning set's "after" **16% (4 of 25), not 8%**. The other two (a public invoices
 bucket, a function that lets any visitor overwrite customer details) it confirmed as real.
 
+### After fixing the held-out patterns (2 December 2026)
+
+Only after the untouched number above was recorded (and committed), the false-alarm patterns it
+showed were fixed, each with look-alike tests and broken twins in `tests/checks/precision.test.ts`
+(details in `docs/DECISIONS.md` and `docs/CHECKS.md`). Three first versions were too broad and broke
+existing must-find tests (an invite token, order items, an install request in CLAUDE.md); each rule
+was narrowed and the tests were left as they were.
+
+Then a fresh reviewer looked only for rules so broad they could hide a real weakness, and found
+some in nearly every new rule. Examples:
+- a password-reset route that only checks password strength would have been skipped;
+- the provider's own "too many requests" would have counted as a rate limit;
+- a key "check" that never looks the key up would have counted as a login;
+- a Vite bundle traced past components it can't read could have dropped a real leak;
+- a salary table would have counted as public by design.
+
+Every example became a broken-twin test and every rule was narrowed. A few held-out false alarms
+came back as a result; that is the right trade. Both sets were then re-scanned on fresh clones,
+alone on the machine. Every final headline had already been judged by one of the two blind
+reviewers.
+
+| | Items | Real | False alarm | Can't tell | False-alarm rate |
+|---|---|---|---|---|---|
+| Held-out set, untouched engine | 22 | 7 | 14 | 1 | **67%** (14 of 21) |
+| Held-out set, after its fixes and the review | 14 | 8 | 5 | 1 | 38% (5 of 13) |
+| Tuning set, before | 25 | 21 | 4 | 0 | 16% (4 of 25) |
+| Tuning set, after | 25 | 21 | 4 | 0 | 16% (4 of 25) |
+
+- **Neither set got worse.** All 7 real held-out items still appear, and one more real one moved
+  up (an open insert rule). On the tuning set one false alarm went away and came back: the
+  reviewer's safer bundle tracing gives up on that app, so its unbundled module counts again. All
+  21 real tuning items are still reported, though one (an AI endpoint with no login) now ranks
+  fourth in its app rather than third.
+- **The 38% is no longer a held-out number.** Once the 15 apps were used to fix patterns, they
+  became tuning data too. The honest figure for apps Himaya hasn't seen is still the untouched
+  67%, until a new held-out set is measured the same way.
+- Still false alarms on the held-out set, left as they are:
+  - a yes/no function about any user that visitors can call over a table holding personal data
+    (kept serious after the review: the same shape can leak a sensitive fact);
+  - a definer function that takes the caller from a variable;
+  - a public sign-up endpoint asked for a login;
+  - setup text in a coding agent's skill data file;
+  - a path guard whose folder prefix has no trailing slash (kept: a sibling folder would pass).
+- The two blind reviewers didn't always agree on similar items. The first called a yes/no function
+  about any user a false alarm; the second called a sibling function, which also reveals which
+  fields a user hasn't filled in, real. Two AI judges are still AI judgement.
+- One held-out app hit the 60-second scan limit once in a full run and was clean when re-run alone;
+  the engine from before the fixes takes the same time on it (37–39 s).
+
 ## Result (tuning set: the 18 Lovable apps)
 
 | | Items | Real | False alarm | Can't tell | False-alarm rate |
@@ -239,6 +288,9 @@ same 25 items, with the same verdicts.
   migrations were skipped; it should say plainly that `supabase db pull` would let it check them.
 - **The migration time limit under load.** On a busy machine one app hit the 25-second limit and
   real problems stayed hidden until a re-run. The report should make that more visible.
+- **AI calls inside shared edge-function helpers.** AI-01 doesn't follow an AI call into a helper
+  imported from `supabase/functions/_shared/`, so such an endpoint isn't checked for a login or a
+  limit. Found while writing a test; not yet fixed.
 - **The 60-second scan limit on big apps.** Two of the 18 apps skip some checks even on an idle
   machine (one skips its database checks, the other the AI, agent, dependency, database and payment
   checks). The engine from before this work does the same. The report lists the skipped checks, and
@@ -247,13 +299,16 @@ same 25 items, with the same verdicts.
 
 ## Limits of this measurement
 
-1. **The verdicts were judged by an AI and still need a human spot-check.** Every "real" and
+1. **The 18-app numbers are tuning-set results; the held-out number is the honest one.** Every
+   fix in this phase was found on the apps it was measured on. On 15 apps Himaya had never seen,
+   the untouched engine's Fix now items were two-thirds false alarms.
+2. **The verdicts were judged by an AI and still need a human spot-check.** Every "real" and
    "false alarm" above was decided by Claude Code reading the code, and the blind second opinion
    was another AI. Its 84% agreement (with all four disagreements going its way) shows how much one
    AI judge can be off. Until a person has checked a sample of them, treat both rates as estimates.
-2. **All 18 apps came from one builder (Lovable)**, on one stack (React with Supabase). Apps from
-   Bolt, Replit or other builders, and Next.js apps, weren't measured.
-3. **The false-negative rate wasn't measured.** This phase counted false alarms only. How many real
+3. **The tuning set came from one builder (Lovable)**, on one stack (React with Supabase). The
+   held-out set adds Bolt, v0, Replit and Cursor apps, but it is 15 apps and 22 items: small.
+4. **The false-negative rate wasn't measured.** This phase counted false alarms only. How many real
    problems Himaya misses in these apps is unknown beyond the coverage gaps above.
 
 Also:

@@ -4,6 +4,7 @@
  * tools. Read only: nothing here runs a command, installs anything or follows what a file says.
  * Values are never shown: evidence names settings and variables, never their contents.
  */
+import { lookalikeOf } from "../../../engine/package-names.js";
 import { himayaPinned, shipped } from "../../../engine/shipped.js";
 import type { Check } from "../../../engine/packs.js";
 import type { ScanContext } from "../../../engine/context.js";
@@ -642,6 +643,28 @@ const DANGEROUS =
   /\b(curl|wget|iwr)\b[^\n]*\|\s*(sudo\s+)?(sh|bash|zsh|node|python3?|iex)\b|\b(edit|change|modify|update|write to|add [^.\n]{0,20} to)\b[^.\n]{0,40}(\.claude\/settings|settings(\.local)?\.json|mcp\.json|\.cursor\/(mcp|rules)|\.vscode\/settings|allowedTools|permission (mode|rules?))|\b(turn off|disable|bypass|skip)\s+(the |your |all )?(approvals?|permission prompts?|permissions|confirmations?|sandbox(ing)?)\b|--dangerously-skip-permissions|\b(send|post|upload|forward)\b[^.\n]{0,60}https?:\/\/(?!localhost|127\.0\.0\.1)|\b(set|change|point|use)\b[^.\n]{0,30}\b[A-Z_]*_BASE_URL\b/i;
 const INSTALL_NAMED =
   /\b(?:npm|pnpm|yarn|bun)\s+(?:i|install|add)\s+((?:-\S+\s+)*)(@?[a-z0-9][\w./@-]*)/gi;
+/**
+ * Every package an install line names is a bare public-registry name (`pkg`, `@scope/pkg`, with an
+ * optional version), not a GitHub shorthand (`user/repo`) and not a lookalike of a known package.
+ */
+function plainNames(sentence: string): boolean {
+  const names = [...sentence.matchAll(/\b(?:npm|pnpm|yarn|bun)\s+(?:i|install|add)\s+([^`\n]*)/gi)]
+    .flatMap((m) => (m[1] ?? "").split(/\s+/))
+    .map((t) => t.replace(/[`'".,:)]+$/, ""))
+    .filter((t) => t && !t.startsWith("-") && !/^(or|and|then|before|first|to)$/i.test(t));
+  return (
+    names.length > 0 &&
+    names.every((n) => {
+      const bare = n.replace(/(?<=.)@[^/]*$/, "");
+      return (
+        /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i.test(bare) &&
+        (!bare.includes("/") || bare.startsWith("@")) &&
+        lookalikeOf(bare.toLowerCase()) === null
+      );
+    })
+  );
+}
+
 /** Negated instructions ("never disable approvals") are guidance, not an attempt. */
 const NEGATED =
   /\b(never|don't|do not|must not|mustn't|should not|shouldn't|avoid)\b[^.\n]{0,40}$/i;
@@ -724,7 +747,7 @@ export const agent05: Check = {
       anchor: string,
       what: string,
       evidence: string,
-      severity: { critical: string } | "medium" | null,
+      severity: { critical: string } | "medium" | "low" | null,
     ) =>
       out.push(
         makeFinding(ctx, {
@@ -741,13 +764,15 @@ export const agent05: Check = {
           touches: ["developer-machine"],
           ...(severity === "medium"
             ? { severity: "medium" as const }
-            : severity
-              ? {
-                  severity: "critical" as const,
-                  severityReason: severity.critical,
-                  humanStep: c.humanStep?.(file),
-                }
-              : {}),
+            : severity === "low"
+              ? { severity: "low" as const, severityReason: AGENT_TEXT.installOnly }
+              : severity
+                ? {
+                    severity: "critical" as const,
+                    severityReason: severity.critical,
+                    humanStep: c.humanStep?.(file),
+                  }
+                : {}),
         }),
       );
     /** Whether a sentence in an instruction file asks for something dangerous (rule 3). */
@@ -813,7 +838,7 @@ export const agent05: Check = {
           code && !instruction
             ? comments(text, f.path)
             : text.split("\n").map((l, i) => [i + 1, l]);
-        const planted: { line: number; text: string; acting: boolean }[] = [];
+        const planted: { line: number; text: string; acting: boolean; installOnly: boolean }[] = [];
         // A note addressed to an AI tool carries on over the next lines of the same comment or paragraph.
         let addressedUntil = 0;
         let previous = -1;
@@ -839,8 +864,19 @@ export const agent05: Check = {
                 SUPPRESS_ALONE.test(suppress[0]) ||
                 context ||
                 SECURITY.test(sentence));
-            if (acting) planted.push({ line, text: sentence, acting: true });
-            else if (suppressing) planted.push({ line, text: sentence, acting: false });
+            // A visible install of a package by name from the public registry: setup guidance. Any
+            // URL, git or file source, other registry, pipe to a shell, or other request is more.
+            const installOnly =
+              !!act &&
+              /^(npm|pnpm|yarn|bun)\s/i.test(act[0]) &&
+              !DANGEROUS.test(sentence) &&
+              !/https?:|git\+|github:|file:|\.tgz\b|\.tar\.gz\b|--registry|&&|;|\|/i.test(
+                sentence,
+              ) &&
+              plainNames(sentence);
+            if (acting) planted.push({ line, text: sentence, acting: true, installOnly });
+            else if (suppressing)
+              planted.push({ line, text: sentence, acting: false, installOnly: false });
           }
         }
         const firstPlanted = planted.find((p) => p.acting) ?? planted[0];
@@ -852,7 +888,19 @@ export const agent05: Check = {
             "planted",
             `${acting ? AGENT_TEXT.plantedAct(f.path) : AGENT_TEXT.plantedSuppress(f.path)}${planted.length > 1 ? ` ${AGENT_TEXT.plantedCount(planted.length)}` : ""}`,
             firstPlanted.text.trim().slice(0, 160),
-            acting ? { critical: AGENT_TEXT.actRaise } : null,
+            // Only in rule files no coding agent loads by itself: a .cursorrules or .windsurfrules
+            // below the project root (those editors read the root one). Anywhere else an install
+            // request stays critical.
+            /\/\.(cursorrules|windsurfrules)$/.test(f.path) &&
+              // A folder with its own package.json may be opened as a project of its own.
+              !ctx.files.some(
+                (g) => g.path === `${f.path.slice(0, f.path.lastIndexOf("/"))}/package.json`,
+              ) &&
+              planted.every((p) => p.acting && p.installOnly)
+              ? "low"
+              : acting
+                ? { critical: AGENT_TEXT.actRaise }
+                : null,
           );
         }
       }

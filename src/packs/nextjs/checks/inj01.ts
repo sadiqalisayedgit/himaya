@@ -314,9 +314,36 @@ export function guarded(kind: Kind, rawFnText: string, rawArgText: string, fileT
     );
   if (kind === "file")
     return (
-      /\.startsWith\(\s*\w*(root|base|dir|folder)\w*/i.test(fnText) &&
-      /resolve\(|normalize\(/.test(fnText)
+      (/\.startsWith\(\s*\w*(root|base|dir|folder)\w*/i.test(fnText) &&
+        /resolve\(|normalize\(/.test(fnText)) ||
+      dotDotAndPrefix(fnText, argText)
     );
+  return false;
+}
+
+/**
+ * A relative path refused when it holds `..` and when it doesn't start with a fixed folder, in an
+ * `if` that throws or returns, before it is joined into the path that is read. Both are needed: a
+ * prefix alone lets `skills/../../` out, and refusing `..` alone lets an absolute path through.
+ */
+function dotDotAndPrefix(fnText: string, argText: string): boolean {
+  // A decoded path can carry an encoded `..` past the check.
+  if (/decodeURI(Component)?\s*\(|unescape\s*\(/.test(fnText)) return false;
+  for (const m of fnText.matchAll(/\b(\w+)\.includes\(\s*["'`]\.\.["'`]\s*\)/g)) {
+    const v = m[1] ?? "";
+    // Each check in an `if` that throws or returns, joined only by `||` (an `&&` lets one side pass).
+    const ifWith = (test: string) =>
+      [...fnText.matchAll(/if\s*\(([^{;]*)\)\s*\{?\s*(throw|return)\b/g)].some(
+        (c) => new RegExp(test).test(c[1] ?? "") && !/&&/.test(c[1] ?? ""),
+      );
+    const refused = ifWith(`\\b${v}\\.includes\\(\\s*["'\`]\\.\\.["'\`]\\s*\\)`);
+    // The fixed folder ends with "/", so a sibling folder ("guides-private") doesn't match.
+    const prefixed = ifWith(`!\\s*${v}\\.startsWith\\(\\s*["'\`][\\w.@/-]*\\/["'\`]\\s*\\)`);
+    const joined =
+      new RegExp(`\\b${v}\\b`).test(argText) ||
+      new RegExp(`\\b(join|resolve)\\([^;]*?\\b${v}\\b`).test(fnText);
+    if (refused && prefixed && joined) return true;
+  }
   return false;
 }
 

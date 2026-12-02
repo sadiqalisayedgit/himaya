@@ -50,6 +50,12 @@ export const DATA_SEVERITY = {
     "It compares its rows or arguments with the signed-in caller, so it mostly works on the caller's own data.",
   definerStaffOnly:
     "It refuses anyone who isn't an admin before doing anything else, so ordinary users and visitors can't use it.",
+  definerYesNo:
+    "It only reads, takes nothing but user IDs and answers yes or no, so it reveals one fact per ID and can't be used to search.",
+  staffPublished:
+    "Only staff can change this table and it holds no contact details, so signed-in users reading it is likely how the app works.",
+  noSignInApp:
+    "Nobody signs in anywhere in this app and the table holds nothing about a person, so it is shared by design. Anyone can change it; if that matters, add sign-in.",
   viewCritical: "Visitors can read it, and it shows a sensitive table.",
   noRoleButRole:
     "The rule names no role, but only lets signed-in users with a role through (an admin check), so visitors get nothing.",

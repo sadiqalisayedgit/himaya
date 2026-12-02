@@ -71,6 +71,58 @@ export function viteExposure(config: string): {
   return { prefixes, defined, defineAll };
 }
 
+/**
+ * The modules a Vite build bundles: the `<script src>` entries of its index.html files and
+ * everything they import. Null when no entry is found or modules are imported by pattern.
+ */
+export function viteBundle(
+  ctx: Parameters<Check["run"]>[0],
+  code: ReturnType<Parameters<Check["run"]>[0]["code"]>,
+): Set<string> | null {
+  const skip = /(^|\/)(node_modules|dist|build|public|coverage)\//;
+  // Components in .vue/.svelte/.astro files aren't in the code model: their imports can't be followed.
+  if (ctx.files.some((f) => /\.(vue|svelte|astro)$/.test(f.path) && !skip.test(f.path)))
+    return null;
+  const entries: string[] = [];
+  for (const f of ctx.files) {
+    if (!/\.html$/.test(f.path) || skip.test(f.path)) continue;
+    const html = ctx.text(f.path) ?? "";
+    const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/") + 1) : "";
+    for (const m of html.matchAll(/<script[^>]*\bsrc=["']([^"']+)["']/gi)) {
+      const src = (m[1] ?? "").replace(/^\.?\//, "");
+      if (/^https?:/.test(src)) continue;
+      for (const p of [`${dir}${src}`, src]) if (code.sourceFile(p)) entries.push(p);
+    }
+  }
+  if (!entries.length) return null;
+  const deps = new Set(Object.keys(ctx.discovered.dependencies));
+  const out = new Set<string>();
+  const queue = [...entries];
+  while (queue.length) {
+    const next = queue.pop();
+    if (next === undefined || out.has(next)) continue;
+    out.add(next);
+    const text = ctx.text(next) ?? "";
+    // Anything that loads modules the import graph can't see: give up, every module counts.
+    if (/import\.meta\.glob|new\s+(Shared)?Worker\s*\(|\?worker\b|\bimport\(\s*[^"'\s)]/.test(text))
+      return null;
+    const edges = code.imports.filter((e) => e.from === next);
+    for (const m of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)["'`]([^"'`]+)["'`]/g)) {
+      const spec = m[1] ?? "";
+      if (/\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|json|html?)(\?.*)?$/.test(spec)) continue;
+      if (edges.some((e) => e.specifier === spec)) continue;
+      // An npm package is fine; a relative path or an alias (`~/`, `#/`, `@/`, or an `@scope` the
+      // project doesn't depend on) that didn't resolve means a module might be missed.
+      const scope = spec.split("/").slice(0, 2).join("/");
+      const alias =
+        /^[./~#]/.test(spec) || spec.startsWith("@/") || (spec.startsWith("@") && !deps.has(scope));
+      if (alias) return null;
+    }
+    for (const e of edges) if (!e.typeOnly) queue.push(e.to);
+  }
+  return out;
+}
+
 export const sec01: Check = {
   id: "SEC-01",
   run(ctx) {
@@ -114,10 +166,16 @@ export const sec01: Check = {
         /import\.meta\.env(?!\s*\.\s*[A-Za-z_])/.test(ctx.text(f) ?? ""),
       );
     // A prefixed name is a leak when browser code reads it; read only in server code, it's a note.
+    // In a Vite app, only modules the page's entry script imports (directly, or lazily with
+    // import()) are in the bundle; a module nothing imports is left out of the build. When the
+    // entry can't be found, or the app imports by pattern (import.meta.glob), every module counts.
+    const bundle = stack.vite ? viteBundle(ctx, code) : null;
     const inBrowser = (r: (typeof code.envReads)[number]) =>
       !r.serverOnly &&
-      (code.clientReachable.has(r.file) ||
-        (r.via === "import.meta.env" && !/^(api|server|supabase\/functions)\//.test(r.file)));
+      (bundle
+        ? bundle.has(r.file)
+        : code.clientReachable.has(r.file) ||
+          (r.via === "import.meta.env" && !/^(api|server|supabase\/functions)\//.test(r.file)));
     const readInBrowser = new Set(code.envReads.filter(inBrowser).map((r) => r.name));
     for (const read of code.envReads) {
       if (lures.has(read.name) || read.serverOnly || !secretKind(read.name)) continue;

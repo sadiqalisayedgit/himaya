@@ -21,6 +21,7 @@ import {
   pinsOwner,
   roleGated,
   staffOnlyGate,
+  hasPersonalColumns,
   policyStatement,
   tableStatement,
   visitorRoles,
@@ -47,6 +48,38 @@ function readable(table: string): string {
 
 // ---------- DATA-01 ----------
 
+/**
+ * A "table" whose only origin is a top-level `SELECT … INTO name`: almost always a variable of a
+ * `DO` block whose quoting was broken, so Postgres would have rejected the whole migration while
+ * Himaya, applying statements one by one, made the variable a table. Not a real table.
+ */
+export function madeBySelectInto(schema: Schema, name: string): boolean {
+  if (tableStatement(schema, name)) return false;
+  if (locateStatement(schema.statements, new RegExp(`create\\s+.*table[^;]*${sqlName(name)}`, "i")))
+    return false;
+  const into = locateStatement(
+    schema.statements,
+    new RegExp(`^\\s*select\\b[\\s\\S]*?\\binto\\s+(table\\s+)?${sqlName(name)}(\\s|$)`, "i"),
+  );
+  if (!into) return false;
+  // The same file declares the name as a variable inside a DECLARE section (between a DECLARE
+  // and the next BEGIN), not as a column.
+  const declared = new RegExp(
+    `(^|[;\\s])"?${name}"?\\s+(integer|int|bigint|smallint|numeric|decimal|float\\w*|real|double precision|text|varchar\\w*|uuid|boolean|bool|record|jsonb?|date|timestamp\\w*)\\b`,
+    "i",
+  );
+  let inDeclare = false;
+  for (const st of schema.statements.filter((x) => x.file === into.file)) {
+    const d = /\bdeclare\b/i.exec(st.text);
+    if (d) inDeclare = true;
+    const scope = d ? st.text.slice(d.index) : st.text;
+    const b = /\bbegin\b/i.exec(scope);
+    if (inDeclare && declared.test(b ? scope.slice(0, b.index) : scope)) return true;
+    if (b) inDeclare = false;
+  }
+  return false;
+}
+
 export const data01: Check = {
   id: "DATA-01",
   async run(ctx) {
@@ -55,6 +88,7 @@ export const data01: Check = {
     const c = copyFor("DATA-01");
     const out: Finding[] = [];
     for (const t of publicTables(schema).filter((x) => !x.rls)) {
+      if (madeBySelectInto(schema, t.name)) continue;
       // Point at the statement that left row security off: a later "disable" beats the create.
       const disabled = locateStatement(
         schema.statements,
@@ -210,6 +244,63 @@ function policyReasons(ctx: ScanContext, t: TableInfo, p: PolicyInfo): Reason[] 
   return reasons;
 }
 
+/** Columns that hold private details even in a list staff keep (salaries, health, identity). */
+const PRIVATE_DETAIL =
+  /(^|_)(full|first|last|employee|customer|patient|client|student|member|contact)_?name$|(^|_)(salary|salaries|wages?|income|diagnos[ie]s|medical\w*|health\w*|national_id|ssn|passport\w*|tax_id|iban|bank_account\w*|account_number|routing_number|mobile\w*|phone\w*|email\w*|address\w*|birth\w*|dob|gender)($|_)/i;
+
+/**
+ * Staff publish this table: it has at least one write rule, every write rule is staff-only, and it
+ * doesn't point at a table holding people's data (an order's items are about the customer).
+ */
+function staffWritten(schema: Schema, t: TableInfo): boolean {
+  const writes = schema.policies.filter(
+    (w) => w.schema === "public" && w.table === t.name && w.cmd !== "SELECT",
+  );
+  const personalParent = t.foreignKeys.some((fk) => {
+    if (fk.refSchema === "auth") return false;
+    const parent = schema.tables.find((x) => x.name === fk.refTable && x.schema === fk.refSchema);
+    return !parent || hasPersonalColumns(parent) || ownerColumns(parent).length > 0;
+  });
+  return (
+    writes.length > 0 &&
+    !personalParent &&
+    writes.every(
+      (w) =>
+        (w.cmd === "INSERT" || staffGateWith(w.qual, schema.functions, schema.policies)) &&
+        (w.cmd === "DELETE" ||
+          staffGateWith(w.withCheck ?? w.qual, schema.functions, schema.policies)),
+    )
+  );
+}
+
+/** Whether people sign in anywhere: a rule or function uses the caller, or the code signs in. */
+export function appHasSignIn(ctx: ScanContext, schema: Schema): boolean {
+  const sql = [
+    ...schema.policies.map((p) => `${p.qual ?? ""} ${p.withCheck ?? ""}`),
+    ...schema.functions.map((f) => f.source),
+  ].join("\n");
+  if (/auth\.(uid|jwt|role)\(\)|auth\.users/i.test(sql)) return true;
+  if (schema.statements.some((st) => /auth\.(uid|jwt)\(\)|references\s+auth\.users/i.test(st.text)))
+    return true;
+  // Sign-in libraries in the project's dependencies.
+  if (
+    Object.keys(ctx.discovered.dependencies).some((d) =>
+      /^(next-auth|@auth\/|@clerk\/|@supabase\/auth-ui|@supabase\/auth-helpers|@supabase\/ssr$|lucia|better-auth|firebase$|@firebase\/auth|passport|jsonwebtoken|jose$|@kinde|@workos|@stytch|@auth0\/|express-session|iron-session)/.test(
+        d,
+      ),
+    )
+  )
+    return true;
+  return ctx.files.some(
+    (f) =>
+      /\.(m?[jt]sx?|cjs|vue|svelte|astro)$/.test(f.path) &&
+      !/(^|\/)node_modules\//.test(f.path) &&
+      /\bauth\.(signIn\w*|signUp|getUser|getSession|onAuthStateChange|verifyOtp)\b|\b(getServerSession|useSession|useUser|currentUser|clerkMiddleware|withAuth|signInWith\w+|signIn|auth)\s*\(|\bjwt\.sign\s*\(|\bbcrypt\w*\.compare\s*\(|<Auth\b/.test(
+        ctx.text(f.path) ?? "",
+      ),
+  );
+}
+
 export const data02: Check = {
   id: "DATA-02",
   async run(ctx) {
@@ -218,6 +309,8 @@ export const data02: Check = {
     const c = copyFor("DATA-02");
     const tables = new Map(publicTables(schema).map((t) => [t.name, t] as const));
     const out: Finding[] = [];
+    let signIn: boolean | null = null;
+    const signInApp = () => (signIn ??= appHasSignIn(ctx, schema));
     for (const p of schema.policies.filter((x) => x.schema === "public")) {
       const t = tables.get(p.table);
       if (!t || !t.rls) continue;
@@ -233,21 +326,53 @@ export const data02: Check = {
       // Everyone reading a table that holds nothing about a person is usually public by design
       // (shop settings, closed days): worth a look, never Fix now. The profile settles it.
       const publicByDesign =
-        first.rule === 1 && p.cmd === "SELECT" && reasons.length === 1 && !isSensitive(ctx, t);
+        first.rule === 1 &&
+        p.cmd === "SELECT" &&
+        reasons.length === 1 &&
+        !isSensitive(ctx, t) &&
+        !t.columns.some((col) => PRIVATE_DETAIL.test(col.name));
+      // Signed-in users reading a list only staff can change (an exam list, a product catalogue):
+      // published content, unless it holds contact or identity details.
+      const staffPublished =
+        first.rule === 1 &&
+        p.cmd === "SELECT" &&
+        reasons.length === 1 &&
+        !visitorRoles(p) &&
+        !ctx.profile.sensitiveTables.includes(t.name) &&
+        !hasPersonalColumns(t) &&
+        !t.columns.some((col) => PRIVATE_DETAIL.test(col.name)) &&
+        staffWritten(schema, t);
+      // An app with no sign-in anywhere: everything in it is shared by design, so open rules on a
+      // table that holds nothing about a person are how it works, not a gap.
+      const noSignInApp =
+        reasons.every((r) => r.rule === 1) &&
+        !isSensitive(ctx, t) &&
+        !t.columns.some((col) => PRIVATE_DETAIL.test(col.name)) &&
+        !signInApp();
       const severity = first.form
         ? { severity: "medium" as const, severityReason: DATA02.formWhy }
         : publicByDesign
           ? { severity: "low" as const, severityReason: DATA_SEVERITY.publicByDesign(t.name) }
-          : reasons.some((r) => r.critical)
-            ? { severity: "critical" as const, severityReason: DATA02.criticalWhy }
-            : first.ownerPinned
+          : staffPublished
+            ? { severity: "low" as const, severityReason: DATA_SEVERITY.staffPublished }
+            : noSignInApp
               ? {
-                  severity: "medium" as const,
-                  severityReason: first.rolePinned
-                    ? DATA_SEVERITY.noRoleButRole
-                    : DATA_SEVERITY.noRoleButOwner,
+                  severity:
+                    p.cmd === "SELECT" || p.cmd === "INSERT"
+                      ? ("low" as const)
+                      : ("medium" as const),
+                  severityReason: DATA_SEVERITY.noSignInApp,
                 }
-              : {};
+              : reasons.some((r) => r.critical)
+                ? { severity: "critical" as const, severityReason: DATA02.criticalWhy }
+                : first.ownerPinned
+                  ? {
+                      severity: "medium" as const,
+                      severityReason: first.rolePinned
+                        ? DATA_SEVERITY.noRoleButRole
+                        : DATA_SEVERITY.noRoleButOwner,
+                    }
+                  : {};
       out.push(
         makeFinding(ctx, {
           checkId: "DATA-02",
@@ -452,7 +577,71 @@ export function helpersInMigrations(
   return [...out.values()];
 }
 
-const STAFF_ROLE = /^(admin|administrator|super_?admin|staff|moderator|manager|editor|owner)$/i;
+/** Staff roles. Not "owner": in most apps every sign-up owns their own workspace. */
+const STAFF_ROLE = /^(admin|administrator|super_?admin|staff|moderator|manager|editor)$/i;
+
+type FnText = { name: string; returns: string; source: string };
+
+/**
+ * A yes/no helper that says yes only to staff: it only reads, and either reads an admins or staff
+ * table for the caller, or reads a roles, members or permissions table (or a role column on the
+ * caller's own profile row) naming at least one staff role and no other role.
+ */
+export function staffHelper(g: FnText, policies: readonly PolicyInfo[] = []): boolean {
+  const src = g.source.replace(/--[^\n]*|\/\*[^]*?\*\//g, "");
+  // The table it reads must not let ordinary users add or change rows (adding themselves as staff).
+  for (const m of src.matchAll(/\bfrom\s+(?:[\w"]+\.)?"?(\w+)"?/gi)) {
+    const table = m[1] ?? "";
+    const selfWrite = policies.some(
+      (w) =>
+        w.table === table &&
+        w.cmd !== "SELECT" &&
+        w.cmd !== "DELETE" &&
+        !staffOnlyGate(w.withCheck ?? w.qual),
+    );
+    if (selfWrite) return false;
+  }
+  if (!/^(boolean|bool)$/i.test(g.returns.trim())) return false;
+  if (
+    /\b(insert|update|delete|truncate|merge|execute|perform|copy|create|alter|drop|grant|revoke)\b/i.test(
+      src,
+    )
+  )
+    return false;
+  const quoted = [...src.matchAll(/'([^']*)'/g)].map((q) => q[1] ?? "");
+  const onlyStaff = quoted.every((q) => q === "" || STAFF_ROLE.test(q));
+  const namesStaff = quoted.some((q) => STAFF_ROLE.test(q));
+  const callerRow = /auth\.uid\(\)/.test(src);
+  if (!callerRow || !onlyStaff) return false;
+  if (
+    /\bfrom\s+([\w."]*\.)?"?(\w+_)?(admins|administrators|admin_users|staff|staff_members|moderators)"?(\s|$)/i.test(
+      src,
+    )
+  )
+    return true;
+  if (/\bfrom\s+([\w."]*\.)?"?\w*(role|member|permission)\w*/i.test(src)) return namesStaff;
+  return (
+    /\bwhere\b[^;]*?[\w.]+\s*=\s*\(?\s*(select\s+)?auth\.uid\(\)/is.test(src) &&
+    /\w*(role|type)\w*/i.test(src) &&
+    namesStaff
+  );
+}
+
+/** A rule gate that only staff pass: a known form, or one call to a checked staff helper. */
+export function staffGateWith(
+  expr: string | null,
+  functions: readonly FnText[],
+  policies: readonly PolicyInfo[] = [],
+): boolean {
+  if (staffOnlyGate(expr)) return true;
+  const e = (expr ?? "").trim();
+  const m = /^\(?\s*(select\s+)?([\w.]+)\s*\(\s*(auth\.uid\(\)\s*)?\)\s*(as\s+\w+\s*)?\)?$/i.exec(
+    e,
+  );
+  const name = m?.[2]?.split(".").pop();
+  const g = name ? functions.find((x) => x.name === name) : undefined;
+  return !!g && staffHelper(g, policies);
+}
 
 /**
  * The function's first step refuses everyone but staff: `if not is_admin() then raise …` (or
@@ -462,6 +651,7 @@ const STAFF_ROLE = /^(admin|administrator|super_?admin|staff|moderator|manager|e
 export function refusesNonStaff(
   body: string,
   functions: readonly { name: string; returns: string; source: string }[],
+  policies: readonly PolicyInfo[] = [],
 ): boolean {
   const start = /\bbegin\b/i.exec(body);
   if (!start) return false;
@@ -487,20 +677,7 @@ export function refusesNonStaff(
     .filter((n) => !/^(auth|exists|select|coalesce)$/i.test(n) && n !== "uid" && n !== "jwt");
   return calls.every((name) => {
     const g = functions.find((x) => x.name === name);
-    if (!g) return false;
-    const src = g.source.replace(/--[^\n]*|\/\*[^]*?\*\//g, "");
-    return (
-      /^(boolean|bool)$/i.test(g.returns.trim()) &&
-      !/\b(insert|update|delete|truncate|merge|execute|perform|copy|create|alter|drop|grant|revoke)\b/i.test(
-        src,
-      ) &&
-      (/\bfrom\s+([\w."]*\.)?"?\w*(role|admin|member|permission|staff)\w*/i.test(src) ||
-        // Or a role column on the caller's own profile row, naming only staff roles.
-        (/\bwhere\b[^;]*?[\w.]+\s*=\s*\(?\s*(select\s+)?auth\.uid\(\)/is.test(src) &&
-          /\w*(role|type)\w*/i.test(src) &&
-          [...src.matchAll(/'([^']*)'/g)].some((q) => STAFF_ROLE.test(q[1] ?? "")) &&
-          [...src.matchAll(/'([^']*)'/g)].every((q) => q[1] === "" || STAFF_ROLE.test(q[1] ?? ""))))
-    );
+    return !!g && staffHelper(g, policies);
   });
 }
 
@@ -585,8 +762,28 @@ export const data05: Check = {
       // Or it starts by refusing anyone who isn't staff (`if not is_admin() then raise`), before
       // doing anything else, through a role check that only reads a roles table.
       const staffOnly =
-        !/\bexecute\b/i.test(body) && refusesNonStaff(body, [...schema.functions, ...unapplied]);
-      const low = roleAnswer || callerOnly || staffOnly;
+        !/\bexecute\b/i.test(body) &&
+        refusesNonStaff(body, [...schema.functions, ...unapplied], schema.policies);
+      // A read-only yes/no answer about a user ID (has this user finished onboarding?): it reveals
+      // one fact per ID and takes no free text, so it can't be used to search.
+      // Stable or immutable, calling no other function (a call could write), and not answering
+      // questions about a sensitive table for visitors (has_positive_test(uuid) is a leak).
+      const callsOther = [...body.matchAll(/\b([a-z_][\w.]*)\s*\(/gi)].some(
+        (m) =>
+          !/^(exists|count|coalesce|array_length|cardinality|lower|upper|btrim|trim|length|now|nullif|greatest|least|auth\.uid|auth\.role|select|in|not|and|or|values|jsonb?_\w+|to_jsonb?)$/i.test(
+            m[1] ?? "",
+          ),
+      );
+      const yesNoAboutUser =
+        f.volatility !== "v" &&
+        !callsOther &&
+        !(f.executableBy.anon && touchesSensitive(f.source)) &&
+        !writes &&
+        !/\bexecute\b/i.test(body) &&
+        /^(boolean|bool)$/i.test(f.returns.trim()) &&
+        args.length > 0 &&
+        args.every((a) => /\buuid(\s+default\b.*)?$/i.test(a));
+      const low = roleAnswer || callerOnly || staffOnly || yesNoAboutUser;
       const raise = !low && f.executableBy.anon && touchesSensitive(f.source);
       out.push(
         makeFinding(ctx, {
@@ -612,7 +809,9 @@ export const data05: Check = {
                     ? DATA_SEVERITY.definerRoleAnswer
                     : callerOnly
                       ? DATA_SEVERITY.definerCallerOnly
-                      : DATA_SEVERITY.definerStaffOnly,
+                      : staffOnly
+                        ? DATA_SEVERITY.definerStaffOnly
+                        : DATA_SEVERITY.definerYesNo,
                 }
               : {}),
           exposure: f.executableBy.anon ? "public" : "authenticated",

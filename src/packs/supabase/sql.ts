@@ -36,6 +36,11 @@ export function ownerColumns(t: TableInfo): string[] {
   ];
 }
 
+/** Holds contact or identity details (an email, a phone number, a name, a user ID). */
+export function hasPersonalColumns(t: TableInfo): boolean {
+  return t.columns.some((c) => PERSONAL_COLUMNS.test(c.name));
+}
+
 /** Sensitive: listed in the profile, or (when the profile lists nothing) holding user-specific columns. */
 export function isSensitive(ctx: ScanContext, t: TableInfo): boolean {
   if (ctx.profile.sensitiveTables.includes(t.name)) return true;
