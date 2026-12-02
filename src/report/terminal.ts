@@ -105,12 +105,13 @@ export function toTerminal(r: ScanResult, opts: { verbose?: boolean } = {}): str
   }
   if (r.ranked.worthALook.length) {
     out.push(BUCKET_TEXT.worthALookHeading);
+    out.push(BUCKET_TEXT.worthALookIntro);
     pushMore(out, r, "worth-a-look");
     r.ranked.worthALook.forEach((i, n) => {
       const f = i.findings[0];
       if (!f) return;
       out.push(`${n + 1}. ${headline(i)} (${f.location.file}:${f.location.line})`);
-      out.push(`   Why it isn't Fix now: ${BUCKET_TEXT.why[f.basis]}.`);
+      out.push(`   Why it isn't Fix now: ${f.worthALookBecause ?? BUCKET_TEXT.why[f.basis]}.`);
     });
     out.push("");
   }

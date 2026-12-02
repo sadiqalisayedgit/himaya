@@ -903,6 +903,20 @@ code-trace items 6 of 8, pattern-only items 3 of 3, and repository facts 4 of 4 
 | The engine and rules are frozen for v0.1 from the sealed-set scan on: no engine or rule change without Sadiq's approval. Guard recognition, the AI-01 shared-helper gap and test speed move to v0.2 (ROADMAP) | Sadiq's decision: the sealed-set result must describe the engine that ships. |
 | Pass marks for the sealed set are written and committed (with a timestamp) before the scan, in PRECISION.md. If any mark fails, no rule is changed using the sealed set: the result is published as it is, with the failures listed, and Sadiq decides whether to release. Fixes are measured on a new sealed set next release | Sadiq's decision: marks set after seeing results are no marks. |
 
+## Added (3 Dec 2026): the two sealed-set #1 false-alarm patterns, approved by Sadiq
+
+The engine stays frozen for v0.1 except for these two rules, which Sadiq approved as general rules
+(not sealed-set tuning), after his spot-check agreed both items were false alarms. Each was then
+narrowed after an independent review for rules that could hide a real weakness; every reviewer
+example is a broken-twin test.
+
+| Decision | Why |
+|---|---|
+| SEC-02: a committed `.env` holding only local default databases goes to Worth a look (high severity, so it doesn't block CI as critical), with the reason. Required: the whole raw text, comments included, has only connection strings to localhost, a loopback address or a one-label container name, with a default or placeholder password (never "any short password"), one host and no host or password in the query; no other credential-named value unless it's a placeholder; not a production or staging file; no compose file publishing a database port. A malformed `%` escape can't crash the check | Sealed set #1: a localhost placeholder password was in Fix now. The review found a crash that would have hidden every secret in the repository, comments and unknown names riding along, multi-host and query-string hosts, short real passwords, and "local" names that are production hosts in compose or Kubernetes; each is now handled or keeps Fix now. The copy says "points at a local database name", not "nobody can reach it". |
+| AGENT-01: a Claude Code hook that runs only the project's own build, test, lint, typecheck or format script after the agent has worked (Stop, SubagentStop, PostToolUse) is not a finding, when every step of the script starts with a known build or test tool the project depends on, arguments stay inside the project, no package-manager setting changes what runs, and no root tool config runs commands, opens connections or leaves the project | Sealed set #1: a hook running `vite build` was in Fix now. The review found local scripts (`node x.js`, `bash x.sh`), inline code, deploy and git push steps, `--prefix=..`, `--script-shell`, `.npmrc`/`.yarnrc`/`bunfig` settings, unresolved script runners, bun built-ins and the SessionStart event; all keep the finding. Residual risk, accepted: the build tool itself runs committed config and test files, which an attacker who commits the hook could also change; root configs are checked for command, network and outside-path code. |
+| The Worth a look heading says "top 5 by risk", and the report says about half of these turned out to be real when measured on public apps | Measured: 14 of 27 on apps not used for tuning (held-out 3 of 6, sealed #1 11 of 21). PRECISION.md keeps the counts current. |
+| Sealed set #2: 20 fresh apps, same rule (new shuffle seed 20261204), excluding all 53 earlier repositories and their owners; rule written 19:48 UTC and list frozen 19:53 UTC on 2 Dec 2026, SHA-256 in PRECISION.md; same pass marks, committed before its one scan | Sadiq's decision: fixes are measured on a new sealed set. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

@@ -161,6 +161,17 @@ against the code and conditions he set. **5 agree with the blind reviewer, 0 dis
 sure.** The details stay outside the repository because they quote other people's code. The pass
 mark stays failed for this sealed set.
 
+## The two sealed-set #1 patterns, fixed as general rules (3 December 2026)
+
+After Sadiq's spot-check agreed both false Fix now items were false alarms, he approved two general
+rules (details in docs/CHECKS.md and DECISIONS.md), each with broken twins and narrowed after an
+independent review: a committed `.env` holding only local default databases goes to Worth a look,
+and a Claude Code hook that only runs the project's own build or test script after the agent has
+worked is not a finding. Checked on fresh clones of both earlier sets (read-only, alone on the
+machine): **the same 47 items in the same buckets as before** on the tuning and held-out sets, so
+neither got worse (neither set had these patterns). Sealed set #1 is not re-scanned: its result
+stays as published, failed.
+
 ## Held-out set: 15 apps Himaya had never seen (2 December 2026)
 
 - **15 public repositories from builders other than Lovable**: 4 made with Bolt, 4 with v0, 4 with

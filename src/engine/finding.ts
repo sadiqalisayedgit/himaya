@@ -31,6 +31,11 @@ export type Finding = {
   basis: Basis;
   /** For a database finding: the question put to the owner ("… Is that intended?"). */
   question?: string;
+  /**
+   * Shown under Worth a look rather than Fix now, and why (a fact that is real but unlikely to
+   * matter, such as a local-only database with a default password). Never for a broken promise.
+   */
+  worthALookBecause?: string;
   /** The owner answered "intended" for an earlier version of this rule, so it is asked again. */
   answerStale?: boolean;
   fix: { available: boolean; humanStep?: string };

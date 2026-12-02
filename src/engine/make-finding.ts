@@ -33,6 +33,7 @@ export type FindingInput = {
   /** Overrides the check's usual basis (a check that mixes kinds of evidence). */
   basis?: Basis;
   question?: string;
+  worthALookBecause?: string;
 };
 
 export function makeFinding(ctx: ScanContext, i: FindingInput): Finding {
@@ -56,6 +57,7 @@ export function makeFinding(ctx: ScanContext, i: FindingInput): Finding {
     explanation: i.explanation,
     basis: i.basis ?? basisOf(i.checkId),
     ...(i.question ? { question: i.question } : {}),
+    ...(i.worthALookBecause ? { worthALookBecause: i.worthALookBecause } : {}),
     fix: { available: i.fixAvailable ?? true, ...(i.humanStep ? { humanStep: i.humanStep } : {}) },
     ...(i.subject ? { subject: i.subject } : {}),
   };

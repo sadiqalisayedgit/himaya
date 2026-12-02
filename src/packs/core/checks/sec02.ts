@@ -79,6 +79,106 @@ function configSecrets(
   }
 }
 
+/** Passwords that ship as defaults or examples with local databases. */
+const DEFAULT_PASSWORDS = new Set([
+  "",
+  "postgres",
+  "postgrespassword",
+  "password",
+  "pass",
+  "admin",
+  "root",
+  "secret",
+  "mysecretpassword",
+  "changeme",
+  "change_me",
+  "test",
+  "example",
+  "dev",
+  "local",
+  "docker",
+  "mysql",
+  "user",
+  "default",
+  "123456",
+  "12345678",
+]);
+
+/** Defaults and placeholders only: never "any short password" (isPlaceholder's length rule). */
+function defaultPassword(password: string, user: string): boolean {
+  const p = password.toLowerCase();
+  return (
+    DEFAULT_PASSWORDS.has(p) ||
+    p === user.toLowerCase() ||
+    /^(change|replace|your|example|placeholder|dummy|sample|xxx)/i.test(p)
+  );
+}
+
+/**
+ * A database connection string whose only host is this machine (localhost, a loopback address) or
+ * a local container name (one label, no dots, such as "db"), with a default or placeholder
+ * password, and nothing in its query that names another host or password.
+ */
+export function localDefaultDatabase(value: string): boolean {
+  const m =
+    /^[a-z][a-z0-9+.-]*:\/\/([^:@/\s]+):([^@/\s]*)@([^/?#\s]+)(\/[^?#\s]*)?(\?[^#\s]*)?$/i.exec(
+      value.trim(),
+    );
+  if (!m) return false;
+  const [, user = "", rawPassword = "", hostPort = "", , query = ""] = m;
+  // Several hosts, or a host or password in the query, can point somewhere else.
+  if (hostPort.includes(",") || /[?&](host|hostaddr|password|sslpassword)=/i.test(query))
+    return false;
+  const host = hostPort.replace(/:\d+$/, "");
+  let password: string;
+  try {
+    password = decodeURIComponent(rawPassword);
+  } catch {
+    // A malformed % escape: not a value Himaya can judge, so it stays a finding.
+    return false;
+  }
+  const local =
+    /^(localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|host\.docker\.internal)$/i.test(host) ||
+    /^[a-z][a-z0-9_-]*$/i.test(host);
+  return local && defaultPassword(password, user);
+}
+
+/** Names that hold a credential, whatever Himaya's name list says about them. */
+const CREDENTIAL_NAME = /KEY|TOKEN|SECRET|PASS|PWD|AUTH|CRED/i;
+
+/**
+ * The whole .env file, comments included, holds nothing but local default databases: every
+ * connection string with a password is one, and every value named like a credential is empty or
+ * a placeholder. Production and staging files never qualify.
+ */
+export function onlyLocalDefaults(path: string, text: string): boolean {
+  if (/\.env\.(prod|production|staging|stage)\b/i.test(path)) return false;
+  for (const m of text.matchAll(/[a-z][a-z0-9+.-]*:\/\/[^\s"'`]*@[^\s"'`#]*/gi))
+    if (!localDefaultDatabase(m[0])) return false;
+  for (const line of text.split("\n")) {
+    const kv = /^\s*#?\s*(export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
+    if (!kv) continue;
+    const name = kv[2] ?? "";
+    const value = (kv[3] ?? "").trim().replace(/^["']|["']$/g, "");
+    if (!value || !CREDENTIAL_NAME.test(name) || /:\/\//.test(value)) continue;
+    if (!isPlaceholder(value) || value.length < 6) {
+      if (!defaultPassword(value, "")) return false;
+    }
+  }
+  return true;
+}
+
+/** A compose file that publishes a database port to the host makes a "local" database reachable. */
+function publishesDatabasePort(ctx: Parameters<Check["run"]>[0]): boolean {
+  return ctx.files.some(
+    (f) =>
+      /(^|\/)(docker-)?compose[^/]*\.ya?ml$/i.test(f.path) &&
+      /["'\s-](\d{1,3}(\.\d{1,3}){3}:)?(5432|3306|27017|6379|1433|5433):(5432|3306|27017|6379|1433|5433)\b/.test(
+        ctx.read(f) ?? "",
+      ),
+  );
+}
+
 export const sec02: Check = {
   id: "SEC-02",
   run(ctx) {
@@ -152,6 +252,14 @@ export const sec02: Check = {
       // Outside git, a .env file is where settings belong: nothing is committed. Still noted,
       // because the folder may become a repository later.
       const envOutsideGit = !tracked && ENV_FILE.test(f.path) && !template;
+      // Every secret in the file is a database on this machine or a local container, with a
+      // default or placeholder password: a fact worth a look, not a leaked credential. Any other
+      // real key, or a database anywhere else, keeps the file in Fix now.
+      const localOnly =
+        ENV_FILE.test(f.path) &&
+        hits.every((h) => localDefaultDatabase(h.value)) &&
+        onlyLocalDefaults(f.path, text) &&
+        !publishesDatabasePort(ctx);
       const what =
         hits.length === 1
           ? `${f.path} contains ${first.label}.`
@@ -173,7 +281,13 @@ export const sec02: Check = {
           confidence: tracked ? "certain" : "likely",
           ...(envOutsideGit
             ? { severity: "low" as const, severityReason: SEC02_TEXT.envOutsideGitWhy }
-            : { humanStep: c.humanStep?.("") ?? "" }),
+            : localOnly
+              ? {
+                  severity: "high" as const,
+                  severityReason: SEC02_TEXT.localDefaultWhy,
+                  worthALookBecause: SEC02_TEXT.localDefaultWhy,
+                }
+              : { humanStep: c.humanStep?.("") ?? "" }),
         }),
       );
     }

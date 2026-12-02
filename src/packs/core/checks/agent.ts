@@ -193,6 +193,103 @@ function listedOnPurpose(ctx: ScanContext, name: string): boolean {
 }
 
 /** Himaya Guard exactly as `himaya init --guard` writes it, with Himaya pinned (CHECKS.md AGENT-01). */
+/** Events that run after the agent has worked, never as the folder opens or before each tool. */
+const AFTER_EVENTS = new Set(["Stop", "SubagentStop", "PostToolUse"]);
+/** The hook itself: one of the project's build, test, lint, typecheck or format scripts. */
+const OWN_SCRIPT =
+  /^(npm|pnpm|yarn)\s+(run\s+)?((build|test|lint|typecheck|type-check|check|format)(:[\w-]+)?)((\s+(--silent|--if-present|-s))*)\s*(2>&1)?$/;
+/** Build and test tools a script step may start with, and the package that provides each. */
+const KNOWN_TOOLS: Record<string, string> = {
+  tsc: "typescript",
+  vite: "vite",
+  vitest: "vitest",
+  jest: "jest",
+  eslint: "eslint",
+  prettier: "prettier",
+  next: "next",
+  biome: "@biomejs/biome",
+  astro: "astro",
+  nuxt: "nuxt",
+  nuxi: "nuxt",
+  "svelte-kit": "@sveltejs/kit",
+  "svelte-check": "svelte-check",
+  "react-scripts": "react-scripts",
+  webpack: "webpack",
+  rollup: "rollup",
+  esbuild: "esbuild",
+  tsup: "tsup",
+  stylelint: "stylelint",
+  mocha: "mocha",
+};
+/** Arguments that reach outside the project, run other code or download. */
+const ARG_DANGER =
+  /\.\.|~|\$|`|\||;|>|<|\\|(^|\s)\/|https?:|--(prefix|config-loader|loader|require|import|experimental|plugin|script-shell|node-options)\b|\b(install|add|exec|dlx|x|upgrade|deploy|publish|login)\b/;
+/** Code in a tool's config that runs commands, opens connections or reaches outside the project. */
+const CONFIG_DANGER =
+  /child_process|\bexec(Sync|File)?\s*\(|\bspawn(Sync)?\s*\(|\bfetch\s*\(|https?\.(request|get)\s*\(|(from|require\()\s*["'](node:)?(net|dgram|http|https|child_process|tls)["']|os\.homedir|process\.env\.HOME|\.\.\/\.\.\/|\beval\s*\(|new Function\s*\(|atob\s*\(|base64/;
+const TOOL_CONFIG =
+  /^(vite|vitest|next|eslint|jest|tailwind|postcss|astro|nuxt|svelte|rollup|webpack|tsup|prettier|stylelint|babel)\.config\.[cm]?[jt]s$|^\.(eslintrc|prettierrc|babelrc)(\.[cm]?js)?$/;
+/** Package-manager settings that change what a script runs. */
+const PM_DANGER =
+  /script-shell|node-options|yarnPath|preload|--require|--import|ignore-scripts\s*=\s*false/i;
+
+/**
+ * A hook that only runs one of the project's own build, test, lint or typecheck scripts, after
+ * the agent has worked (never as the folder opens or before each tool). Every step of that script
+ * (with its pre/post scripts and any scripts it calls) starts with a known build or test tool the
+ * project depends on, with arguments that stay inside the project; no package-manager setting
+ * changes what runs; and no tool config runs commands, opens connections or leaves the project.
+ * Anything Himaya can't resolve this way stays a finding.
+ */
+export function ownScriptHook(ctx: ScanContext, event: string, command: string): boolean {
+  if (!AFTER_EVENTS.has(event)) return false;
+  const m = OWN_SCRIPT.exec(command.trim());
+  const name = m?.[3];
+  const pkg = ctx.discovered.packageJson;
+  const scripts = pkg?.scripts ?? {};
+  if (!name || scripts[name] === undefined) return false;
+  const deps = { ...(pkg?.dependencies ?? {}), ...(pkg?.devDependencies ?? {}) };
+  const rootText = (path: string) => {
+    const f = ctx.files.find((x) => x.path === path);
+    return f ? (ctx.read(f) ?? "") : "";
+  };
+  for (const settings of [".npmrc", ".yarnrc", ".yarnrc.yml", "bunfig.toml", ".pnpmfile.cjs"])
+    if (
+      settings === ".pnpmfile.cjs" ? rootText(settings) !== "" : PM_DANGER.test(rootText(settings))
+    )
+      return false;
+  for (const f of ctx.files)
+    if (!f.path.includes("/") && TOOL_CONFIG.test(f.path) && CONFIG_DANGER.test(ctx.read(f) ?? ""))
+      return false;
+  const seen = new Set<string>();
+  const ordinary = (script: string, depth: number): boolean => {
+    if (seen.has(script)) return true;
+    if (depth > 3) return false;
+    seen.add(script);
+    for (const part of [`pre${script}`, script, `post${script}`]) {
+      const body = scripts[part];
+      if (body === undefined) continue;
+      // Steps joined only by &&; anything else (; | || & or a subshell) isn't an ordinary script.
+      if (/;|\|\||(^|[^&])&([^&]|$)|\|/.test(body)) return false;
+      for (const raw of body.split("&&")) {
+        const step = raw.trim().replace(/^(?:[A-Z_][A-Z0-9_]*=[\w.-]*\s+)+/, "");
+        const call = /^(npm|pnpm|yarn)\s+(run\s+)?([\w:-]+)$/.exec(step);
+        if (call) {
+          const next = call[3] ?? "";
+          if (scripts[next] === undefined || !ordinary(next, depth + 1)) return false;
+          continue;
+        }
+        const [tool = "", ...args] = step.split(/\s+/);
+        const provider = KNOWN_TOOLS[tool];
+        if (!provider || deps[provider] === undefined) return false;
+        if (ARG_DANGER.test(args.join(" "))) return false;
+      }
+    }
+    return true;
+  };
+  return ordinary(name, 0);
+}
+
 function isGuardHook(ctx: ScanContext, event: string, command: string): boolean {
   const want =
     event === "Stop"
@@ -319,6 +416,7 @@ export const agent01: Check = {
     }
     for (const h of claudeHooks(ctx)) {
       if (isGuardHook(ctx, h.event, h.command)) continue;
+      if (ownScriptHook(ctx, h.event, h.command)) continue;
       add(
         h.file,
         h.line,

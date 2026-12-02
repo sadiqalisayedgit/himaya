@@ -150,6 +150,7 @@ function staleAnswer(f: Finding, profile: Profile): boolean {
 export function bucketOf(f: Finding, profile: Profile): Bucket {
   if (f.breaksPromises?.length) return "fix-now";
   if (answerFor(f, profile)?.intended === false) return "fix-now";
+  if (f.worthALookBecause) return "worth-a-look";
   if (f.basis === "repository") return "fix-now";
   if (f.basis === "database") return "needs-answer";
   return "worth-a-look";

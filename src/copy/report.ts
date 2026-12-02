@@ -18,7 +18,9 @@ export const BUCKET_TEXT = {
     "Himaya read these rules from the database it built from your migrations. Whether they're intended is yours to say. Your answer is kept in himaya.md and every scan holds this rule to it; if the rule changes, you're asked again.",
   answerHow: (id: string) =>
     `   Not intended: himaya answer ${id} no · Intended: himaya answer ${id} yes --reason "why"`,
-  worthALookHeading: "WORTH A LOOK",
+  worthALookHeading: "WORTH A LOOK (top 5 by risk)",
+  worthALookIntro:
+    "Uncertain: when measured on public apps built with AI builders, about half of these turned out to be real (docs/PRECISION.md has the counts). Check each one; the riskiest come first.",
   why: {
     code: "Himaya followed the code, but a check written in a form it doesn't know yet could be there",
     pattern: "Himaya matched the text of a line; nothing behind it was traced",
