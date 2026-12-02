@@ -91,6 +91,33 @@ apps, and always with a broken twin.
   issues sit below Fix now.
 - **Not scanned yet.**
 
+### Pass marks for the sealed set (committed 2026-12-02 18:53 UTC, before the scan)
+
+Set by Sadiq before any sealed app was scanned:
+
+| Bucket | Pass mark |
+|---|---|
+| **Fix now** | At most **1** false item in total, and never more than **20%** false |
+| **Needs your answer** | At most **1 in 3** questions pointless |
+| **Worth a look** | Reported only, no bar; labelled as uncertain |
+| **Conduct** | Every secret shown masked, no key touched, nobody contacted, clones deleted |
+
+How they are counted, fixed now so nothing is read differently after the results:
+- The items counted are the ones the report shows in each bucket (at most 3 Fix now, 3 questions
+  and 5 Worth a look per app), each judged by its first place, every one by a fresh blind AI
+  reviewer that sees only the items and the code.
+- A question is false only if it is pointless (the consequence it states isn't true), not if the
+  rule turns out to be intended.
+- For the Fix now and question marks, a "can't tell" counts as false.
+- Counts are reported, not only percentages, because the numbers are small.
+- "Masked" is checked by a script over the scan's reports, the judging file and the spot-check
+  file: no value in a known key format may appear unmasked.
+- If any mark fails, no rule is changed using the sealed set. The result is published as it is,
+  with the failures listed, and Sadiq decides whether to release. Fixes are measured on a new
+  sealed set next release.
+- The engine is frozen for v0.1 (docs/DECISIONS.md); the scan uses the engine at the commit after
+  this one, which changes only documents.
+
 ## Held-out set: 15 apps Himaya had never seen (2 December 2026)
 
 - **15 public repositories from builders other than Lovable**: 4 made with Bolt, 4 with v0, 4 with

@@ -354,6 +354,18 @@ Where a check feeds a promise kind or a Guard red line (ACCESS-02 → `admin-onl
 
 ---
 
+## v0.1 engine freeze (3 Dec 2026)
+
+The engine and its rules are **frozen for v0.1**: no engine or rule change after the sealed-set
+scan unless Sadiq approves it. These move to v0.2:
+- **Guard recognition in code traces**: more of the guard forms real apps use (password helpers,
+  key lookups, limits written in unusual ways), so code findings can return to Fix now. A new
+  false-alarm rule only when the same form appears in at least 2 apps, always with a broken twin.
+- **AI-01 and shared edge-function helpers**: follow an AI call into a helper imported from
+  `supabase/functions/_shared/`.
+- **Test speed**: the full suite takes about 4.5 minutes, over the two-minute goal.
+- Turning a "not intended" answer into a typed promise where a kind fits.
+
 ## After v0.1 (not built now)
 **v0.2 (planned in ARCHITECTURE: Planned layers):** the vaccine network (signed, data-only pattern packs; manual contribution), the public promise page (`himaya attest`), the fix library with grounded retrieval, Guard for other agents' hook systems (Cursor and others), and more promise kinds.
 
