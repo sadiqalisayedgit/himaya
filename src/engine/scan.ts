@@ -11,7 +11,8 @@ import { loadSchema, type Schema } from "./schema.js";
 import type { ScanContext, ScanOptions } from "./context.js";
 import type { Finding } from "./finding.js";
 import type { PackRun } from "./packs.js";
-import { rank, type Ranked } from "./rank.js";
+import { HARM_ORDER, rank, type Ranked } from "./rank.js";
+import { CHECK_IDS } from "./checks-list.js";
 import { PACKS } from "../packs/index.js";
 import { checkPromises, promiseSummary, type PromiseResult } from "../promises/check.js";
 import {
@@ -97,6 +98,23 @@ export type ScanResult = {
 };
 
 export class ScanError extends Error {}
+
+/** Checks that run last, so the time limit takes them first: hardening and housekeeping. */
+const RUN_LAST = /^(HARD-0[1-7]|DEPS-01|DEPS-03|DATA-06|AGENT-03)$/;
+
+/**
+ * The order checks run in: database rules first (the data people can read or change), then
+ * secrets, then the harm order (src/engine/rank.ts), then everything else, hardening last.
+ */
+export function checkPriority(id: string): number {
+  if (RUN_LAST.test(id)) return 1000 + CHECK_IDS.indexOf(id);
+  if (id.startsWith("DATA-")) return Number(id.slice(5));
+  const secrets = ["SEC-02", "SEC-01", "SEC-03"].indexOf(id);
+  if (secrets !== -1) return 20 + secrets;
+  const harm = HARM_ORDER.indexOf(id);
+  if (harm !== -1) return 100 + harm;
+  return 500 + CHECK_IDS.indexOf(id);
+}
 
 export function summaryLine(
   r: Pick<ScanResult, "ranked" | "checksFine"> & {
@@ -266,6 +284,14 @@ export async function scan(
     const attempted = new Set<string>();
     const wanted = options.checks ? new Set(options.checks) : null;
 
+    // Every applicable check, then run in order of importance (database rules first, then
+    // secrets, then the harm order; hardening last), so a slow app that hits the time limit
+    // loses its least important checks, not its most important ones.
+    const queue: {
+      pack: (typeof PACKS)[number];
+      run: PackRun;
+      check: (typeof PACKS)[number]["checks"][number];
+    }[] = [];
     for (const pack of PACKS) {
       if (!pack.appliesTo(d)) {
         packs.push({
@@ -284,27 +310,31 @@ export async function scan(
         // Packs can share a check (the payment checks serve Razorpay and Stripe): run it once.
         if (attempted.has(check.id)) continue;
         attempted.add(check.id);
-        if (Date.now() - started > SCAN_TIME_LIMIT_MS) {
-          ctx.notes.push({
-            kind: "time-limit",
-            message: `Scan time limit reached; ${check.id} was skipped.`,
-          });
-          continue;
-        }
-        try {
-          const found = await check.run(ctx);
-          // The Vite pack reuses the Next.js checks: its findings carry its own name.
-          if (pack.id === "vite") for (const f of found) if (f.pack === "nextjs") f.pack = "vite";
-          findings.push(...found);
-          checksRun.push(check.id);
-          run.checks.push(check.id);
-          if (found.length === 0) checksFine.push(check.id);
-        } catch (e) {
-          ctx.notes.push({
-            kind: "check-error",
-            message: `${check.id} couldn't finish: ${oneLine(e instanceof Error ? e.message : String(e), 120)}`,
-          });
-        }
+        queue.push({ pack, run, check });
+      }
+    }
+    queue.sort((a, b) => checkPriority(a.check.id) - checkPriority(b.check.id));
+    for (const { pack, run, check } of queue) {
+      if (Date.now() - started > (options.timeLimitMs ?? SCAN_TIME_LIMIT_MS)) {
+        ctx.notes.push({
+          kind: "time-limit",
+          message: `Scan time limit reached; ${check.id} was skipped.`,
+        });
+        continue;
+      }
+      try {
+        const found = await check.run(ctx);
+        // The Vite pack reuses the Next.js checks: its findings carry its own name.
+        if (pack.id === "vite") for (const f of found) if (f.pack === "nextjs") f.pack = "vite";
+        findings.push(...found);
+        checksRun.push(check.id);
+        run.checks.push(check.id);
+        if (found.length === 0) checksFine.push(check.id);
+      } catch (e) {
+        ctx.notes.push({
+          kind: "check-error",
+          message: `${check.id} couldn't finish: ${oneLine(e instanceof Error ? e.message : String(e), 120)}`,
+        });
       }
     }
 

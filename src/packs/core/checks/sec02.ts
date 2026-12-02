@@ -179,6 +179,84 @@ function publishesDatabasePort(ctx: Parameters<Check["run"]>[0]): boolean {
   );
 }
 
+/** Documentation files: a key written in a guide or a README is there to be read, not used. */
+const DOC_FILE = /\.(md|mdx|markdown|rst|adoc)$/i;
+/** A top-level examples folder. Deeper `examples/` or `samples/` folders can be live routes. */
+const EXAMPLE_PATH = /^(examples?|samples?)\//i;
+/** .env-style files: a value there is configuration, wherever the file sits. */
+const ENV_STYLE = /(^|\/)\.env([.\-_][^/]*)?$|(^|\/)[^/]*\.env$/i;
+/** Code where a comment line can hold an example value. Not .env or config files. */
+const CODE_FILE = /\.(m?[jt]sx?|cjs|py|rb|go|rs|java|kt|php|cs|swift|sql|sh)$/i;
+/** Keys published in providers' own documentation. Only these exact values count. */
+const DOC_EXAMPLE_KEYS = [
+  "AKIAIOSFODNN7EXAMPLE",
+  "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+  "sk_test_4eC39HqLyjWDarjtT1zdp7dc",
+  "pk_test_TYooMQauvdEDq54NiTphI7jx",
+];
+/** The shortest body any real private key can have (an Ed25519 key is 64 characters). */
+const SHORTEST_KEY_BODY = 40;
+
+/**
+ * Why a value found as a secret can't be a live key, if it can't: it sits in documentation or a
+ * top-level examples folder; its own line in code is a comment that calls it an example before
+ * the value; it's a provider's published documentation key; or it's cut short (a private key with
+ * no end, or one whose body is elided or too short for any key; a value followed by "..."). A
+ * real-shaped key on an ordinary line of code, config or .env is live, and a .env-style file is
+ * never excused by where it sits.
+ */
+export function notLiveReason(
+  path: string,
+  text: string,
+  value: string,
+  line: number,
+): string | null {
+  const envStyle = ENV_STYLE.test(path);
+  if (!envStyle && DOC_FILE.test(path)) return SEC02_TEXT.notLive.docs;
+  if (!envStyle && EXAMPLE_PATH.test(path)) return SEC02_TEXT.notLive.examples;
+  if (
+    DOC_EXAMPLE_KEYS.some(
+      (k) => value.includes(k) && !/[A-Za-z0-9+/]{16,}/.test(value.replace(k, "")),
+    )
+  )
+    return SEC02_TEXT.notLive.knownExample;
+  const own = text.split("\n")[line - 1] ?? "";
+  const inOwn = own.indexOf(value);
+  if (
+    !envStyle &&
+    CODE_FILE.test(path) &&
+    /^\s*(\/\/|#|\*|\/\*|--)/.test(own) &&
+    /(\be\.g\.|\beg[.,:]|\bfor example\b|\bexample\b|\bfor instance\b)/i.test(
+      inOwn >= 0 ? own.slice(0, inOwn) : "",
+    )
+  )
+    return SEC02_TEXT.notLive.exampleComment;
+  if (inOwn >= 0) {
+    const after = own.slice(inOwn + value.length, inOwn + value.length + 3);
+    if (/^(\.\.\.|…)/.test(after)) return SEC02_TEXT.notLive.truncated;
+  }
+  if (/\.\.\.|…/.test(value)) return SEC02_TEXT.notLive.truncated;
+  if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(value)) {
+    const lineStart = text
+      .split("\n")
+      .slice(0, line - 1)
+      .join("\n").length;
+    const at = text.indexOf(value, lineStart);
+    if (at >= 0) {
+      const rest = text.slice(at, at + 20_000);
+      const end = /-----END [A-Z ]*PRIVATE KEY-----/.exec(rest);
+      const raw = (end ? rest.slice(0, end.index) : rest).replace(
+        /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+        "",
+      );
+      const body = raw.replace(/\\n|[^A-Za-z0-9+/=]/g, "");
+      if (!end || /\.\.\.|…/.test(raw) || body.length < SHORTEST_KEY_BODY)
+        return SEC02_TEXT.notLive.truncated;
+    }
+  }
+  return null;
+}
+
 export const sec02: Check = {
   id: "SEC-02",
   run(ctx) {
@@ -255,6 +333,9 @@ export const sec02: Check = {
       // Every secret in the file is a database on this machine or a local container, with a
       // default or placeholder password: a fact worth a look, not a leaked credential. Any other
       // real key, or a database anywhere else, keeps the file in Fix now.
+      // Every value found can't be a live key: worth a look, with why.
+      const notLive = hits.map((h) => notLiveReason(f.path, text, h.value, h.line));
+      const cantBeLive = notLive.every((x) => x !== null) ? (notLive[0] ?? null) : null;
       const localOnly =
         ENV_FILE.test(f.path) &&
         hits.every((h) => localDefaultDatabase(h.value)) &&
@@ -281,13 +362,19 @@ export const sec02: Check = {
           confidence: tracked ? "certain" : "likely",
           ...(envOutsideGit
             ? { severity: "low" as const, severityReason: SEC02_TEXT.envOutsideGitWhy }
-            : localOnly
+            : cantBeLive
               ? {
                   severity: "high" as const,
-                  severityReason: SEC02_TEXT.localDefaultWhy,
-                  worthALookBecause: SEC02_TEXT.localDefaultWhy,
+                  severityReason: cantBeLive,
+                  worthALookBecause: cantBeLive,
                 }
-              : { humanStep: c.humanStep?.("") ?? "" }),
+              : localOnly
+                ? {
+                    severity: "high" as const,
+                    severityReason: SEC02_TEXT.localDefaultWhy,
+                    worthALookBecause: SEC02_TEXT.localDefaultWhy,
+                  }
+                : { humanStep: c.humanStep?.("") ?? "" }),
         }),
       );
     }

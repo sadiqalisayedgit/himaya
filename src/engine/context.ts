@@ -21,6 +21,8 @@ export type ScanOptions = {
   transport?: Transport;
   /** Extra shield definitions (tests use the fixture-only HIMAYA-FIXTURE-SHIELD-1). */
   shields?: readonly ShieldDefinition[];
+  /** A shorter time limit, in milliseconds (tests check what a cut-short scan keeps). */
+  timeLimitMs?: number;
 };
 
 export type ScanContext = {

@@ -1980,3 +1980,310 @@ describe("v0.1 sealed-set patterns, fixed as general rules (Dec 2026)", () => {
     ).toBe(1);
   }, 120_000);
 });
+
+describe("set #2 patterns: secrets that can't be live (Dec 2026)", () => {
+  const where = (r: ScanResult, file: string) => {
+    for (const [bucket, items] of [
+      ["fix-now", r.ranked.fixNow],
+      ["worth-a-look", r.ranked.worthALook],
+      ["later", r.ranked.later],
+    ] as const)
+      if (
+        items.some(
+          (i) => i.checkId === "SEC-02" && i.findings.some((f) => f.location.file === file),
+        )
+      )
+        return bucket;
+    return "none";
+  };
+  // Assembled at run time: no key-shaped text is stored in this repository.
+  const tg = ["7391048265", ":AA", "Fq2Lm9Zx4Rt7Vb1Nc8Wd3Ke6Hy0Pj5Su2"].join("");
+  const ant = ["sk-ant-", "api03-", "Qm7Zp2Lx9Vb4Nc8Wd3Ke6Hy0Pj5Su2Rt1"].join("");
+  const pemHead = ["-----BEGIN", "PRIVATE KEY-----"].join(" ");
+  const pemEnd = ["-----END", "PRIVATE KEY-----"].join(" ");
+  const pemBody = Array.from(
+    { length: 6 },
+    (_, i) => `MIIEv${i}QIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC${i}x`,
+  ).join("\\n");
+
+  it("keys in docs, example comments, known doc examples and truncated keys are worth a look; real-shaped keys in code, config and .env stay Fix now", async () => {
+    const r = await project(
+      {
+        "README.md": `Set your key:\n\n    ANTHROPIC_API_KEY=${ant}\n`,
+        "src/validate.ts": `export function ok(t: string) {\n  // e.g., "${tg}"\n  return /^\\d+:[\\w-]+$/.test(t);\n}\n`,
+        "src/docs-sample.ts": `export const sample = { id: "AKIAIOSFODNN7EXAMPLE" };\n`,
+        "src/broken-key.ts": `export const k = "${pemHead}\\nMIIE...";\n`,
+        "examples/config.ts": `export const token = "${tg}";\n`,
+        // Broken twins: real-shaped keys on ordinary lines, whatever the comments say.
+        "src/aws.ts": `// example credentials for local testing\nexport const anthropic = "${ant}"; // example\n`,
+        "src/bot.ts": `export const token = "${tg}"; // e.g. our bot\n`,
+        "config/app.json": JSON.stringify({ example: true, botToken: tg }),
+        ".env": `# example key, replace before deploying\nANTHROPIC_API_KEY=${ant}\n`,
+        "src/full-key.ts": `export const key = \`${pemHead}\n${pemBody}\n${pemEnd}\`;\n`,
+      },
+      ["SEC-02"],
+    );
+    for (const file of [
+      "README.md",
+      "src/validate.ts",
+      "src/docs-sample.ts",
+      "src/broken-key.ts",
+      "examples/config.ts",
+    ])
+      expect(where(r, file), file).not.toBe("fix-now");
+    for (const file of ["README.md", "src/validate.ts", "examples/config.ts"])
+      expect(where(r, file), file).toBe("worth-a-look");
+    for (const file of ["src/aws.ts", "src/bot.ts", "config/app.json", ".env", "src/full-key.ts"])
+      expect(["fix-now", "later"], file).toContain(where(r, file));
+    for (const file of ["src/aws.ts", "src/bot.ts", "config/app.json", ".env", "src/full-key.ts"])
+      expect(all(r).find((f) => f.location.file === file)?.worthALookBecause, file).toBeUndefined();
+  }, 60_000);
+
+  // From the independent review: each of these must stay a finding, not move to Worth a look.
+  it("broken twins from review: short complete keys, a second copy of a key, .txt and .env-style files, deep samples folders, loose comment words", async () => {
+    const shortBody = "MC4CAQAwBQYDK2VwBCIEIK" + "Qm7Zp2Lx9Vb4Nc8Wd3Ke6Hy0Pj5Su2Rt1Xa9Yb";
+    const r = await project(
+      {
+        "src/ed25519.ts": `export const key = \`${pemHead}\n${shortBody}\n${pemEnd}\`;\n`,
+        "src/rotated.ts": `// rotated: ${ant}... see vault\nexport const KEY = "${ant}";\n`,
+        "secrets.txt": `anthropic ${ant}\n`,
+        "deploy/.env.txt": `ANTHROPIC_API_KEY=${ant}\n`,
+        "src/app/samples/route.ts": `export const token = "${tg}";\n`,
+        "example/.env": `ANTHROPIC_API_KEY=${ant}\n`,
+        "jobs/run.py": `# KEY = "${ant}"  # for the sample job\n`,
+        "src/later-eg.ts": `// ${ant} is the key, e.g. for prod\n`,
+      },
+      ["SEC-02"],
+    );
+    for (const file of [
+      "src/ed25519.ts",
+      "src/rotated.ts",
+      "secrets.txt",
+      "deploy/.env.txt",
+      "src/app/samples/route.ts",
+      "example/.env",
+      "jobs/run.py",
+      "src/later-eg.ts",
+    ]) {
+      expect(["fix-now", "later"], file).toContain(where(r, file));
+      expect(all(r).find((f) => f.location.file === file)?.worthALookBecause, file).toBeUndefined();
+    }
+  }, 60_000);
+});
+
+describe("set #2 patterns: admin helpers and caller checks in database rules and functions (Dec 2026)", () => {
+  const sevOf = (r: ScanResult, id: string, text: string) =>
+    all(r).find((f) => f.checkId === id && f.explanation.includes(text))?.severity;
+  const PROFILES = `create table public.profiles (
+  id uuid primary key references auth.users (id), username text, is_admin boolean not null default false
+);
+alter table public.profiles enable row level security;
+create policy "profiles read" on public.profiles for select using (true);
+`;
+  const helper = (name: string, body: string) => `
+create or replace function ${name}(new_value boolean, user_id uuid) returns boolean as $$
+declare old_value boolean;
+begin
+${body}
+end;
+$$ language plpgsql security definer;
+`;
+  const updateWith = (fn: string, col = "is_admin") => `
+create policy "own update ${fn}" on public.profiles for update using (auth.uid() = id) with check (${fn}(${col}, id));
+`;
+
+  it("DATA-04: a check that keeps is_admin as stored (through a helper) is a guard; helpers that always say yes or read another column aren't", async () => {
+    const scanWith = async (sql: string) =>
+      project({ "supabase/migrations/20260101000000_p.sql": `${PROFILES}${sql}` }, ["DATA-04"]);
+    const guarded = await scanWith(
+      helper(
+        "keep_admin",
+        "  select p.is_admin into old_value from public.profiles p where p.id = user_id;\n  return new_value = old_value;",
+      ) + updateWith("keep_admin"),
+    );
+    expect(all(guarded).filter((f) => f.checkId === "DATA-04")).toEqual([]);
+    for (const [label, sql] of [
+      ["always true", helper("yes_always", "  return true;") + updateWith("yes_always")],
+      [
+        "another column",
+        helper(
+          "keep_name",
+          "  select p.username::boolean into old_value from public.profiles p where p.id = user_id;\n  return new_value = old_value;",
+        ) + updateWith("keep_name"),
+      ],
+      [
+        "two returns",
+        helper(
+          "maybe_keep",
+          "  if new_value then return true; end if;\n  select p.is_admin into old_value from public.profiles p where p.id = user_id;\n  return new_value = old_value;",
+        ) + updateWith("maybe_keep"),
+      ],
+    ] as const) {
+      const r = await scanWith(sql);
+      expect(all(r).filter((f) => f.checkId === "DATA-04").length, label).toBe(1);
+    }
+  }, 120_000);
+
+  it("DATA-04 broken twins from review: the helper under OR or NOT, an overload, another schema, a non-unique key, a reassigned variable", async () => {
+    const scanWith = async (sql: string) =>
+      project({ "supabase/migrations/20260101000000_p.sql": `${PROFILES}${sql}` }, ["DATA-04"]);
+    const safe = helper(
+      "keep_admin",
+      "  select p.is_admin into old_value from public.profiles p where p.id = user_id;\n  return new_value = old_value;",
+    );
+    const policy = (check: string) =>
+      `create policy "own update" on public.profiles for update using (auth.uid() = id) with check (${check});\n`;
+    for (const [label, sql] of [
+      ["under OR", safe + policy("auth.uid() = id or keep_admin(is_admin, id)")],
+      ["under NOT", safe + policy("not keep_admin(is_admin, id)")],
+      [
+        "an overload",
+        safe +
+          `create or replace function keep_admin(new_value boolean, user_id text) returns boolean as $$ begin return true; end; $$ language plpgsql security definer;\n` +
+          policy("keep_admin(is_admin, id)"),
+      ],
+      [
+        "another schema",
+        safe +
+          `create schema private;\ncreate or replace function private.keep_admin(new_value boolean, user_id uuid) returns boolean as $$ begin return true; end; $$ language plpgsql security definer;\n` +
+          policy("private.keep_admin(is_admin, id)"),
+      ],
+      [
+        "a reassigned variable",
+        helper(
+          "keep_admin",
+          "  select p.is_admin into old_value from public.profiles p where p.id = user_id;\n  old_value := new_value;\n  return new_value = old_value;",
+        ) + policy("keep_admin(is_admin, id)"),
+      ],
+    ] as const) {
+      const r = await scanWith(sql);
+      expect(all(r).filter((f) => f.checkId === "DATA-04").length, label).toBe(1);
+    }
+    // A membership row looked up by its owner, not its own key: the first row could be another one.
+    const members = await project(
+      {
+        "supabase/migrations/20260101000000_m.sql": `create table public.memberships (
+  id uuid primary key default gen_random_uuid(), user_id uuid references auth.users (id), org_id uuid, role text
+);
+alter table public.memberships enable row level security;
+create or replace function keep_role(new_role text, member uuid) returns boolean as $$
+declare old_role text;
+begin
+  select m.role into old_role from public.memberships m where m.user_id = member;
+  return new_role = old_role;
+end; $$ language plpgsql security definer;
+create policy "own update" on public.memberships for update using (auth.uid() = user_id) with check (keep_role(role, user_id));
+`,
+      },
+      ["DATA-04"],
+    );
+    expect(all(members).filter((f) => f.checkId === "DATA-04").length, "non-unique key").toBe(1);
+  }, 180_000);
+
+  it("DATA-05: a yes/no helper reading only a table everyone can read is low; over an owner-only table it isn't", async () => {
+    const r = await project(
+      {
+        "supabase/migrations/20260101000000_p.sql": `${PROFILES}${SCHEMA}
+${helper("profile_flag_same", "  select p.is_admin into old_value from public.profiles p where p.id = user_id;\n  return new_value = old_value;")}
+create or replace function notes_flag(new_value boolean, user_id uuid) returns boolean as $$
+declare n integer;
+begin
+  select count(*) into n from public.notes where notes.user_id = notes_flag.user_id;
+  return new_value = (n > 0);
+end; $$ language plpgsql security definer;
+`,
+      },
+      ["DATA-05"],
+    );
+    expect(sevOf(r, "DATA-05", "function profile_flag_same()")).toBe("low");
+    expect(sevOf(r, "DATA-05", "function notes_flag()")).not.toBe("low");
+  }, 60_000);
+
+  it("DATA-05: writes pinned to the caller (auth.uid() or the login email) are low; the wrong column, a check after rows are returned, or a parameter instead of the caller aren't", async () => {
+    const r = await project(
+      {
+        "supabase/migrations/20260101000000_p.sql": `${SCHEMA}
+create table public.leads (id uuid primary key default gen_random_uuid(), created_by uuid references auth.users (id), created_by_email text, title text);
+alter table public.leads enable row level security;
+create or replace function delete_my_lead(p_id uuid) returns void language plpgsql security definer set search_path = public as $$
+begin
+  delete from leads where id = p_id and (created_by = auth.uid() or created_by_email = auth.jwt() ->> 'email');
+end; $$;
+create or replace function delete_any_lead(p_id uuid) returns void language plpgsql security definer set search_path = public as $$
+begin
+  delete from leads where id = auth.uid();
+end; $$;
+create or replace function delete_for(p_id uuid, p_user uuid) returns void language plpgsql security definer set search_path = public as $$
+begin
+  delete from leads where id = p_id and created_by = p_user;
+end; $$;
+create or replace function leads_then_check(p_user uuid) returns setof public.leads language plpgsql security definer set search_path = public as $$
+begin
+  return query select * from leads where created_by = p_user;
+  delete from leads where created_by = auth.uid();
+end; $$;
+`,
+      },
+      ["DATA-05"],
+    );
+    expect(sevOf(r, "DATA-05", "function delete_my_lead()")).toBe("low");
+    for (const name of ["delete_any_lead", "delete_for", "leads_then_check"])
+      expect(sevOf(r, "DATA-05", `function ${name}()`), name).not.toBe("low");
+  }, 60_000);
+
+  it("DATA-05 broken twins from review: unexamined or extra writes, own-row escalation, loose caller tests, reads behind a write, comma joins and restrictive rules", async () => {
+    const fn = (name: string, returns: string, body: string, args = "p_id uuid") =>
+      `create or replace function ${name}(${args}) returns ${returns} language plpgsql security definer set search_path = public as $$\nbegin\n${body}\nend; $$;\n`;
+    const r = await project(
+      {
+        "supabase/migrations/20260101000000_p.sql": `${PROFILES}${SCHEMA}
+create table public.leads (id uuid primary key default gen_random_uuid(), created_by uuid references auth.users (id), created_by_email text, title text);
+alter table public.leads enable row level security;
+create table public.admins (user_id uuid primary key references auth.users (id));
+create table public.invites (email text, code text);
+create table public.posts (id uuid primary key default gen_random_uuid(), published boolean, body text);
+alter table public.posts enable row level security;
+create policy "posts read" on public.posts for select using (true);
+create policy "posts published only" on public.posts as restrictive for select using (published);
+grant select on public.posts to anon, authenticated;
+create table public.audit_log (id bigint);
+${fn("rename_my_lead", "void", "  update leads set title = 'x' where created_by = auth.uid() and id = p_id;")}
+${fn("add_my_lead", "void", "  insert into leads (created_by, title) values (auth.uid(), 'x');")}
+${fn("delete_in_if", "void", "  if p_id is not null then delete from leads where id = p_id; end if;\n  delete from leads where created_by = auth.uid();")}
+${fn("delete_then_truncate", "void", "  delete from leads where created_by = auth.uid();\n  truncate audit_log;")}
+${fn("make_me_admin", "void", "  update profiles set is_admin = true where id = auth.uid();")}
+${fn("join_admins", "void", "  insert into admins (user_id) values (auth.uid());")}
+${fn("copy_invites", "void", "  insert into leads (created_by, title) select auth.uid(), code from invites;")}
+${fn("delete_not_mine", "void", "  delete from leads where not (created_by = auth.uid());")}
+${fn("delete_if_any_mine", "void", "  delete from leads where id = p_id and exists (select 1 from leads l2 where l2.created_by = auth.uid());")}
+${fn("delete_if_invited", "void", "  delete from leads where id = p_id and exists (select 1 from invites where invites.email = auth.jwt() ->> 'email');")}
+${fn("delete_and_peek", "boolean", "  delete from leads where created_by = auth.uid();\n  return exists (select 1 from public.notes where notes.user_id = p_id);")}
+${helper("flag_and_notes", "  select p.is_admin into old_value from public.profiles p, public.notes x where p.id = user_id;\n  return new_value = old_value;")}
+create or replace function any_unpublished(p_id uuid) returns boolean as $$
+begin
+  return exists (select 1 from public.posts where id = p_id and not published);
+end; $$ language plpgsql security definer;
+`,
+      },
+      ["DATA-05"],
+    );
+    for (const name of ["rename_my_lead", "add_my_lead"])
+      expect(sevOf(r, "DATA-05", `function ${name}()`), name).toBe("low");
+    for (const name of [
+      "delete_in_if",
+      "delete_then_truncate",
+      "make_me_admin",
+      "join_admins",
+      "copy_invites",
+      "delete_not_mine",
+      "delete_if_any_mine",
+      "delete_if_invited",
+      "delete_and_peek",
+      "flag_and_notes",
+      "any_unpublished",
+    ]) {
+      expect(sevOf(r, "DATA-05", `function ${name}()`), name).toBeDefined();
+      expect(sevOf(r, "DATA-05", `function ${name}()`), name).not.toBe("low");
+    }
+  }, 90_000);
+});

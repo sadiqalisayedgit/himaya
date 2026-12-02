@@ -22,6 +22,8 @@ import {
   roleGated,
   staffOnlyGate,
   hasPersonalColumns,
+  splitTop,
+  stripOuter,
   policyStatement,
   tableStatement,
   visitorRoles,
@@ -492,6 +494,69 @@ export const PROTECTED_COLUMNS: ReadonlySet<string> = new Set([
   "razorpay_customer_id",
 ]);
 
+/** The top-level AND parts of a policy expression, each without its outer brackets. */
+export function topLevelParts(expr: string | null): string[] {
+  return splitTop(stripOuter(expr ?? ""), "AND").map((x) => stripOuter(x));
+}
+
+/**
+ * A write check that calls a helper to keep a column as it was: `check(is_admin, id)` as a whole
+ * top-level AND part of the check, where the helper (one public function of that name) returns a
+ * yes/no, reads that same column from this table by its single-column primary key into a
+ * declared variable, assigns nothing else, and returns only whether the new value equals it.
+ * Anything else (always true, another column, another table, a non-unique key, more than one
+ * return, a call under OR or NOT) isn't a guard.
+ */
+export function helperPinsColumn(
+  withCheck: string | null,
+  col: string,
+  t: TableInfo,
+  sourceOf: (fn: string) => string,
+  signatureOf: (fn: string) => string[] | undefined,
+): boolean {
+  if (t.primaryKey.length !== 1) return false;
+  const pk = t.primaryKey[0] ?? "";
+  for (const part of topLevelParts(withCheck)) {
+    const call = /^(?:public\.)?(\w+)\s*\(([^()]*)\)$/i.exec(part);
+    if (!call) continue;
+    const fn = call[1] ?? "";
+    const args = (call[2] ?? "").split(",").map((a) => a.trim().replace(/^\w+\./, ""));
+    const colAt = args.indexOf(col);
+    if (colAt === -1) continue;
+    const body = sourceOf(fn);
+    const sig = signatureOf(fn);
+    if (!body || !sig) continue;
+    if (/:=/.test(body) || (body.match(/\binto\b/gi) ?? []).length !== 1) continue;
+    const sel = new RegExp(
+      `select\\s+(?:\\w+\\.)?${col}\\s+into\\s+(\\w+)\\s+from\\s+(?:public\\.)?"?${t.name}"?(?:\\s+\\w+)?\\s+where\\s+(?:\\w+\\.)?(\\w+)\\s*=\\s*(\\w+)\\s*;`,
+      "i",
+    ).exec(body);
+    const variable = sel?.[1];
+    const keyCol = sel?.[2];
+    const keyParam = sel?.[3];
+    if (!variable || !keyCol || !keyParam || keyCol !== pk) continue;
+    // The variable is the helper's own, declared before its body, never one of its parameters.
+    const declare = /\bdeclare\b([^]*?)\bbegin\b/i.exec(body)?.[1] ?? "";
+    if (sig.includes(variable) || !new RegExp(`(^|[;\\s])${variable}\\s+\\w`, "i").test(declare))
+      continue;
+    const returns = [...body.matchAll(/\breturn\b([^;]*);/gi)].map((m) => (m[1] ?? "").trim());
+    if (returns.length !== 1) continue;
+    const r = (returns[0] ?? "").replace(/^\(|\)$/g, "").trim();
+    const m = /^(\w+)\s*(=|is not distinct from)\s*(\w+)$/i.exec(r);
+    if (!m) continue;
+    const [, left = "", , right = ""] = m;
+    const other = left === variable ? right : right === variable ? left : null;
+    if (!other || other === keyParam || other === variable) continue;
+    // The column goes into the parameter compared, and the row's own key into the key parameter.
+    if (sig[colAt] !== other) continue;
+    const keyAt = sig.indexOf(keyParam);
+    if (keyAt === -1 || args[keyAt] !== pk) continue;
+    if (/\b(insert|update|delete|execute|perform)\b/i.test(body)) continue;
+    return true;
+  }
+  return false;
+}
+
 export const data04: Check = {
   id: "DATA-04",
   async run(ctx) {
@@ -536,19 +601,33 @@ export const data04: Check = {
       const triggers = schema.triggers.filter(
         (tr) => tr.table === t.name && /BEFORE\b[^]*\bUPDATE\b/i.test(tr.definition),
       );
+      // Only a function name with exactly one definition: an overload could be the one called.
+      const only = (fn: string) => {
+        const found = schema.functions.filter((x) => x.name === fn);
+        return found.length === 1 ? found[0] : undefined;
+      };
+      const signatureOf = (fn: string) => {
+        const f = only(fn);
+        return f
+          ? (f.args.trim() ? f.args.split(",") : []).map((x) => x.trim().split(/\s+/)[0] ?? "")
+          : undefined;
+      };
       const sourceOf = (fn: string) =>
-        (schema.functions.find((f) => f.name === fn)?.source ?? "").replace(
-          /--[^\n]*|\/\*[^]*?\*\//g,
-          "",
-        );
+        (only(fn)?.source ?? "").replace(/--[^\n]*|\/\*[^]*?\*\//g, "");
       const guarded = (col: string) =>
         triggers.some((tr) =>
-          new RegExp(`\\b(new|old)\\.${col}\\b`, "i").test(sourceOf(tr.functionName)),
-        ) ||
-        ownerUpdates.every((p) =>
-          new RegExp(`\\b${col}\\s*(=|IS NOT DISTINCT FROM)\\s*\\(\\s*SELECT`, "i").test(
-            p.withCheck ?? "",
+          new RegExp(`\\b(new|old)\\.${col}\\b`, "i").test(
+            (schema.functions.find((f) => f.name === tr.functionName)?.source ?? "").replace(
+              /--[^\n]*|\/\*[^]*?\*\//g,
+              "",
+            ),
           ),
+        ) ||
+        ownerUpdates.every(
+          (p) =>
+            topLevelParts(p.withCheck).some((part) =>
+              new RegExp(`^${col}\\s*(=|IS NOT DISTINCT FROM)\\s*\\(\\s*SELECT\\b`, "i").test(part),
+            ) || helperPinsColumn(p.withCheck, col, t, sourceOf, signatureOf),
         );
       const open: string[] = [];
       for (const col of cols) {
@@ -703,6 +782,211 @@ export function refusesNonStaff(
   });
 }
 
+/** Tables a function body reads from (FROM and JOIN targets in the public schema). */
+function tablesRead(body: string): string[] {
+  return [
+    ...new Set(
+      [...body.matchAll(/\b(?:from|join)\s+(?:public\.)?"?([a-z_][\w]*)"?/gi)].map((m) =>
+        (m[1] ?? "").toLowerCase(),
+      ),
+    ),
+  ];
+}
+
+/**
+ * Every table the body reads can be read in full by every role that can call the function: its
+ * rule for reading says `true` for that role (or row security is off) and the role may select.
+ */
+async function onlyReadsOpenTables(
+  schema: Schema,
+  body: string,
+  callers: { anon: boolean; authenticated: boolean },
+): Promise<boolean> {
+  const roles = [
+    ...(callers.anon ? ["anon"] : []),
+    ...(callers.authenticated ? ["authenticated"] : []),
+  ];
+  const tables = tablesRead(body);
+  if (!tables.length || !roles.length) return false;
+  // A comma list of tables (`from a, b`) hides every table after the first from tablesRead.
+  if (
+    /\bfrom\s+(?:public\.)?"?\w+"?(?:\s+(?:as\s+)?(?!where\b|join\b|left\b|inner\b)\w+)?\s*,/i.test(
+      body,
+    )
+  )
+    return false;
+  for (const name of tables) {
+    const t = schema.tables.find((x) => x.schema === "public" && x.name === name);
+    if (!t) return false;
+    for (const role of roles) {
+      if (!(await schema.tablePrivilege(role, name, "SELECT"))) return false;
+      if (!t.rls) continue;
+      const open = schema.policies.some(
+        (p) =>
+          p.schema === "public" &&
+          p.table === name &&
+          p.permissive &&
+          (p.cmd === "SELECT" || p.cmd === "ALL") &&
+          (p.roles.includes(role) || p.roles.includes("public")) &&
+          norm(p.qual) === "true",
+      );
+      // A restrictive rule (published rows only) hides rows the function would still read.
+      const restricted = schema.policies.some(
+        (p) =>
+          p.schema === "public" &&
+          p.table === name &&
+          !p.permissive &&
+          (p.cmd === "SELECT" || p.cmd === "ALL") &&
+          (p.roles.includes(role) || p.roles.includes("public")),
+      );
+      if (!open || restricted) return false;
+    }
+  }
+  return true;
+}
+
+const CALLER_ID = String.raw`\(?\s*(?:select\s+)?auth\.uid\(\)\s*\)?`;
+const CALLER_EMAIL = String.raw`\(?\s*(?:select\s+)?auth\.(?:jwt\(\)\s*->>\s*'email'|email\(\))\s*\)?`;
+
+/**
+ * One condition that is exactly "this row is the caller's": `[table.]owner = auth.uid()` or
+ * `[table.]email_column = the login email`, either way round, on a column of the table written.
+ */
+export function callerCondition(text: string, t: TableInfo, owners: readonly string[]): boolean {
+  const c = stripOuter(text.trim());
+  const col = String.raw`(?:(?:public\.)?"?${t.name}"?\.)?"?(\w+)"?`;
+  const id =
+    new RegExp(`^${col}\\s*=\\s*${CALLER_ID}$`, "i").exec(c) ??
+    new RegExp(`^${CALLER_ID}\\s*=\\s*${col}$`, "i").exec(c);
+  if (id) return owners.includes((id[1] ?? "").toLowerCase());
+  const email =
+    new RegExp(`^${col}\\s*=\\s*${CALLER_EMAIL}$`, "i").exec(c) ??
+    new RegExp(`^${CALLER_EMAIL}\\s*=\\s*${col}$`, "i").exec(c);
+  const name = (email?.[1] ?? "").toLowerCase();
+  return /email/.test(name) && t.columns.some((x) => x.name.toLowerCase() === name);
+}
+
+/** Where a top-level keyword starts in a statement (outside brackets and quotes), or -1. */
+function topLevelIndex(st: string, word: string): number {
+  let depth = 0;
+  let quote = false;
+  const re = new RegExp(`^${word}\\b`, "i");
+  for (let i = 0; i < st.length; i++) {
+    const ch = st[i];
+    if (ch === "'") quote = !quote;
+    if (quote) continue;
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    else if (depth === 0 && /\W/.test(st[i - 1] ?? " ") && re.test(st.slice(i))) return i;
+  }
+  return -1;
+}
+
+/** A list split at its top-level commas (outside brackets and quotes). */
+function splitCommas(t: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let quote = false;
+  let start = 0;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (ch === "'") quote = !quote;
+    if (quote) continue;
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    else if (ch === "," && depth === 0) {
+      out.push(t.slice(start, i));
+      start = i + 1;
+    }
+  }
+  out.push(t.slice(start));
+  return out;
+}
+
+/** Tables that grant powers: writing your own row into them makes you staff. */
+const POWER_TABLE = /admin|role|staff|member|permission|moderator|owner/i;
+
+/**
+ * Every write in the body is an insert, update or delete pinned to the caller, and none of them
+ * can raise the caller's powers:
+ * - updates and deletes have a top-level WHERE with an AND part whose every OR branch is exactly
+ *   "this row is the caller's" on the table written, and updates change no owner or protected
+ *   column;
+ * - inserts list their columns, put auth.uid() (or the login email) into an owner (or email)
+ *   column, set no protected column, read no other table, and don't write to a roles table.
+ * Any other write word (truncate, perform, grant, create, ...) or a shape this doesn't read
+ * (`delete … using`, `update … from`, `on conflict … do update`) means it isn't low.
+ */
+function writesBoundToCaller(
+  schema: Schema,
+  body: string,
+  isProtected: (table: string, col: string) => boolean,
+): boolean {
+  const words = [
+    ...body.matchAll(
+      /\b(insert|update|delete|truncate|merge|execute|perform|copy|create|alter|drop|grant|revoke|call)\b/gi,
+    ),
+  ];
+  if (!words.length) return false;
+  for (const w of words) {
+    const word = (w[1] ?? "").toLowerCase();
+    if (!["insert", "update", "delete"].includes(word)) return false;
+    const st = body
+      .slice(w.index, body.indexOf(";", w.index) === -1 ? undefined : body.indexOf(";", w.index))
+      .trim();
+    const target =
+      /^(?:insert\s+into|update|delete\s+from)\s+(?:only\s+)?(?:public\.)?"?(\w+)"?/i.exec(st)?.[1];
+    const t = target
+      ? schema.tables.find((x) => x.schema === "public" && x.name === target)
+      : undefined;
+    if (!t) return false;
+    const owners = [
+      ...ownerColumns(t),
+      ...t.primaryKey.filter((k) =>
+        t.foreignKeys.some((fk) => fk.refTable === "users" && fk.columns.includes(k)),
+      ),
+    ].map((c) => c.toLowerCase());
+    if (word === "insert") {
+      if (POWER_TABLE.test(t.name) || /\bselect\b|\bon\s+conflict\b/i.test(st)) return false;
+      const m =
+        /^insert\s+into\s+[\w."]+\s*\(([^()]*)\)\s*values\s*\(([\s\S]*)\)\s*(returning\b[\s\S]*)?$/i.exec(
+          st,
+        );
+      if (!m) return false;
+      const cols = (m[1] ?? "").split(",").map((x) => x.trim().replace(/"/g, "").toLowerCase());
+      const vals = splitCommas(m[2] ?? "");
+      if (cols.length !== vals.length || cols.some((c) => isProtected(t.name, c))) return false;
+      const pinned = cols.some((c, i) => {
+        const v = stripOuter((vals[i] ?? "").trim());
+        return (
+          (owners.includes(c) && new RegExp(`^${CALLER_ID}$`, "i").test(v)) ||
+          (/email/.test(c) && new RegExp(`^${CALLER_EMAIL}$`, "i").test(v))
+        );
+      });
+      if (!pinned) return false;
+      continue;
+    }
+    if (/^delete\b/i.test(st) && topLevelIndex(st, "using") !== -1) return false;
+    const whereAt = topLevelIndex(st, "where");
+    if (whereAt === -1) return false;
+    if (word === "update") {
+      const setAt = topLevelIndex(st, "set");
+      if (setAt === -1 || topLevelIndex(st, "from") !== -1) return false;
+      const assigned = splitCommas(st.slice(setAt + 3, whereAt)).map((a) =>
+        (/^\s*"?(\w+)"?\s*=/.exec(a)?.[1] ?? "*").toLowerCase(),
+      );
+      if (assigned.some((c) => c === "*" || owners.includes(c) || isProtected(t.name, c)))
+        return false;
+    }
+    const where = st.slice(whereAt + 5).replace(/\breturning\b[\s\S]*$/i, "");
+    const bound = splitTop(where, "AND").some((part) =>
+      splitTop(stripOuter(part.trim()), "OR").every((branch) => callerCondition(branch, t, owners)),
+    );
+    if (!bound) return false;
+  }
+  return true;
+}
+
 export const data05: Check = {
   id: "DATA-05",
   async run(ctx) {
@@ -710,6 +994,9 @@ export const data05: Check = {
     if (!schema) return [];
     const c = copyFor("DATA-05");
     const out: Finding[] = [];
+    const listed = ctx.profile.protectedColumns;
+    const isProtected = (table: string, col: string) =>
+      PROTECTED_COLUMNS.has(col) || listed.includes(`${table}.${col}`);
     const sensitiveNames = publicTables(schema)
       .filter((t) => isSensitive(ctx, t))
       .map((t) => t.name);
@@ -805,7 +1092,32 @@ export const data05: Check = {
         /^(boolean|bool)$/i.test(f.returns.trim()) &&
         args.length > 0 &&
         args.every((a) => /\buuid(\s+default\b.*)?$/i.test(a));
-      const low = roleAnswer || callerOnly || staffOnly || yesNoAboutUser;
+      // A yes/no helper that only reads tables everyone who can call it can already read in full:
+      // it reveals nothing the rules hide.
+      const readsOnlyReadable =
+        !writes &&
+        !/\bexecute\b/i.test(body) &&
+        !callsOther &&
+        /^(boolean|bool)$/i.test(f.returns.trim()) &&
+        (await onlyReadsOpenTables(schema, body, f.executableBy));
+      // Every write is pinned to the caller on an owner column (auth.uid()) or an email column
+      // (the login email), and it returns no rows.
+      const writesOnlyOwn =
+        writes &&
+        !/\bexecute\b/i.test(body) &&
+        // A function that returns something may only return what it learnt from its own write
+        // (no reads at all); one that returns nothing can't leak through its answer.
+        (/^void$/i.test(f.returns.trim()) ||
+          (/^(boolean|bool|integer|int|int4|bigint|int8)$/i.test(f.returns.trim()) &&
+            !/\b(select|exists)\b/i.test(body))) &&
+        writesBoundToCaller(schema, body, isProtected);
+      const low =
+        roleAnswer ||
+        callerOnly ||
+        staffOnly ||
+        yesNoAboutUser ||
+        readsOnlyReadable ||
+        writesOnlyOwn;
       const raise = !low && f.executableBy.anon && touchesSensitive(f.source);
       out.push(
         makeFinding(ctx, {
@@ -830,11 +1142,13 @@ export const data05: Check = {
                   severity: "low" as const,
                   severityReason: roleAnswer
                     ? DATA_SEVERITY.definerRoleAnswer
-                    : callerOnly
+                    : callerOnly || writesOnlyOwn
                       ? DATA_SEVERITY.definerCallerOnly
                       : staffOnly
                         ? DATA_SEVERITY.definerStaffOnly
-                        : DATA_SEVERITY.definerYesNo,
+                        : readsOnlyReadable
+                          ? DATA_SEVERITY.definerReadsOpen
+                          : DATA_SEVERITY.definerYesNo,
                 }
               : {}),
           exposure: f.executableBy.anon ? "public" : "authenticated",

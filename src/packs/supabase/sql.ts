@@ -107,7 +107,7 @@ export function pinsOwner(expr: string | null, owners: readonly string[]): boole
  * `has_role(…) = false`, `coalesce(has_role(…), true)` or `NOT has_role(…)` don't).
  */
 /** Removes brackets that wrap the whole text, and only those: `((a(b)))` → `a(b)`. */
-function stripOuter(t: string): string {
+export function stripOuter(t: string): string {
   let out = t.trim();
   for (;;) {
     if (!out.startsWith("(") || !out.endsWith(")")) return out;
@@ -122,7 +122,7 @@ function stripOuter(t: string): string {
 }
 
 /** Splits on a keyword at the top level only (not inside brackets or quotes). */
-function splitTop(t: string, word: "AND" | "OR"): string[] {
+export function splitTop(t: string, word: "AND" | "OR"): string[] {
   const out: string[] = [];
   let depth = 0;
   let quote = false;

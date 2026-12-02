@@ -298,6 +298,14 @@ export const SEC02_TEXT = {
   envOutsideGit: (what: string) =>
     `${what} This folder isn't a git repository, so nothing is committed, and a .env file is the right place for settings. Before you start using git here, add .env to .gitignore so it never gets committed.`,
   envOutsideGitWhy: "this folder isn't a git repository, so the .env file isn't committed anywhere",
+  notLive: {
+    docs: "it's written in a documentation file, where keys are shown, not used; check it isn't a real key someone pasted",
+    examples: "it's in an examples folder; check it isn't a real key",
+    exampleComment: "it's in a code comment that calls it an example; check it isn't a real key",
+    knownExample: "it's a key published in a provider's own documentation, which works nowhere",
+    truncated:
+      "it's cut short or incomplete, so it can't work as written; check the full key isn't elsewhere",
+  },
   localDefaultWhy:
     "it only points at a local database name (this machine or a container) with a default password; check that name isn't a real server where you deploy, and keep .env out of git",
 };

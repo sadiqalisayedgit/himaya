@@ -50,6 +50,8 @@ export const DATA_SEVERITY = {
     "It compares its rows or arguments with the signed-in caller, so it mostly works on the caller's own data.",
   definerStaffOnly:
     "It refuses anyone who isn't an admin before doing anything else, so ordinary users and visitors can't use it.",
+  definerReadsOpen:
+    "It only answers yes or no from tables everyone who can call it can already read in full, so it reveals nothing your rules hide.",
   definerYesNo:
     "It only reads, takes nothing but user IDs and answers yes or no, so it reveals one fact per ID and can't be used to search.",
   staffPublished:
