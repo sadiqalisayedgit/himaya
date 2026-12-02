@@ -99,6 +99,7 @@ const ORDER = {
   stripe_session_id: "cs_himaya_1",
   status: "pending",
   total_paise: 249900,
+  amount_cents: 249900,
   currency: "INR",
   email: USERS.a.email,
 };
@@ -386,7 +387,10 @@ if (himayaItems.length === 0 || himayaTotal <= 0)
 
 // ---------- PAY-02 ----------
 
-const STRIPE_EVENT = (session = "cs_himaya_1") => ({
+const STRIPE_EVENT = (
+  session = "cs_himaya_1",
+  o: { amount_total?: number; currency?: string } = {},
+) => ({
   id: "evt_1",
   object: "event",
   type: "checkout.session.completed",
@@ -395,8 +399,8 @@ const STRIPE_EVENT = (session = "cs_himaya_1") => ({
       id: session,
       object: "checkout.session",
       payment_status: "paid",
-      amount_total: 249900,
-      currency: "inr",
+      amount_total: o.amount_total ?? 249900,
+      currency: o.currency ?? "inr",
     },
   },
 });
@@ -573,6 +577,22 @@ function paidUpdate(fn: Fn): { top: CallExpression; payment: string } | null {
   return null;
 }
 
+/** A Stripe webhook delivery to a handler, signed with the test's own secret. */
+function stripeCall(ref: HandlerRef, body: string): HarnessCall {
+  return {
+    kind: ref.kind === "edge" ? "edge" : "route",
+    file: ref.file,
+    method: "POST",
+    url: urlFor(ref.file),
+    headers: { "content-type": "application/json", "stripe-signature": stripeSignature(body) },
+    body,
+    ...(ref.kind === "route" ? { params: {} } : {}),
+  };
+}
+
+/** Whether a handler takes Stripe's events (its own text names Stripe). */
+const stripeHandler = (tree: Tree, ref: HandlerRef) => /stripe/i.test(tree.text(ref.file) ?? "");
+
 const pay03: FixSpec = {
   checkId: "PAY-03",
   kind: "code",
@@ -583,11 +603,47 @@ const pay03: FixSpec = {
     const probes: CodeProbe[] = [];
     for (const raw of arr(obj(params).handlers)) {
       const ref = readRef(raw);
+      const notPaid = (r: HarnessResult) => paidEffects(r).length === 0;
+      if (stripeHandler(tree, ref)) {
+        // Stripe: a signed checkout.session.completed with the wrong amount or currency, or for
+        // an order that's no longer waiting for payment.
+        const deliverStripe = (
+          o: { amount_total?: number; currency?: string } = {},
+          order: Record<string, Json> = ORDER,
+        ) => ({
+          db: { orders: [{ ...order }] },
+          calls: [stripeCall(ref, json(STRIPE_EVENT("cs_himaya_1", o)))],
+        });
+        for (const [name, c] of [
+          ["a 1-unit payment for a 2,499-unit order", deliverStripe({ amount_total: 100 })],
+          ["the right amount in the wrong currency", deliverStripe({ currency: "usd" })],
+          [
+            "a payment for an order that was cancelled",
+            deliverStripe({}, { ...ORDER, status: "cancelled" }),
+          ],
+          [
+            "a payment for an order that was refunded",
+            deliverStripe({}, { ...ORDER, status: "refunded" }),
+          ],
+        ] as const)
+          probes.push({
+            name: `${name} could mark it paid`,
+            legit: false,
+            case: c,
+            judge: notPaid,
+          });
+        probes.push({
+          name: "the exact amount and currency for a pending order still marks it paid",
+          legit: true,
+          case: deliverStripe(),
+          judge: (r) => paidEffects(r).length > 0,
+        });
+        continue;
+      }
       const deliver = (event: Record<string, Json>, order: Record<string, Json> = ORDER) => ({
         db: { orders: [{ ...order }] },
         calls: [razorpayCall(ref, event)],
       });
-      const notPaid = (r: HarnessResult) => paidEffects(r).length === 0;
       for (const [name, c] of [
         [
           "a ₹1 payment for a ₹2,499 order",
@@ -631,8 +687,19 @@ const pay03: FixSpec = {
       const fn = fnOf(sf, ref);
       const u = fn && paidUpdate(fn);
       if (!u) return null;
+      // Stripe names the paid amount amount_total (a Checkout Session) or amount_received (a
+      // PaymentIntent), and writes currencies in lower case.
+      const stripe = /stripe/i.test(before);
+      const amountField = !stripe
+        ? "amount"
+        : /payment_intent\./.test(before) && !/checkout\.session/.test(before)
+          ? "amount_received"
+          : "amount_total";
+      const currency = stripe
+        ? `.ilike("currency", ${u.payment}.currency ?? "")`
+        : `.eq("currency", ${u.payment}.currency)`;
       u.top.replaceWithText(
-        `${u.top.getText()}\n      // Himaya PAY-03: only the exact amount and currency, and only an order still waiting for payment.\n      .eq("${amountCol}", ${u.payment}.amount)\n      .eq("currency", ${u.payment}.currency)${hasStatus ? `\n      .eq("status", "pending")` : ""}`,
+        `${u.top.getText()}\n      // Himaya PAY-03: only the exact amount and currency, and only an order still waiting for payment.\n      .eq("${amountCol}", ${u.payment}.${amountField})\n      ${currency}${hasStatus ? `\n      .eq("status", "pending")` : ""}`,
       );
       edits.push({ path: ref.file, before, after: sf.getFullText() });
     }

@@ -511,8 +511,12 @@ function comparedWithStored(code: CodeModel, file: string, fn: Node, what: RegEx
         within(fn, ch.node) &&
         !!ch.target &&
         PAYMENT_TABLE.test(ch.target) &&
-        ch.ops.some((o) => o.name === "select") &&
-        ch.ops.some((o) => o.name === "eq" && what.test(o.args[0]?.getText() ?? "")),
+        // A read filtered by it, or the paid update itself made conditional on it
+        // (`.update({ status: "paid" }).eq("amount_cents", session.amount_total)`).
+        ch.ops.some((o) => o.name === "select" || o.name === "update") &&
+        ch.ops.some(
+          (o) => (o.name === "eq" || o.name === "ilike") && what.test(o.args[0]?.getText() ?? ""),
+        ),
     )
   );
 }

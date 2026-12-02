@@ -1,0 +1,27 @@
+HIMAYA FIXTURE: weaknesses Himaya's checks used to miss (the white paper's known gaps), each
+tagged in place, next to look-alikes that must NOT be flagged. Never install, build or deploy.
+
+Gap 1, stored XSS (INJ-01): app/posts/[id]/Comments.tsx shows comments any member saved as raw HTML.
+Look-alikes: SafeComments.tsx (cleaned with DOMPurify), PlainComments.tsx (plain text),
+app/about/Announcement.tsx (raw HTML, but only staff can write announcements).
+
+Gap 2, wrapped command runners (INJ-01): app/api/thumbnail/route.ts runs promisify(exec) with the
+request's file name; supabase/functions/export-report/index.ts runs sh -c with the request's format.
+Look-alikes: app/api/version/route.ts (fixed command), app/api/resize/route.ts (execFile, a number).
+
+Gap 4, AI output across functions (AI-02): lib/ai.ts returns model output unchecked;
+app/help/page.tsx shows it as raw HTML; app/api/related/route.ts hands it to lib/search.ts, which
+pastes it into a filter string. Look-alikes: app/help/SafeAnswer.tsx (DOMPurify),
+relatedDocsSafe in lib/search.ts (query-builder value), app/api/related-safe/route.ts.
+
+Gap 3, PAY-03 on Stripe: app/api/stripe/webhook/route.ts checks Stripe's signature, then marks the
+order paid by session ID without comparing the amount or currency. Look-alike:
+app/api/stripe/webhook-checked/route.ts compares both with the stored order first.
+
+Added after the independent review:
+- Gap 1 also: app/members/[id]/Bio.tsx (a member-edited bio shown raw by a server component).
+  Look-alikes: CleanBio.tsx (cleaned in a project helper), app/pages/[slug]/CmsPage.tsx (staff-only
+  writes through an EXISTS role check), app/journal/Journal.tsx (only the writer reads it).
+- Gap 2 also: app/api/archive/route.ts (shelljs exec), app/api/ping/route.ts (exec renamed),
+  app/api/history/route.ts (/bin/bash -lc). Look-alike: app/api/convert/route.ts (execFile with a
+  fixed program and no shell; the file name is only an argument).

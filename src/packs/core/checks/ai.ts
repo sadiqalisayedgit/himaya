@@ -402,6 +402,47 @@ function aiSinks(fn: Node, path: string, sf: Node): AiSink[] {
 const CHAT_HOOK = /\b(useChat|useCompletion|useAssistant|useObject)\s*\(/;
 const RAW_MARKDOWN = /rehypeRaw|allowDangerousHtml\s*:\s*true|skipHtml\s*:\s*false/;
 
+/** A named function in a file: declarations and `const f = (…) => …`. */
+function namedFunctions(sf: Node): { name: string; fn: Node }[] {
+  const out: { name: string; fn: Node }[] = [];
+  for (const d of sf.getDescendantsOfKind(SyntaxKind.FunctionDeclaration)) {
+    const name = d.getName();
+    if (name) out.push({ name, fn: d });
+  }
+  for (const v of sf.getDescendantsOfKind(SyntaxKind.VariableDeclaration)) {
+    const init = v.getInitializer();
+    if (init && (Node.isArrowFunction(init) || Node.isFunctionExpression(init)))
+      out.push({ name: v.getName(), fn: init });
+  }
+  return out;
+}
+
+/**
+ * Project functions that return model output: they call an AI and return something made from its
+ * answer, unchecked. A call to one of them is model output too (`const answer = await ask(q)`).
+ */
+function aiReturningFunctions(code: CodeModel): Set<string> {
+  const out = new Set<string>();
+  for (const [path, sf] of code.files) {
+    for (const { name, fn } of namedFunctions(sf)) {
+      const sources = new Set(aiCallsIn(code, fn).filter((x) => !validatedOutput(x)));
+      if (!sources.size) continue;
+      const raw = taintIn(fn, (n) => Node.isCallExpression(n) && sources.has(n), [], false);
+      const own = (n: Node) => n.getFirstAncestor((a) => Node.isFunctionLikeDeclaration(a)) === fn;
+      const returned = [
+        ...fn
+          .getDescendantsOfKind(SyntaxKind.ReturnStatement)
+          .filter(own)
+          .map((r) => r.getExpression()),
+        ...(Node.isArrowFunction(fn) && !Node.isBlock(fn.getBody()) ? [fn.getBody()] : []),
+      ].filter((e): e is Node => !!e);
+      if (returned.some((e) => raw(e) && !cleans(e) && !cleanedName(fn, e)))
+        out.add(`${path}#${name}`);
+    }
+  }
+  return out;
+}
+
 export const ai02: Check = {
   id: "AI-02",
   run(ctx) {
@@ -410,6 +451,7 @@ export const ai02: Check = {
     const c = copyFor("AI-02");
     const out: Finding[] = [];
     const seen = new Set<string>();
+    const returnsAi = aiReturningFunctions(code);
     const report = (path: string, node: Node, kind: string, base: AiSink["base"]) => {
       const line = node.getStartLineNumber();
       if (seen.has(`${path}:${line}`)) return;
@@ -458,23 +500,52 @@ export const ai02: Check = {
         }
         continue;
       }
+      const ownCall = (fn: Node) => (call: Node) =>
+        call.getFirstAncestor((a) => Node.isFunctionLikeDeclaration(a)) === fn;
+      const helperCalls = (fn: Node) =>
+        fn
+          .getDescendantsOfKind(SyntaxKind.CallExpression)
+          .filter((call) => ownCall(fn)(call) && returnsAi.has(resolveCall(code, call) ?? ""));
       const fns = [
         ...sf.getDescendantsOfKind(SyntaxKind.FunctionDeclaration),
         ...sf.getDescendantsOfKind(SyntaxKind.ArrowFunction),
         ...sf.getDescendantsOfKind(SyntaxKind.FunctionExpression),
         ...sf.getDescendantsOfKind(SyntaxKind.MethodDeclaration),
-      ].filter((fn) =>
-        aiCallsIn(code, fn).some(
-          (call) => call.getFirstAncestor((a) => Node.isFunctionLikeDeclaration(a)) === fn,
-        ),
-      );
+      ].filter((fn) => aiCallsIn(code, fn).some(ownCall(fn)) || helperCalls(fn).length > 0);
       for (const fn of fns) {
-        // Output the SDK already checked against a strict schema is clean from the start.
-        const sources = new Set(aiCallsIn(code, fn).filter((x) => !validatedOutput(x)));
+        // Output the SDK already checked against a strict schema is clean from the start; a
+        // project helper that returns model output is a source too.
+        const sources = new Set<Node>([
+          ...aiCallsIn(code, fn).filter((x) => !validatedOutput(x)),
+          ...helperCalls(fn),
+        ]);
         // Model output taints what is derived from it, until a strict schema or sanitiser cleans it.
         // Route params are request data, not AI output: INJ-01 covers those.
         const raw = taintIn(fn, (n) => Node.isCallExpression(n) && sources.has(n), [], false);
-        check(path, fn, (n) => !!n && raw(n) && !cleans(n) && !cleanedName(fn, n));
+        const tainted = (n: Node | undefined) => !!n && raw(n) && !cleans(n) && !cleanedName(fn, n);
+        check(path, fn, tainted);
+        // Model output handed to a project helper: followed into the helper, one call deep.
+        for (const call of fn.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+          const hot = call.getArguments().map((a) => tainted(a));
+          if (!hot.some(Boolean)) continue;
+          const key = resolveCall(code, call);
+          if (!key || returnsAi.has(key)) continue;
+          const [file = "", name = ""] = key.split("#");
+          const callee = namedFunctions(code.files.get(file) ?? sf).find(
+            (x) => x.name === name,
+          )?.fn;
+          if (!callee || callee === fn || !Node.isFunctionLikeDeclaration(callee)) continue;
+          const seed = callee.getParameters().flatMap((prm, i) => {
+            if (!hot[i]) return [];
+            const nn = prm.getNameNode();
+            return Node.isIdentifier(nn)
+              ? [nn.getText()]
+              : nn.getDescendantsOfKind(SyntaxKind.BindingElement).map((b) => b.getName());
+          });
+          if (!seed.length) continue;
+          const inner = taintIn(callee, () => false, seed, false);
+          check(file, callee, (n) => !!n && inner(n) && !cleans(n) && !cleanedName(callee, n));
+        }
       }
     }
     // A tool's arguments are model output too (`execute: ({ query }) => sql.unsafe(query)`).

@@ -830,6 +830,19 @@ One line of reasoning each. Add new decisions at the bottom with a date.
 | In a folder that isn't a git repository, a secret in a `.env` file is a low note, not "committed" | Found on one of Sadiq's own projects: outside git nothing is committed and `.env` is where settings belong. Keys written into code files are still findings; the weak-value rules are unchanged. |
 | Sadiq's own projects appear in `docs/PRECISION.md` only as anonymous counts, and any real-looking keys in them are reported to him privately, never in the repository | His instruction, 2 Dec 2026. |
 
+## Added (2 Dec 2026): closing the white paper's known gaps
+
+| Decision | Why |
+|---|---|
+| Stored XSS and wrapped command runners are covered inside INJ-01, and AI output across functions inside AI-02; no new check IDs | They are the same weaknesses reaching the same sinks by a longer road. |
+| Stored XSS counts a table only when ordinary users can write it **and** others can read it; staff-only writes (role helpers, `EXISTS` role checks, token role claims) and owner-only reads don't count; with no visible rules, only tables the app's own non-admin code writes, rated medium/likely | The independent review showed CMS tables and private journals would otherwise be false alarms on real apps. |
+| The stored-content trail stops at AI calls (AI-02 covers model output) | Avoids reporting one sink twice under two checks. |
+| For `execFile`/`spawn` (direct or wrapped) only the program argument can inject a command, unless `shell` is on | Without a shell, user text is only an argument: argument injection, not command injection. Applies to the existing direct calls too. |
+| PAY-03 accepts a conditional paid update as the comparison, and its fix and attack tests understand Stripe | The fix itself writes that form, so detection and fix now agree. |
+| Gaps 1 and 2 have detection and proofs but no automatic fix yet: `himaya fix` says it can't write this fix automatically and lists manual steps (clean with DOMPurify or show as text; run programs with `execFile` and an argument list, never through a shell). A deliberate exception to "every check ships a fixed case" for these two extensions, recorded here | An automatic edit of rendering code or command lines needs its own attack-tested fix; it is follow-up work. |
+| Still not covered (follow-up): rows passed to a child component as props, rows returned by a custom hook or helper, `.innerHTML` outside a function, runners exported from another module, execa/zx | Recorded so nobody reads silence as coverage. |
+| On very large apps the scan's 60-second limit skips some checks; precision runs re-scan once and the report now shows skipped checks | Seen on two of the 18 apps; the committed engine hits the same limit. |
+
 ## Sadiq decides (Claude Code stops and asks)
 
 - GitHub account and login (`gh auth login`).

@@ -53,7 +53,7 @@ export function isSensitive(ctx: ScanContext, t: TableInfo): boolean {
  * r.id = auth.uid() …)`): a match on the caller inside one checks something about the caller (a
  * role), not that the row is theirs. `(SELECT auth.uid())` reads no table and is kept.
  */
-function withoutTableSubqueries(e: string): string {
+export function withoutTableSubqueries(e: string): string {
   let out = e;
   for (let guard = 0; guard < 20; guard++) {
     const m = /\(\s*SELECT\b/i.exec(out);
@@ -139,7 +139,14 @@ function splitTop(t: string, word: "AND" | "OR"): string[] {
 }
 
 export function roleGated(expr: string | null): boolean {
-  const e = stripOuter(norm(expr));
+  // `(select is_admin())`, stored by Postgres as `( SELECT is_admin() AS is_admin)`, is the
+  // helper call itself, written so it runs once per query.
+  const e = stripOuter(
+    norm(expr).replace(
+      /\(\s*SELECT\s+([\w.]+\s*\([^()]*(?:\([^()]*\)[^()]*)*\))\s+AS\s+\w+\s*\)/gi,
+      "$1",
+    ),
+  );
   if (!e) return false;
   // An OR at the top level could let visitors in by its other side.
   if (splitTop(e, "OR").length > 1) return false;
@@ -198,4 +205,22 @@ export function where(
   return st
     ? { file: st.file, line: st.line }
     : { file: ctx.discovered.supabase.migrations[0] ?? "supabase/migrations", line: 1 };
+}
+
+/**
+ * A write rule only staff pass: a role helper (`has_role(auth.uid(), 'admin')`, `is_admin()`), an
+ * `EXISTS` sub-query that checks the caller's role (`… where id = auth.uid() and role = 'admin'`),
+ * or a check of the login token's role claim (`auth.jwt() ->> 'role' = 'admin'`).
+ */
+export function staffOnlyGate(expr: string | null): boolean {
+  if (roleGated(expr)) return true;
+  const e = norm(expr);
+  if (!e || /\bOR\b/i.test(e)) return false;
+  const rest = withoutTableSubqueries(e)
+    .replace(/\(subquery\)/g, "")
+    .replace(/\b(EXISTS|AND)\b|[()\s]/gi, "");
+  if (/\(subquery\)/.test(withoutTableSubqueries(e)) && rest === "") return true;
+  return /auth\.jwt\(\)[^=]*?(role|admin)[^=]*?=\s*'(admin|super_?admin|staff|editor|moderator)'/i.test(
+    e,
+  );
 }

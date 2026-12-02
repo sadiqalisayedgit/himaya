@@ -183,6 +183,8 @@ export const CODE_FIX = {
   inj01: [
     "Escape text that goes into a PostgREST filter (or use .eq() / .ilike() with the value).",
     "Let the server fetch only public internet addresses, and don't follow redirects.",
+    "Clean saved text before showing it as HTML (DOMPurify), or show it as plain text.",
+    "Run programs with execFile and a list of arguments, never through a shell, and never build a command from request text.",
   ],
   hard06: [
     "Return a generic message instead of the error's details; log the details on the server.",

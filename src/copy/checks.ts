@@ -268,7 +268,17 @@ export const PAY_TEXT = {
   cashLike: "the reward is cash-like: money the customer can spend or withdraw",
 } as const;
 
-/** The pieces of the hardening checks' explanations (CHECKS.md: Hardening). */
+/** INJ-01 for text saved earlier and shown later (stored XSS). */
+export const INJ_TEXT = {
+  storedSays: "Text one user saves can run as code in other people's browsers.",
+  stored: (file: string, table: string) =>
+    `${file} shows text that users saved in ${table} as raw HTML, without cleaning it. Someone can save a comment or profile with hidden code in it, and it then runs in the browser of everyone who views it. The fix cleans it first (DOMPurify) or shows it as plain text.`,
+  storedWhy: (table: string) =>
+    `ordinary users can write to ${table}, other people can read it, and it's shown as HTML`,
+  storedUnknown:
+    "Himaya can't see this table's rules (no migration creates them), only that your app's code writes to it, so it's rated lower",
+} as const;
+
 /** SEC-02 in a folder that isn't a git repository. */
 export const SEC02_TEXT = {
   envOutsideGit: (what: string) =>
@@ -276,6 +286,7 @@ export const SEC02_TEXT = {
   envOutsideGitWhy: "this folder isn't a git repository, so the .env file isn't committed anywhere",
 };
 
+/** The pieces of the hardening checks' explanations (CHECKS.md: Hardening). */
 export const HARD_TEXT = {
   hostHeadersUnknown:
     "This app's security headers are set by its host, and there's no host config in the project (vercel.json, netlify.toml or _headers), so Himaya can't check them. Check them with your host.",

@@ -209,7 +209,7 @@ RedAccess found about 380,000 publicly reachable vibe-coded assets; around 2,000
 
 ### INJ-01 · User input reaches SQL, raw HTML, shell or a server-side fetch
 Injection was the second-largest category (16.8%) in a 2026 audit of 200 deployed vibe-coded apps.
-- **Detect:** a value from the request (body, params, `searchParams`, `formData`, headers, cookies) or from a user-writable table column flowing, within the handler and its direct callees, into:
+- **Detect:** a value from the request (body, params, `searchParams`, `formData`, headers, cookies) or from a user-writable table column flowing, within the handler and its direct callees, into: **Also:** text read from a table that ordinary users can write and other people can read (a write rule that isn't staff-only, and a read rule not limited to the row's owner), followed through variables, React state and list callbacks to raw HTML, unless cleaned (DOMPurify, sanitize-html, xss, `he`, or a project helper that calls one); with no visible rules, only tables the app's own non-admin code writes, rated medium. And wrapped command runners: `promisify(exec)` (including renamed imports), shelljs `exec`, and `sh`/`bash -c` through `spawn`, `Deno.Command` or `Bun.spawn`. For `execFile`/`spawn` only the program counts, unless `shell` is on. *(Known gaps closed, Dec 2026.)*
   - raw SQL: `sql.unsafe`, template-built query strings, `supabase.rpc` with built SQL, `.or()` / `.filter()` / `.textSearch()` with interpolated user text (PostgREST filter injection);
   - raw HTML: `dangerouslySetInnerHTML`, `innerHTML`, `document.write`;
   - shell or code: `child_process`, `eval`, `new Function`, `vm.run*`;
@@ -241,7 +241,7 @@ Injection was the second-largest category (16.8%) in a 2026 audit of 200 deploye
 
 ### PAY-03 · Order marked paid without matching amount and currency
 - **Detect:** code that sets an order to paid from a client-side payment callback alone, or from a webhook/verification step without comparing the paid amount **and** currency to the stored order total.
-- **Not a finding when:** both are compared server-side against the stored order.
+- **Not a finding when:** both are compared server-side against the stored order. The paid update made conditional on the amount and currency (`.update({ status: 'paid' }).eq('amount_cents', …).ilike('currency', …)`) counts as comparing them. Stripe webhooks get Stripe attack tests (a 1-unit payment, the wrong currency, a cancelled or refunded order), and the fix compares Stripe's own fields (`amount_total`, or `amount_received` for PaymentIntents) and the currency without regard to case. An orders table that stores neither amount nor currency still can't be fixed automatically: the owner must store them when the order is created. *(Known gaps closed, Dec 2026.)*
 - **Fix:** server-side check: payment amount === order total (integers), currency matches, order is in `pending` state; otherwise flag for review.
 - **Proof** (variants): a validly signed ₹1 payment for a ₹2,499 order, the right amount in the wrong currency, a payment for a different order ID, and a payment for an order already paid or cancelled → order not marked paid, flagged for review. **Legitimate use:** the exact amount and currency for a pending order marks it paid.
 - **Says:** "An order can be marked paid after paying less than its price."
