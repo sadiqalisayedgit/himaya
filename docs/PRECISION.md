@@ -155,9 +155,11 @@ login pointed at a live site, and a vulnerable framework version).
 Masking was checked by a script (the engine's own key detector plus an independent list of key
 formats) over every report, the judging file and the spot-check file: no unmasked value.
 
-These verdicts are AI judgement. Five items (both false Fix now items, one real Fix now item, one
-real and one pointless question) are prepared for Sadiq's human spot-check, outside the
-repository because they quote other people's code.
+These verdicts are AI judgement. **Human spot-check (Sadiq, 3 December 2026):** five items (both
+false Fix now items, one real Fix now item, one real and one pointless question), each checked
+against the code and conditions he set. **5 agree with the blind reviewer, 0 disagree, 0 not
+sure.** The details stay outside the repository because they quote other people's code. The pass
+mark stays failed for this sealed set.
 
 ## Held-out set: 15 apps Himaya had never seen (2 December 2026)
 
@@ -436,10 +438,10 @@ same 25 items, with the same verdicts.
 1. **The 18-app numbers are tuning-set results; the held-out number is the honest one.** Every
    fix in this phase was found on the apps it was measured on. On 15 apps Himaya had never seen,
    the untouched engine's Fix now items were two-thirds false alarms.
-2. **The verdicts were judged by an AI and still need a human spot-check.** Every "real" and
-   "false alarm" above was decided by Claude Code reading the code, and the blind second opinion
-   was another AI. Its 84% agreement (with all four disagreements going its way) shows how much one
-   AI judge can be off. Until a person has checked a sample of them, treat both rates as estimates.
+2. **The verdicts were judged by an AI; a human has spot-checked only a few.** Every "real" and
+   "false alarm" was decided by AI reviewers reading the code. Sadiq checked 5 sealed-set items by
+   hand (3 Dec 2026) and agreed with all 5; the rest are AI judgement. Treat the rates as
+   estimates.
 3. **The tuning set came from one builder (Lovable)**, on one stack (React with Supabase). The
    held-out set adds Bolt, v0, Replit and Cursor apps, but it is 15 apps and 22 items: small.
 4. **The false-negative rate wasn't measured.** This phase counted false alarms only. How many real
