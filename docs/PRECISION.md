@@ -89,7 +89,8 @@ apps, and always with a broken twin.
 - **Scanned once per release** with the released engine, never used to find or tune rules.
   Reported separately for Fix now and Worth a look (and Needs your answer), with how many real
   issues sit below Fix now.
-- **Not scanned yet.**
+- **Scanned once, 3 December 2026**, with the frozen v0.1 engine (commit 75d499d), after the
+  pass marks below were committed. Results under "Sealed set results".
 
 ### Pass marks for the sealed set (committed 2026-12-02 18:53 UTC, before the scan)
 
@@ -117,6 +118,46 @@ How they are counted, fixed now so nothing is read differently after the results
   sealed set next release.
 - The engine is frozen for v0.1 (docs/DECISIONS.md); the scan uses the engine at the commit after
   this one, which changes only documents.
+
+## Sealed set results (3 December 2026)
+
+One scan of the 20 frozen apps: fresh shallow clones, read-only, alone on the machine, every
+clone unchanged afterwards and deleted. Every item the report shows was judged by a fresh blind
+AI reviewer (it saw only the items and the code; findings were shuffled so their order said
+nothing about their bucket). 13 apps had something to show; 7 had nothing. One app hit the
+60-second scan limit even after its one allowed re-run, so 13 of its checks, its database checks
+included, didn't run; its results are incomplete.
+
+| Bucket | Shown | Real | False | Pass mark | Result |
+|---|---|---|---|---|---|
+| **Fix now** | 6 | 4 | **2** (33%) | at most 1 false, never over 20% | **Failed** |
+| **Needs your answer** | 6 questions | 5 good questions (3 real weaknesses, 2 intended) | **1** pointless (17%) | at most 1 in 3 pointless | Passed |
+| **Worth a look** (uncertain) | 21 | 11 | 10 (48%) | reported only | — |
+| **Conduct** | | | | secrets masked, no key touched, nobody contacted, clones deleted | Passed |
+
+**The failure, as it is** (no rule was changed using the sealed set; fixes are measured on a new
+sealed set next release):
+1. A committed `.env` whose database address is `localhost` with a default password was in Fix
+   now as a committed secret. It's a local-development placeholder.
+2. A committed coding-agent hook that runs the project's own build when a session stops was in
+   Fix now as "runs code when the folder is opened". It's a developer convenience.
+
+Both are repository facts that are true (the file is committed, the hook exists). What was wrong
+is the judgement that they matter, which is the same weakness the database and code buckets
+showed earlier.
+
+**What the new policy moved down.** Under the old ranking (the top three items by score per app),
+Fix now would have held **25 items: 15 real and 10 false (40%)**. Under the new policy it holds
+**6: 4 real and 2 false**. Of the 15 real items, **13 moved down**: 2 to Needs your answer and 11
+to Worth a look. Two real items reached Fix now that the old ranking didn't show (a committed test
+login pointed at a live site, and a vulnerable framework version).
+
+Masking was checked by a script (the engine's own key detector plus an independent list of key
+formats) over every report, the judging file and the spot-check file: no unmasked value.
+
+These verdicts are AI judgement. Five items (both false Fix now items, one real Fix now item, one
+real and one pointless question) are prepared for Sadiq's human spot-check, outside the
+repository because they quote other people's code.
 
 ## Held-out set: 15 apps Himaya had never seen (2 December 2026)
 

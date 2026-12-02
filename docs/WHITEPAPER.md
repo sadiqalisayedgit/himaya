@@ -299,8 +299,13 @@ Measured on public apps built with AI app builders, read-only, judged by AI revi
   questions for the owner, and code traces are "worth a look". Re-scanned this way, Fix now had
   no false alarms on either set, but held only 6 items across 33 apps; most real problems are now
   questions (8–25% pointless) or worth a look (29–50% false).
-- A sealed set of 20 apps from five builders, frozen before any code was read, will be scanned
-  once per release and never tuned on. That is the number to quote; it hasn't been measured yet.
+- A sealed set of 20 apps from five builders, frozen before any code was read and never tuned on,
+  was scanned once with the frozen v0.1 engine against pass marks committed beforehand. **Fix now
+  failed its mark**: 6 items, 4 real and 2 false (a localhost placeholder password and a harmless
+  agent build hook, both true facts that don't matter). Questions passed (1 of 6 pointless), and
+  Worth a look was 11 real, 10 false. Under the old ranking Fix now would have been 25 items, 15
+  real and 10 false; the new policy moved 13 real problems below Fix now. Whether to release with
+  this result is the maintainer's decision.
 
 ---
 
