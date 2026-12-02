@@ -47,6 +47,17 @@ function assignedName(line: string, at: number): string | null {
   return m ? (m[1] ?? m[2] ?? m[3] ?? null) : null;
 }
 
+/** Message calls: a value made inside one is only shown, never kept or sent. */
+const DISPLAY_CALL = /\b(alert|confirm|console\.(log|info|warn|error|debug)|toast(\.\w+)?)\s*\(/g;
+
+/** The random value sits inside a message call in the same statement (`alert(\`Hash: ${…}\`)`). */
+function shownOnly(line: string, at: number): boolean {
+  const before = line.slice(0, at);
+  const calls = [...before.matchAll(DISPLAY_CALL)];
+  const last = calls[calls.length - 1];
+  return last !== undefined && !before.slice(last.index).includes(";");
+}
+
 const isLiteral = (arg: string | undefined) => !!arg && /^\s*(["'`])[^"'`$]{6,}\1\s*$/.test(arg);
 
 /** A call's arguments, split at top-level commas (objects and nested calls kept whole). */
@@ -97,6 +108,7 @@ function hitsIn(text: string, verifiesAnywhere: boolean): Hit[] {
     const weak = WEAK_RANDOM.exec(line);
     if (
       weak &&
+      !shownOnly(line, weak.index) &&
       !/\bkey=\{/.test(line) &&
       !/new Date\(/.test(line.slice(Math.max(0, weak.index - 12), weak.index + 2))
     ) {

@@ -809,3 +809,243 @@ describe("SEC-02 in a folder that isn't a git repository", () => {
     expect(JSON.stringify(all(r))).not.toMatch(/committed \.env/);
   }, 60_000);
 });
+
+describe("SEC-01: browser prefixes that don't ship in this stack (blind review, Dec 2026)", () => {
+  const NEXT_PKG = JSON.stringify({
+    name: "lookalike-next",
+    dependencies: { next: "14.2.25", react: "18.3.1", "react-dom": "18.3.1" },
+  });
+  const sec01 = (r: ScanResult) =>
+    all(r)
+      .filter((f) => f.checkId === "SEC-01")
+      .map((f) => `${f.location.file} ${f.severity}`)
+      .sort();
+
+  it("a Next-style name in a Vite app's server file isn't sent to browsers; the same name in browser code is", async () => {
+    const quiet = await project(
+      {
+        "server/mailer.ts": `export const pass = process.env.NEXT_PUBLIC_MAILER_PASSWORD ?? "";\n`,
+        "src/main.tsx": `import "./app";\n`,
+        "src/app.tsx": `export const App = () => null;\n`,
+      },
+      ["SEC-01"],
+    );
+    expect(sec01(quiet)).toEqual([]);
+    // Broken twin: a Vite config that copies process.env into the bundle, read in browser code.
+    const loud = await project(
+      {
+        "vite.config.ts": `export default { define: { "process.env": process.env } };\n`,
+        "src/main.tsx": `import "./app";\n`,
+        "src/app.tsx": `export const pass = process.env.NEXT_PUBLIC_MAILER_PASSWORD;\n`,
+      },
+      ["SEC-01"],
+    );
+    expect(sec01(loud)).toEqual(["src/app.tsx critical"]);
+  }, 60_000);
+
+  it("a VITE_ secret read only by a Node server file is a low rename note; browser code reading it still leaks", async () => {
+    const files = {
+      "api-server.js": `const key = process.env.OPENAI_API_KEY || process.env.VITE_OPENAI_API_KEY;\nexport default key;\n`,
+      "src/main.tsx": `import "./app";\n`,
+      "src/app.tsx": `export const App = () => null;\n`,
+    };
+    const quiet = await project(files, ["SEC-01"]);
+    expect(sec01(quiet)).toEqual(["api-server.js low"]);
+    expect(serious(quiet)).toEqual([]);
+    // Broken twin 1: browser code also reads it.
+    const loud = await project(
+      {
+        ...files,
+        "src/app.tsx": `export const k = import.meta.env.VITE_OPENAI_API_KEY;\n`,
+      },
+      ["SEC-01"],
+    );
+    expect(sec01(loud)).toEqual(["src/app.tsx critical"]);
+    // Broken twin 2: browser code reads Vite's whole env object, which ships every VITE_ value.
+    const whole = await project(
+      {
+        ...files,
+        "src/app.tsx": `const env = import.meta.env;\nexport const mode = env.MODE;\n`,
+      },
+      ["SEC-01"],
+    );
+    expect(sec01(whole)).toEqual(["api-server.js critical"]);
+  }, 60_000);
+
+  it("in a Next.js app NEXT_PUBLIC_ still ships from client components, and a server-only read is a note", async () => {
+    const server = await project(
+      {
+        "app/api/mail/route.ts": `export async function POST() {\n  return Response.json({ ok: !!process.env.NEXT_PUBLIC_MAILER_PASSWORD });\n}\n`,
+      },
+      ["SEC-01"],
+      NEXT_PKG,
+    );
+    expect(sec01(server)).toEqual(["app/api/mail/route.ts low"]);
+    const client = await project(
+      {
+        "app/contact/Form.tsx": `"use client";\nexport const p = process.env.NEXT_PUBLIC_MAILER_PASSWORD;\n`,
+      },
+      ["SEC-01"],
+      NEXT_PKG,
+    );
+    expect(sec01(client)).toEqual(["app/contact/Form.tsx critical"]);
+  }, 60_000);
+});
+
+describe("INJ-01: request text cut down to an allow-list (blind review, Dec 2026)", () => {
+  const head = `import { createClient } from "npm:@supabase/supabase-js@2";
+const admin = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
+Deno.serve(async (req) => {
+  const { question } = await req.json();
+`;
+  const tail = `  const { data } = await admin.from("articles").select("id, title").or(filters);
+  return new Response(JSON.stringify(data));
+});
+`;
+  const fn = (words: string) =>
+    `${head}${words}  const filters = words.map((w: string) => \`body.ilike.%\${w}%\`).join(",");\n${tail}`;
+
+  it("leaves words stripped to letters and digits before a filter, and catches every way around it", async () => {
+    const r = await project(
+      {
+        // Quiet: each word keeps only letters, digits and accented letters.
+        "supabase/functions/search-clean/index.ts": fn(
+          `  const words = String(question).split(" ").map((w: string) => w.toLowerCase().replace(/[^a-z0-9áéíóúç]/g, "")).filter((w: string) => w.length > 0).slice(0, 5);\n`,
+        ),
+        // Broken: the allow-list keeps commas and dots, which are filter syntax.
+        "supabase/functions/search-comma/index.ts": fn(
+          `  const words = String(question).split(" ").map((w: string) => w.replace(/[^a-z0-9,.]/g, ""));\n`,
+        ),
+        // Broken: a deny-list, not an allow-list.
+        "supabase/functions/search-deny/index.ts": fn(
+          `  const words = String(question).split(" ").map((w: string) => w.replace(/[,()]/, ""));\n`,
+        ),
+        // Broken: cleaned, then raw request text added back in a later step.
+        "supabase/functions/search-readd/index.ts": fn(
+          `  const words = String(question).split(" ").map((w: string) => w.replace(/[^a-z0-9]/g, "")).map((w: string) => w + question);\n`,
+        ),
+        // Broken: \`let\`, reassigned later from the raw text.
+        "supabase/functions/search-let/index.ts": fn(
+          `  let words = String(question).split(" ").map((w: string) => w.replace(/[^a-z0-9]/g, ""));\n  words = String(question).split(" ");\n`,
+        ),
+      },
+      ["INJ-01"],
+    );
+    const files = all(r)
+      .filter((f) => f.checkId === "INJ-01")
+      .map((f) => f.location.file.split("/")[2] ?? "")
+      .sort();
+    expect(files).toEqual(["search-comma", "search-deny", "search-let", "search-readd"]);
+  }, 60_000);
+});
+
+describe("DATA-05: functions that refuse anyone who isn't an admin (blind review, Dec 2026)", () => {
+  const helpers = `
+create or replace function public.is_staff_member() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.member_roles where user_id = auth.uid() and role = 'admin')
+$$;
+create table public.profiles (id uuid primary key references auth.users (id), user_role text);
+alter table public.profiles enable row level security;
+-- An admin check on a role column of the caller's own profile.
+create or replace function public.is_profile_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles p where p.id = auth.uid() and lower(coalesce(p.user_role, '')) in ('admin', 'administrator'))
+$$;
+-- The same, but members pass too.
+create or replace function public.is_profile_member() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles p where p.id = auth.uid() and p.user_role in ('admin', 'member'))
+$$;
+-- Helpers over a table made in the dashboard (not in any migration): they fail to apply.
+create or replace function public.is_dash_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.dash_profiles d where d.id = auth.uid() and d.user_role = 'admin')
+$$;
+create or replace function public.is_dash_member() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.dash_profiles d where d.id = auth.uid() and d.user_role in ('admin', 'member'))
+$$;
+-- A "role check" that answers yes to everyone.
+create or replace function public.is_admin_any() returns boolean
+language sql stable security definer set search_path = public as $$ select true $$;
+`;
+  const fn = (name: string, firstStep: string) => `
+create or replace function public.${name}(p_id uuid) returns integer
+language plpgsql security definer set search_path = public as $$
+declare n integer;
+begin
+${firstStep}
+  delete from public.contacts where id = p_id;
+  get diagnostics n = row_count; return n;
+end; $$;
+grant execute on function public.${name}(uuid) to authenticated;
+`;
+  it("rates low a function that first refuses non-admins, and keeps every way around that serious", async () => {
+    const r = await project(
+      {
+        "supabase/migrations/20260101000000_app.sql": `${SCHEMA}${helpers}
+${fn("staff_remove", "  if not public.is_staff_member() then raise exception 'admins only'; end if;")}
+${fn("staff_remove_exists", "  if not exists (select 1 from public.member_roles r where r.user_id = auth.uid() and r.role = 'admin') then raise exception 'admins only'; end if;")}
+${fn("profile_remove", "  if not public.is_profile_admin() then raise exception 'admins only'; end if;")}
+${fn("dash_remove", "  if not public.is_dash_admin() then raise exception 'admins only'; end if;")}
+${fn("dash_member_remove", "  if not public.is_dash_member() then raise exception 'members only'; end if;")}
+${fn("profile_member_remove", "  if not public.is_profile_member() then raise exception 'members only'; end if;")}
+${fn("notice_remove", "  if not public.is_staff_member() then raise notice 'admins only'; end if;")}
+${fn("member_remove", "  if not exists (select 1 from public.member_roles r where r.user_id = auth.uid() and r.role = 'member') then raise exception 'members only'; end if;")}
+${fn("fake_remove", "  if not public.is_admin_any() then raise exception 'admins only'; end if;")}
+${fn("late_remove", "  delete from public.notes where id = p_id;\n  if not public.is_staff_member() then raise exception 'admins only'; end if;")}
+${fn("either_remove", "  if not (public.is_staff_member() or p_id is not null) then raise exception 'no'; end if;")}
+`,
+      },
+      ["DATA-05"],
+    );
+    const sev = (name: string) =>
+      all(r).find((f) => f.checkId === "DATA-05" && f.explanation.includes(`function ${name}()`))
+        ?.severity;
+    expect(sev("staff_remove")).toBe("low");
+    expect(sev("staff_remove_exists")).toBe("low");
+    expect(sev("profile_remove")).toBe("low");
+    expect(sev("dash_remove")).toBe("low");
+    for (const name of [
+      "notice_remove",
+      "profile_member_remove",
+      "dash_member_remove",
+      "member_remove",
+      "fake_remove",
+      "late_remove",
+      "either_remove",
+    ])
+      expect(sev(name), name).not.toBe("low");
+  }, 60_000);
+});
+
+describe("HARD-08: random text that is only shown (Dec 2026 re-run)", () => {
+  it("ignores a random value inside a message, and still catches one kept as a token and then shown", async () => {
+    const r = await project(
+      {
+        "src/components/Badge.tsx": `export function celebrate() {
+  alert(\`Badge issued!\\nToken: BADGE-\${Date.now()}\\nRef: \${Math.random().toString(16).slice(2, 8)}\`);
+  console.log(\`code: \${Math.random()}\`);
+}
+`,
+        "src/components/Reset.tsx": `export function newReset() {
+  const resetCode = Math.random().toString(36).slice(2, 8); alert(\`Your code: \${resetCode}\`);
+  return resetCode;
+}
+`,
+        "src/components/Toast.tsx": `export function issue(save: (t: string) => void) {
+  alert("Saved"); const token = Math.random().toString(36).slice(2);
+  save(token);
+}
+`,
+      },
+      ["HARD-08"],
+    );
+    const files = all(r)
+      .filter((f) => f.checkId === "HARD-08")
+      .map((f) => f.location.file)
+      .sort();
+    expect(files).toEqual(["src/components/Reset.tsx", "src/components/Toast.tsx"]);
+  }, 60_000);
+});

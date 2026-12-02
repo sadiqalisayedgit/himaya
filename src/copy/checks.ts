@@ -280,6 +280,14 @@ export const INJ_TEXT = {
 } as const;
 
 /** SEC-02 in a folder that isn't a git repository. */
+/** SEC-01's note for a browser-prefixed secret that only server code reads. */
+export const SEC01_TEXT = {
+  renameSays: "A server secret has a browser-style name.",
+  rename: (name: string, prefix: string) =>
+    `${name} starts with ${prefix}, which tells your build tool to send it to browsers, but today only server code reads it, so it isn't in the browser bundle. Rename it without ${prefix} so a later change in browser code can't ship it by accident.`,
+  renameWhy: "only server code reads it, so it isn't in the browser bundle today",
+} as const;
+
 export const SEC02_TEXT = {
   envOutsideGit: (what: string) =>
     `${what} This folder isn't a git repository, so nothing is committed, and a .env file is the right place for settings. Before you start using git here, add .env to .gitignore so it never gets committed.`,

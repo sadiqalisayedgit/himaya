@@ -6,7 +6,7 @@
  * shell and code evaluation, fetches whose host the user chooses (link previews, "import from
  * URL", webhooks), and file paths. Static: nothing here runs code.
  */
-import { Node, SyntaxKind } from "ts-morph";
+import { Node, SyntaxKind, VariableDeclarationKind } from "ts-morph";
 import type { Check } from "../../../engine/packs.js";
 import type { Finding } from "../../../engine/finding.js";
 import type { CodeModel } from "../../../engine/project.js";
@@ -324,15 +324,103 @@ export function guarded(kind: Kind, rawFnText: string, rawArgText: string, fileT
 const STRICT =
   /^(await\s+)?(Number|parseInt|parseFloat|Boolean)\(|^(await\s+)?z\.(enum\(|number\(|coerce\.number\(|boolean\(|string\(\)\.uuid\(\))/;
 
-function narrowed(fn: Node, arg: Node): boolean {
+/**
+ * `.replace(/[^a-z0-9]/g, "")`: an allow-list that keeps only letters, digits, `_`, `-` and spaces,
+ * so nothing that has meaning in a query filter or in HTML survives.
+ */
+export function allowListReplace(call: Node): boolean {
+  if (!Node.isCallExpression(call)) return false;
+  const callee = call.getExpression();
+  if (!Node.isPropertyAccessExpression(callee) || callee.getName() !== "replace") return false;
+  const [re, by] = call.getArguments();
+  if (!re || !by || !Node.isRegularExpressionLiteral(re)) return false;
+  if (!/^["'`]\s?["'`]$/.test(by.getText())) return false;
+  const m = /^\/\[\^([^\]]*)\]\+?\/([a-z]*)$/.exec(re.getText());
+  if (!m?.[2]?.includes("g")) return false;
+  const rest = (m[1] ?? "")
+    .replace(/a-z|A-Z|0-9|\\w|\\d|\\s|[_ ]/g, "")
+    .replace(/^-|-$/g, "")
+    .replace(/[^\p{ASCII}]/gu, "");
+  return rest === "";
+}
+
+const PURE_LINKS = new Set([
+  "filter",
+  "slice",
+  "map",
+  "join",
+  "trim",
+  "toLowerCase",
+  "toUpperCase",
+  "split",
+]);
+
+/** A callback that uses nothing but its own parameters (and literals). */
+function selfContained(cb: Node): boolean {
+  if (!Node.isArrowFunction(cb) && !Node.isFunctionExpression(cb)) return false;
+  const params = new Set(cb.getParameters().map((p) => p.getName()));
+  return cb
+    .getBody()
+    .getDescendantsOfKind(SyntaxKind.Identifier)
+    .every((i) => {
+      const parent = i.getParent();
+      if (Node.isPropertyAccessExpression(parent) && parent.getNameNode() === i) return true;
+      if (Node.isPropertyAssignment(parent) && parent.getNameNode() === i) return true;
+      return params.has(i.getText()) || ["String", "Number", "Boolean"].includes(i.getText());
+    });
+}
+
+/**
+ * A `const` whose value is request text cut down by an allow-list replace (directly, or on each
+ * word in a `.map`), followed only by steps that add nothing from elsewhere; or one made the same
+ * way from another such `const`.
+ */
+function allowListed(fn: Node, name: string, depth = 0): boolean {
+  if (depth > 3) return false;
+  const decls = fn
+    .getDescendantsOfKind(SyntaxKind.VariableDeclaration)
+    .filter((d) => d.getName() === name);
+  const decl = decls[0];
+  const list = decl?.getVariableStatement()?.getDeclarationKind();
+  if (decls.length !== 1 || !decl || list !== VariableDeclarationKind.Const) return false;
+  let node = decl.getInitializer();
+  const links: { name: string; call: Node; args: Node[] }[] = [];
+  while (node && Node.isCallExpression(node)) {
+    const callee = node.getExpression();
+    // The chain starts at a plain call such as String(question).
+    if (!Node.isPropertyAccessExpression(callee)) break;
+    links.unshift({ name: callee.getName(), call: node, args: node.getArguments() });
+    node = callee.getExpression();
+  }
+  if (!node || !links.length) return false;
+  const cleaning = (l: (typeof links)[number]) => {
+    if (allowListReplace(l.call)) return true;
+    const cb = l.args[0];
+    if (l.name !== "map" || !cb || !Node.isArrowFunction(cb) || !selfContained(cb)) return false;
+    const body = cb.getBody();
+    return allowListReplace(body);
+  };
+  const pure = (l: (typeof links)[number]) =>
+    PURE_LINKS.has(l.name) && l.args.every((a) => Node.isLiteralExpression(a) || selfContained(a));
+  const at = links.map(cleaning).lastIndexOf(true);
+  if (at >= 0) return links.slice(at + 1).every(pure);
+  return Node.isIdentifier(node) && links.every(pure) && allowListed(fn, node.getText(), depth + 1);
+}
+
+function narrowed(fn: Node, arg: Node, kind: Kind): boolean {
   const ids = [arg, ...arg.getDescendants()].filter(Node.isIdentifier).map((i) => i.getText());
   const decls = fn
     .getDescendantsOfKind(SyntaxKind.VariableDeclaration)
     .filter((d) => ids.includes(d.getName()));
+  // Only for query filters and HTML: in a command, a space still separates arguments.
+  const listed = (name: string) => (kind === "query" || kind === "html") && allowListed(fn, name);
   if (Node.isIdentifier(arg) || decls.length) {
     const init = (d: (typeof decls)[number]) => d.getInitializer()?.getText() ?? "";
     return (
-      decls.length > 0 && decls.every((d) => STRICT.test(init(d)) && !/z\.object\(/.test(init(d)))
+      decls.length > 0 &&
+      decls.every(
+        (d) => (STRICT.test(init(d)) && !/z\.object\(/.test(init(d))) || listed(d.getName()),
+      )
     );
   }
   return STRICT.test(arg.getText());
@@ -351,7 +439,7 @@ function hitsIn(
   const out: Hit[] = [];
   for (const s of sinksIn(fn, chains)) {
     const reach = s.args.filter((a) =>
-      s.kind === "fetch" ? hostTainted(fn, a, tainted) : tainted(a) && !narrowed(fn, a),
+      s.kind === "fetch" ? hostTainted(fn, a, tainted) : tainted(a) && !narrowed(fn, a, s.kind),
     );
     const argText = reach.map((a) => a.getText()).join(" ");
     if (!reach.length || guarded(s.kind, fnText, argText, fn.getSourceFile().getFullText()))

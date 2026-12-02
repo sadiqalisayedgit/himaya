@@ -48,6 +48,8 @@ export const DATA_SEVERITY = {
     "It only reads, and only answers yes or no (or which role someone has), so it can reveal little more than that.",
   definerCallerOnly:
     "It compares its rows or arguments with the signed-in caller, so it mostly works on the caller's own data.",
+  definerStaffOnly:
+    "It refuses anyone who isn't an admin before doing anything else, so ordinary users and visitors can't use it.",
   viewCritical: "Visitors can read it, and it shows a sensitive table.",
   noRoleButRole:
     "The rule names no role, but only lets signed-in users with a role through (an admin check), so visitors get nothing.",

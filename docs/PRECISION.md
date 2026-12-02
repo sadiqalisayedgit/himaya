@@ -23,10 +23,16 @@
 
 | | Items | Real | False alarm | Can't tell | False-alarm rate |
 |---|---|---|---|---|---|
-| **Before** | 38 | 19 | 18 | 1 | **49%** (18 of 37 judged) |
-| **After** | 25 | 23 | 2 | 0 | **8%** (2 of 25) |
+| **Before** | 38 | 15 | 22 | 1 | **59%** (22 of 37 judged) |
+| After, first judgement | 25 | 23 | 2 | 0 | 8%: **withdrawn**, see "Blind second opinion" |
+| After, re-judged | 25 | 19 | 6 | 0 | 24% (6 of 25) |
+| **After fixing what the re-judging found** (2 Dec 2026) | 25 | 23 | 2 | 0 | **8%** (2 of 25) |
 
-- All 19 real items from before still appear after.
+The rates are judged by one rule throughout: an item is real only if the place it shows first (its
+headline) is real. The first judgement didn't always apply that rule, and four verdicts were wrong
+(below); the "Before" row is corrected the same way.
+
+- All 15 real items from before still appear after.
 - The "can't tell" item became a different, real one once the app was read with the right stack
   (an admin function that checks nobody).
 - Three more real items are new: with false alarms out of the way, real problems that ranked fourth
@@ -42,10 +48,10 @@
 | 02 | DATA-07 | False alarm | The channel only listens for database changes, which the table's own rules govern. |
 | 02 | ACCESS-01 | False alarm | A sign-in endpoint: it writes only after checking the password. |
 | 03 | DATA-05 | Real | A database function that anyone can call runs any SQL with the owner's rights. |
-| 03 | SEC-01 | Real | A password that ships to the browser. |
+| 03 | SEC-01 | False alarm (corrected) | The password has a Next.js-style browser name, but the app is built with Vite and only server code reads it. |
 | 03 | ACCESS-02 | Can't tell | The admin pages' tables aren't created by any migration, so their rules can't be seen. |
 | 04 | SEC-01 | Real | A paid API key that ships to the browser. |
-| 04 | INJ-01 | Real | Typed input is pasted into a database filter string. |
+| 04 | INJ-01 | False alarm (corrected) | The typed words are cut down to letters and digits before they reach the filter. |
 | 04 | SEC-02 | Real | Admin database keys committed to the repository. |
 | 05 | DATA-02 | Real | A table holding people's contact details and secret links is readable by anyone. |
 | 05 | HARD-08 | Real | Secret links made with `Math.random`. |
@@ -57,12 +63,12 @@
 | 07 | ACCESS-01 | Real | Server functions with the admin key take the user ID from the request. |
 | 08 | ACCESS-02 | False alarm | Misread as Next.js (a leftover config file); the admin tables only let admins write. |
 | 08 | AI-01 | Real | An AI endpoint with no user check. |
-| 08 | DATA-05 | Real | A function lets any visitor overwrite an existing customer's details. |
+| 08 | DATA-05 | False alarm (corrected) | The function shown first refuses anyone but admins. The real problem (a function that lets any visitor overwrite a customer's details) was listed second. |
 | 09 | SEC-01 | Real | Secret keys that ship to the browser. |
 | 09 | DATA-02 | False alarm | Owner-only rules (the add-row rule keeps its owner check in the write check). |
 | 09 | AI-01 | Real | An AI endpoint with no user check. |
 | 10 | DATA-05 | False alarm | Role-check helpers and trigger functions only. |
-| 10 | SEC-01 | Real | A secret token that ships to the browser. |
+| 10 | SEC-01 | False alarm (corrected) | The place shown first is a Node server file. A real browser leak was listed second. |
 | 10 | SEC-02 | Real | Committed environment files with live credentials. |
 | 11 | DATA-05 | False alarm | Role-check helper and trigger functions only. |
 | 13 | DATA-05 | False alarm | Trigger functions only. |
@@ -104,6 +110,53 @@ must still be caught, so a rule that is too broad fails a test.
 | A `.env` secret in a folder that isn't a git repository reported as committed | (own projects) | SEC-02 rates it a low note there; keys written into code are still findings. |
 | Test code judged as app code, and a crash on a huge test folder | (crash) | Test, spec, story and mock files are left out of the code checks, except test folders under routes and server functions, which are reachable. The code model stops at 4,000 files, keeping server files first, and the report says so. |
 
+## Blind second opinion (2 December 2026)
+
+A fresh AI reviewer, with no access to the verdicts above, judged the 25 "after" items from the code
+and migrations alone. **It agreed on 21 of 25 (84%).** All four disagreements were re-checked by
+reading the code again, and in all four the reviewer was right:
+
+| App | Check | First verdict | Re-checked |
+|---|---|---|---|
+| 03 | SEC-01 | Real | False alarm: a Next.js-style browser name in a Vite app, read only by server code. |
+| 04 | INJ-01 | Real | False alarm: the input is cut down to letters and digits first. |
+| 08 | DATA-05 | Real | False alarm by the headline rule: the first function refuses non-admins. |
+| 10 | SEC-01 | Real | False alarm by the headline rule: the first place is a server file. |
+
+So the 8% first reported for "after" was wrong: by the same rule it was **24%**. Agreement between
+two AI judges is still AI judgement; it doesn't replace the human spot-check (Limits, below).
+
+The four patterns were then fixed like the others, each with look-alike tests and broken twins in
+`tests/checks/precision.test.ts`:
+
+| Pattern | Fix |
+|---|---|
+| A browser prefix the app's stack doesn't use | SEC-01 counts `NEXT_PUBLIC_` as browser-visible only in Next.js apps, `VITE_` only in Vite apps, `EXPO_PUBLIC_` only in Expo apps (every prefix when the stack isn't recognised). |
+| A browser-named secret only server code reads | SEC-01 makes it a low note ("rename it"), unless browser code reads it or reads Vite's whole env object. The headline points at the browser read when there is one. |
+| Input cut down to an allow-list | INJ-01 accepts `.replace(/[^a-z0-9…]/g, "")` on a `const`, for query filters and HTML only. Commas or dots in the list, deny-lists, raw text added back later and `let` reassignments still count. |
+| A function that first refuses non-admins | DATA-05 rates it low when its first step is `if not <admin check> then raise exception`, and the admin check only reads roles (a roles table, or a role column on the caller's own profile, naming only staff roles). `raise notice` never counts as refusing. A member check, a helper that says yes to everyone, or a check after a write still count. Helpers whose tables were made in the dashboard are read from the migration text. |
+
+The re-run (fresh clones, read-only, nothing else running on the machine) turned up one more pattern,
+fixed the same way: **HARD-08 read a random "hash" shown in an `alert()` as a login token** because
+the message said "Token:". Random values made inside a message call are now ignored; one stored as a
+token and then shown is still a finding.
+
+After these fixes the same 18 apps give **25 Fix now items: 23 real, 2 false alarms (8%)**. The two
+false alarms are the known ones under "Remaining false alarms". Of the 15 real items from before,
+all still appear. Four items have a new headline and were judged by Claude Code alone, not by the
+blind reviewer:
+- an app's invoices bucket created public;
+- a temporary account password made with `Math.random()`;
+- the customer-overwrite function above, now shown first;
+- a browser read of a secret token, now shown first.
+
+## Closing the white paper's known gaps (2 December 2026)
+
+Stored XSS, wrapped command runners, PAY-03 on Stripe and AI output across functions were each
+added with a weak fixture, a safe look-alike and a proof (`tests/checks/gaps.test.ts`). After each,
+the 18 apps were re-scanned: the gaps added **no items** to any app's Fix now list, so the
+false-alarm rate didn't go up.
+
 ## The independent review
 
 A fresh reviewer looked for the opposite failure: rules made so broad they could hide real problems.
@@ -136,20 +189,26 @@ same 25 items, with the same verdicts.
   migrations were skipped; it should say plainly that `supabase db pull` would let it check them.
 - **The migration time limit under load.** On a busy machine one app hit the 25-second limit and
   real problems stayed hidden until a re-run. The report should make that more visible.
+- **The 60-second scan limit on big apps.** Two of the 18 apps skip some checks even on an idle
+  machine (one skips its database checks, the other the AI, agent, dependency, database and payment
+  checks). The engine from before this work does the same. The report lists the skipped checks, and
+  the precision runs re-scan once, but those checks' false alarms and misses on these two apps are
+  not measured.
 
 ## Limits of this measurement
 
 1. **The verdicts were judged by an AI and still need a human spot-check.** Every "real" and
-   "false alarm" above was decided by Claude Code reading the code. Until a person has checked a
-   sample of them, treat both rates as estimates.
+   "false alarm" above was decided by Claude Code reading the code, and the blind second opinion
+   was another AI. Its 84% agreement (with all four disagreements going its way) shows how much one
+   AI judge can be off. Until a person has checked a sample of them, treat both rates as estimates.
 2. **All 18 apps came from one builder (Lovable)**, on one stack (React with Supabase). Apps from
    Bolt, Replit or other builders, and Next.js apps, weren't measured.
 3. **The false-negative rate wasn't measured.** This phase counted false alarms only. How many real
    problems Himaya misses in these apps is unknown beyond the coverage gaps above.
 
 Also:
-- The same apps were used to find and to fix the patterns, so the "after" rate is optimistic. A
-  fresh set of apps is the real test.
+- The same apps were used to find and to fix the patterns, twice now, so the "after" rate is
+  optimistic. A fresh set of apps is the real test.
 
 ## The maintainer's own projects (anonymous counts)
 

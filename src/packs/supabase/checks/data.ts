@@ -20,6 +20,7 @@ import {
   ownerColumns,
   pinsOwner,
   roleGated,
+  staffOnlyGate,
   policyStatement,
   tableStatement,
   visitorRoles,
@@ -437,6 +438,72 @@ export const data04: Check = {
 
 // ---------- DATA-05 ----------
 
+/** No-argument functions defined in migration text: `create function [public.]name() returns t … $$body$$`. */
+export function helpersInMigrations(
+  texts: readonly string[],
+): { name: string; returns: string; source: string }[] {
+  const out = new Map<string, { name: string; returns: string; source: string }>();
+  for (const t of texts)
+    for (const m of t.matchAll(
+      /create\s+(?:or\s+replace\s+)?function\s+(?:public\.)?"?(\w+)"?\s*\(\s*\)\s*returns\s+(\w+)[^$;]*?\$(\w*)\$([\s\S]*?)\$\3\$/gi,
+    ))
+      if (m[1] && m[2] && m[4] !== undefined)
+        out.set(m[1], { name: m[1], returns: m[2], source: m[4] });
+  return [...out.values()];
+}
+
+const STAFF_ROLE = /^(admin|administrator|super_?admin|staff|moderator|manager|editor|owner)$/i;
+
+/**
+ * The function's first step refuses everyone but staff: `if not is_admin() then raise …` (or
+ * `has_role(auth.uid(), 'admin')`, or an EXISTS check on a roles table), with nothing written
+ * before it. A helper it calls must be a yes/no function that only reads a roles table.
+ */
+export function refusesNonStaff(
+  body: string,
+  functions: readonly { name: string; returns: string; source: string }[],
+): boolean {
+  const start = /\bbegin\b/i.exec(body);
+  if (!start) return false;
+  const after = body.slice(start.index + 5);
+  const m =
+    /^\s*if\s+not\s+([^;]*?)\s+then\s+raise\b(?!\s+(notice|warning|info|log|debug)\b)/is.exec(
+      after,
+    );
+  const cond = m?.[1];
+  if (!cond) return false;
+  const gate = cond.trim().replace(/^\((.*)\)$/s, "$1");
+  // A known staff gate, or a single call to a helper (checked below) handed nothing or the caller.
+  const singleCall =
+    /^\(?\s*(select\s+)?[\w.]+\s*\(\s*(auth\.uid\(\)\s*(,\s*'[^']*'(::[\w.]+)?\s*)?)?\)\s*\)?$/i.test(
+      gate,
+    );
+  if (!staffOnlyGate(gate) && !singleCall) return false;
+  // A role named in the check must be a staff role, not one every member has.
+  const roles = [...gate.matchAll(/'([^']*)'/g)].map((r) => r[1] ?? "");
+  if (roles.some((r) => !STAFF_ROLE.test(r))) return false;
+  const calls = [...gate.matchAll(/([\w.]+)\s*\(/g)]
+    .map((c) => (c[1] ?? "").split(".").pop() ?? "")
+    .filter((n) => !/^(auth|exists|select|coalesce)$/i.test(n) && n !== "uid" && n !== "jwt");
+  return calls.every((name) => {
+    const g = functions.find((x) => x.name === name);
+    if (!g) return false;
+    const src = g.source.replace(/--[^\n]*|\/\*[^]*?\*\//g, "");
+    return (
+      /^(boolean|bool)$/i.test(g.returns.trim()) &&
+      !/\b(insert|update|delete|truncate|merge|execute|perform|copy|create|alter|drop|grant|revoke)\b/i.test(
+        src,
+      ) &&
+      (/\bfrom\s+([\w."]*\.)?"?\w*(role|admin|member|permission|staff)\w*/i.test(src) ||
+        // Or a role column on the caller's own profile row, naming only staff roles.
+        (/\bwhere\b[^;]*?[\w.]+\s*=\s*\(?\s*(select\s+)?auth\.uid\(\)/is.test(src) &&
+          /\w*(role|type)\w*/i.test(src) &&
+          [...src.matchAll(/'([^']*)'/g)].some((q) => STAFF_ROLE.test(q[1] ?? "")) &&
+          [...src.matchAll(/'([^']*)'/g)].every((q) => q[1] === "" || STAFF_ROLE.test(q[1] ?? ""))))
+    );
+  });
+}
+
 export const data05: Check = {
   id: "DATA-05",
   async run(ctx) {
@@ -449,6 +516,11 @@ export const data05: Check = {
       .map((t) => t.name);
     const touchesSensitive = (src: string) =>
       sensitiveNames.some((n) => new RegExp(`\\b${n}\\b`).test(src));
+    // Yes/no helpers whose migration didn't apply (their tables were made in the dashboard): read
+    // from the migration text instead, and checked by the same rules.
+    const unapplied = helpersInMigrations(
+      ctx.discovered.supabase.migrations.map((m) => ctx.text(m) ?? ""),
+    ).filter((h) => !schema.functions.some((g) => g.name === h.name));
 
     for (const f of schema.functions.filter(
       (x) =>
@@ -497,12 +569,12 @@ export const data05: Check = {
       // `set updated_by = auth.uid()`) prove nothing, and a function that runs dynamic SQL never counts.
       const noAssign = body.replace(/:=\s*\(?\s*(select\s+)?auth\.uid\(\)/gi, ":= x");
       const refusesOthers =
-        /\bif\b[^;]*?((<>|!=|is\s+distinct\s+from)\s*\(?\s*(select\s+)?auth\.uid\(\)|auth\.uid\(\)\s*(<>|!=|is\s+distinct\s+from))[^;]*?\bthen\s+raise\b/is.test(
+        /\bif\b[^;]*?((<>|!=|is\s+distinct\s+from)\s*\(?\s*(select\s+)?auth\.uid\(\)|auth\.uid\(\)\s*(<>|!=|is\s+distinct\s+from))[^;]*?\bthen\s+raise\b(?!\s+(notice|warning|info|log|debug)\b)/is.test(
           noAssign,
         );
       // Or it loads the caller's own row first and stops if there isn't one.
       const loadsOwnOrStops =
-        /\bwhere\b[^;]*?[\w.]+\s*(?<![<>!:])=\s*\(?\s*(select\s+)?auth\.uid\(\)[^;]*;\s*if\s+not\s+found\s+then\s+raise\b/is.test(
+        /\bwhere\b[^;]*?[\w.]+\s*(?<![<>!:])=\s*\(?\s*(select\s+)?auth\.uid\(\)[^;]*;\s*if\s+not\s+found\s+then\s+raise\b(?!\s+(notice|warning|info|log|debug)\b)/is.test(
           noAssign,
         );
       const readsOnlyOwn =
@@ -510,7 +582,11 @@ export const data05: Check = {
         /\bwhere\b[^;]*?[\w.]+\s*(?<![<>!:])=\s*\(?\s*(select\s+)?auth\.uid\(\)/is.test(noAssign);
       const callerOnly =
         !/\bexecute\b/i.test(body) && (refusesOthers || loadsOwnOrStops || readsOnlyOwn);
-      const low = roleAnswer || callerOnly;
+      // Or it starts by refusing anyone who isn't staff (`if not is_admin() then raise`), before
+      // doing anything else, through a role check that only reads a roles table.
+      const staffOnly =
+        !/\bexecute\b/i.test(body) && refusesNonStaff(body, [...schema.functions, ...unapplied]);
+      const low = roleAnswer || callerOnly || staffOnly;
       const raise = !low && f.executableBy.anon && touchesSensitive(f.source);
       out.push(
         makeFinding(ctx, {
@@ -534,7 +610,9 @@ export const data05: Check = {
                   severity: "low" as const,
                   severityReason: roleAnswer
                     ? DATA_SEVERITY.definerRoleAnswer
-                    : DATA_SEVERITY.definerCallerOnly,
+                    : callerOnly
+                      ? DATA_SEVERITY.definerCallerOnly
+                      : DATA_SEVERITY.definerStaffOnly,
                 }
               : {}),
           exposure: f.executableBy.anon ? "public" : "authenticated",

@@ -17,9 +17,33 @@ import {
 import { registeredLures } from "../../../engine/tripwire-lures.js";
 import { parseEnvFile } from "../../../universal/settings.js";
 import { serviceRoleClients } from "../../supabase/checks/sec03.js";
-import { copyFor } from "../../../copy/checks.js";
+import { copyFor, SEC01_TEXT } from "../../../copy/checks.js";
 
-type Hit = { file: string; line: number; fromEnvFile: boolean; evidence?: string };
+type Hit = {
+  file: string;
+  line: number;
+  fromEnvFile: boolean;
+  evidence?: string;
+  /** Only read in server code: the browser prefix is a trap for later, not a leak today. */
+  serverOnlyName?: boolean;
+};
+
+/**
+ * Whether a browser prefix actually ships values to the browser in this project: NEXT_PUBLIC_ in a
+ * Next.js app, VITE_ in a Vite app, EXPO_PUBLIC_ in an Expo app. When none of those stacks is
+ * recognised, every browser prefix counts (the safe default).
+ */
+export function prefixShips(
+  prefix: string,
+  stack: { next: boolean; vite: boolean; expo: boolean },
+): boolean {
+  if (!stack.next && !stack.vite && !stack.expo) return true;
+  return (
+    (prefix === "NEXT_PUBLIC_" && stack.next) ||
+    (prefix === "VITE_" && stack.vite) ||
+    (prefix === "EXPO_PUBLIC_" && stack.expo)
+  );
+}
 
 /**
  * What a vite.config exposes to the browser: the `envPrefix` values (VITE_ by default; an empty
@@ -62,7 +86,12 @@ export const sec01: Check = {
     const hits = new Map<string, Hit>();
     const note = (name: string, hit: Hit) => {
       const prev = hits.get(name);
-      if (!prev || (prev.fromEnvFile && !hit.fromEnvFile)) hits.set(name, hit);
+      if (
+        !prev ||
+        (prev.fromEnvFile && !hit.fromEnvFile) ||
+        (prev.serverOnlyName === true && hit.serverOnlyName !== true && !hit.fromEnvFile)
+      )
+        hits.set(name, hit);
     };
 
     // Vite bundles only variables with its prefix (VITE_, or the config's envPrefix) and what
@@ -70,11 +99,40 @@ export const sec01: Check = {
     const vite = ctx.discovered.vite.present
       ? viteExposure(ctx.text(ctx.discovered.vite.configFile ?? "") ?? "")
       : null;
+    const stack = {
+      next: ctx.discovered.nextjs.present,
+      vite: ctx.discovered.vite.present,
+      expo: "expo" in ctx.discovered.dependencies,
+    };
+    const ships = (prefix: string | null) =>
+      (prefix === "NEXT_PUBLIC_" || prefix === "VITE_" || prefix === "EXPO_PUBLIC_") &&
+      prefixShips(prefix, stack);
+    // Browser code that reads Vite's whole env object ships every VITE_ value, read or not.
+    const wholeViteEnv =
+      stack.vite &&
+      [...code.clientReachable].some((f) =>
+        /import\.meta\.env(?!\s*\.\s*[A-Za-z_])/.test(ctx.text(f) ?? ""),
+      );
+    // A prefixed name is a leak when browser code reads it; read only in server code, it's a note.
+    const inBrowser = (r: (typeof code.envReads)[number]) =>
+      !r.serverOnly &&
+      (code.clientReachable.has(r.file) ||
+        (r.via === "import.meta.env" && !/^(api|server|supabase\/functions)\//.test(r.file)));
+    const readInBrowser = new Set(code.envReads.filter(inBrowser).map((r) => r.name));
     for (const read of code.envReads) {
       if (lures.has(read.name) || read.serverOnly || !secretKind(read.name)) continue;
       const { prefix } = stripPublicPrefix(read.name);
-      if (prefix === "NEXT_PUBLIC_" || prefix === "VITE_" || prefix === "EXPO_PUBLIC_") {
-        note(read.name, { file: read.file, line: read.line, fromEnvFile: false });
+      if (ships(prefix)) {
+        // Point at the browser read when there is one.
+        if (readInBrowser.has(read.name) && !inBrowser(read)) continue;
+        const serverOnlyName =
+          !readInBrowser.has(read.name) && !(prefix === "VITE_" && wholeViteEnv);
+        note(read.name, {
+          file: read.file,
+          line: read.line,
+          fromEnvFile: false,
+          ...(serverOnlyName ? { serverOnlyName } : {}),
+        });
       } else if (vite) {
         const exposed =
           (read.via === "import.meta.env" && vite.prefixes.some((p) => read.name.startsWith(p))) ||
@@ -119,7 +177,7 @@ export const sec01: Check = {
       const lines = text.split("\n");
       for (const [name] of parseEnvFile(text)) {
         const { prefix } = stripPublicPrefix(name);
-        if (prefix && prefix !== "PUBLIC_" && secretKind(name) && !lures.has(name)) {
+        if (ships(prefix) && secretKind(name) && !lures.has(name)) {
           const lineNo = lines.findIndex((l) => l.includes(`${name}=`)) + 1;
           note(name, { file: f.path, line: lineNo || 1, fromEnvFile: true });
         }
@@ -131,6 +189,27 @@ export const sec01: Check = {
     for (const [name, hit] of hits) {
       const kind = secretKind(name) ?? "other";
       const provider = providerOf(name);
+      if (hit.serverOnlyName) {
+        out.push(
+          makeFinding(ctx, {
+            checkId: "SEC-01",
+            pack: "nextjs",
+            tracks: ["TT-02"],
+            file: hit.file,
+            line: hit.line,
+            anchor: name,
+            title: SEC01_TEXT.renameSays,
+            explanation: SEC01_TEXT.rename(name, stripPublicPrefix(name).prefix ?? ""),
+            evidence: lineText(ctx, hit.file, hit.line),
+            exposure: "internal",
+            touches: touchesFor(kind),
+            confidence: "likely",
+            severity: "low",
+            severityReason: SEC01_TEXT.renameWhy,
+          }),
+        );
+        continue;
+      }
       out.push(
         makeFinding(ctx, {
           checkId: "SEC-01",
