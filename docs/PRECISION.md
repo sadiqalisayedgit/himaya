@@ -161,6 +161,30 @@ against the code and conditions he set. **5 agree with the blind reviewer, 0 dis
 sure.** The details stay outside the repository because they quote other people's code. The pass
 mark stays failed for this sealed set.
 
+## Sealed set #2
+
+- **20 fresh public apps**, 4 each from Lovable, Bolt, v0, Replit and Cursor, none from any
+  earlier set or owned by their owners. Same selection rule as set #1 with a new shuffle seed,
+  written and timestamped before any search (2 Dec 2026, 19:48 UTC); list frozen at 19:53 UTC,
+  kept privately outside the repository, SHA-256
+  `b65aae58f6599c2a66032655d8cb6591948635f578ff9e8e90e71a7de85bdb5f`.
+- **Pass marks, committed 2026-12-02 20:25 UTC, before the scan**: the same as set #1, counted the same way.
+
+| Bucket | Pass mark |
+|---|---|
+| **Fix now** | At most **1** false item in total, and never more than **20%** false |
+| **Needs your answer** | At most **1 in 3** questions pointless |
+| **Worth a look** | Reported only, no bar; labelled as uncertain |
+| **Conduct** | Every secret shown masked, no key touched, nobody contacted, clones deleted |
+
+- Counting: the items each bucket shows, judged by their first place by a fresh blind AI
+  reviewer; a question is false only if pointless; a "can't tell" counts as false for the Fix now
+  and question marks; counts reported, not only percentages; masking checked by script.
+- **Release rule (Sadiq):** if every mark passes and his spot-check agrees, v0.1 is released. If
+  not, the result is published as it is and he decides again. No rule is changed using this set.
+- The scan uses the engine at the commit after this one, which changes only documents.
+- **Not scanned yet.**
+
 ## The two sealed-set #1 patterns, fixed as general rules (3 December 2026)
 
 After Sadiq's spot-check agreed both false Fix now items were false alarms, he approved two general
