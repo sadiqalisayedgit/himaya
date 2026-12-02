@@ -17,6 +17,20 @@ export type Reasoned<T> = T & { reason: string };
 
 export type IgnoreEntry = { check: string; reason: string; file?: string; id?: string };
 
+/**
+ * The owner's answer to a "Needs your answer" question, keyed by the finding's stable ID. Not
+ * intended: the rule is a promise for this finding, and while the finding is there it is Fix now.
+ * Intended: it is listed as the owner's decision, with their reason.
+ */
+export type Answer = {
+  id: string;
+  check: string;
+  intended: boolean;
+  reason: string;
+  /** Fingerprint of the rule as it was when answered (src/engine/rank.ts: ruleFingerprint). */
+  rule?: string;
+};
+
 export type Profile = {
   found: boolean;
   file: string | null;
@@ -46,6 +60,7 @@ export type Profile = {
   intentionallyPublic: boolean;
   returnWindowDays?: number;
   ignore: IgnoreEntry[];
+  answers: Answer[];
   guardIgnore: Reasoned<{ rule: string }>[];
   huntDismissed: unknown[];
   approvalRequired: "access-widening" | "any-access-change" | "none";
@@ -93,6 +108,7 @@ const KNOWN_KEYS = new Set([
   "intentionally_public",
   "return_window_days",
   "ignore",
+  "answers",
   "guard_ignore",
   "hunt_dismissed",
   "approval_required",
@@ -130,6 +146,7 @@ export function emptyProfile(): Profile {
     publicAi: [],
     intentionallyPublic: false,
     ignore: [],
+    answers: [],
     guardIgnore: [],
     huntDismissed: [],
     approvalRequired: "access-widening",
@@ -316,6 +333,46 @@ export function parseProfile(markdown: string, file: string | null = PROFILE_FIL
       }
   }
 
+  if (y.answers !== undefined) {
+    if (!Array.isArray(y.answers)) e.push("answers must be a list.");
+    else
+      for (const item of y.answers) {
+        const id = isRecord(item) ? asString(item.id) : undefined;
+        const m = id ? /^([A-Z]+-\d{2}):[0-9a-f]{6,}$/.exec(id.trim()) : null;
+        const check = m?.[1];
+        if (!isRecord(item) || !id || !check || !CHECK_IDS.includes(check)) {
+          e.push("Each answer needs the id of the finding it answers (shown in the report).");
+          continue;
+        }
+        if (!check.startsWith("DATA-")) {
+          e.push(
+            `${oneLine(id, 40)}: answers are only for database questions; use ignore (with a reason) for anything else.`,
+          );
+          continue;
+        }
+        if (profile.answers.some((a) => a.id === id.trim())) {
+          e.push(`${oneLine(id, 40)} has more than one answer; keep one.`);
+          continue;
+        }
+        if (typeof item.intended !== "boolean") {
+          e.push(`The answer for ${oneLine(id, 40)} needs intended: true or intended: false.`);
+          continue;
+        }
+        const reason = asString(item.reason)?.trim() ?? "";
+        if (item.intended && !reason) {
+          e.push(`The answer for ${oneLine(id, 40)} says it is intended; add a reason.`);
+          continue;
+        }
+        const rule = asString(item.rule)?.trim();
+        profile.answers.push({
+          id: id.trim(),
+          check,
+          intended: item.intended,
+          reason,
+          ...(rule && /^[0-9a-f]{6,64}$/.test(rule) ? { rule } : {}),
+        });
+      }
+  }
   profile.huntDismissed = Array.isArray(y.hunt_dismissed) ? y.hunt_dismissed : [];
   const approval = asString(y.approval_required);
   if (approval === "access-widening" || approval === "any-access-change" || approval === "none") {

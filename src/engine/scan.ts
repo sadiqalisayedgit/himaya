@@ -18,6 +18,7 @@ import {
   defaultBranchProfile,
   ignoreChanges,
   newIgnoreEntries,
+  newIntendedAnswers,
   promiseChanges,
 } from "../promises/changes.js";
 import { platformChecklist, type PlatformChecklist } from "../copy/platforms.js";
@@ -106,7 +107,8 @@ export function summaryLine(
 ): string {
   const parts = [
     `${r.ranked.fixNow.length} fix now`,
-    `${r.ranked.nextUp.length} next up`,
+    `${r.ranked.needsAnswer.length} need${r.ranked.needsAnswer.length === 1 ? "s" : ""} your answer`,
+    `${r.ranked.worthALook.length} worth a look`,
     `${r.ranked.later.length} later`,
     `${r.ranked.ignored.length} ignored`,
     `${r.checksFine.length} checks fine`,
@@ -319,7 +321,10 @@ export async function scan(
     const tripwires = options.replay ? { set: 0, problems: [] } : tripwireStatus(ctx);
     const baseProfile = options.replay ? null : defaultBranchProfile(ctx.root);
     const fresh = newIgnoreEntries(baseProfile, ctx.profile);
-    for (const x of ranked.ignored) if (fresh.has(x.entry)) x.newOnBranch = true;
+    const freshAnswers = newIntendedAnswers(baseProfile, ctx.profile);
+    for (const x of ranked.ignored)
+      if (fresh.has(x.entry) || (x.entry.id !== undefined && freshAnswers.has(x.entry.id)))
+        x.newOnBranch = true;
     return {
       root: ctx.root,
       stack: describeStack(d),

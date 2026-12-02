@@ -220,7 +220,7 @@ describe("himaya/access-changes", () => {
 });
 
 describe("himaya/security", () => {
-  it("passes on secure-store and fails with one actionable block per Fix now item on vulnerable-store", async () => {
+  it("passes on secure-store and fails with one actionable block per Fix now item and unanswered question on vulnerable-store", async () => {
     git(fx.dir, "checkout", "-q", "-f", "main");
     expect(securityFrom(await scan(fx.dir, { online: false })).passed).toBe(true);
     const vs = tempFixture("vulnerable-store");
@@ -229,7 +229,12 @@ describe("himaya/security", () => {
         await scan(vs.dir, { online: false, checks: ["SEC-01", "DATA-01", "PAY-01", "ACCESS-01"] }),
       );
       expect(o.passed).toBe(false);
-      expect(o.problems.length).toBeGreaterThanOrEqual(3);
+      // Without promises (named checks only): DATA-01 is a question to answer, and the critical
+      // code findings SEC-01 and PAY-01 still block as before; ACCESS-01 (high) no longer does.
+      expect(o.problems.length).toBe(3);
+      expect(o.problems.map((p) => p.what).join("\n")).toMatch(/price|Price/);
+      expect(o.problems.some((p) => /Is that intended\?/.test(p.what))).toBe(true);
+      expect(o.problems.some((p) => /himaya answer DATA-01:/.test(p.fix))).toBe(true);
       for (const p of o.problems) {
         expect(p.where).toMatch(/:\d+$|himaya\.md|^$/);
         expect(p.fix).toMatch(/^Fix: /);

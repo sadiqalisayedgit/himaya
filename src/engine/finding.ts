@@ -2,6 +2,7 @@ import { shortHash } from "./hash.js";
 import { maskSecrets } from "./mask.js";
 import { oneLine, stripControl } from "./text.js";
 import type { Severity } from "./checks-list.js";
+import type { Basis } from "./basis.js";
 
 export type Exposure = "public" | "authenticated" | "admin" | "internal";
 export type Touch = "payments" | "personal-data" | "auth" | "developer-machine";
@@ -26,6 +27,12 @@ export type Finding = {
   evidence: Untrusted;
   /** Plain-English explanation from src/copy. */
   explanation: string;
+  /** How the engine reached it (src/engine/basis.ts): decides Fix now, Needs your answer or Worth a look. */
+  basis: Basis;
+  /** For a database finding: the question put to the owner ("… Is that intended?"). */
+  question?: string;
+  /** The owner answered "intended" for an earlier version of this rule, so it is asked again. */
+  answerStale?: boolean;
   fix: { available: boolean; humanStep?: string };
   /** The table, bucket or route the finding is about, when there is one (used to merge promises). */
   subject?: string;

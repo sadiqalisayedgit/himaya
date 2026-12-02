@@ -757,6 +757,8 @@ export const agent05: Check = {
           file,
           line,
           anchor,
+          // Planted text is matched by its words; hidden characters and endpoint overrides are facts.
+          basis: anchor === "planted" ? "pattern" : "repository",
           title: c.says(""),
           explanation: c.explain(what),
           evidence,

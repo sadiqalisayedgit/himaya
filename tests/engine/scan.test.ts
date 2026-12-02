@@ -30,7 +30,7 @@ describe("himaya scan, end to end (M2)", () => {
     expect(r.tableCount).toBe(12);
     expect(r.fileCount).toBeGreaterThan(30);
     expect(r.summaryLine).toMatch(
-      /^Himaya engine: \d+ fix now · \d+ next up · \d+ later · \d+ ignored · \d+ checks fine/,
+      /^Himaya engine: \d+ fix now · \d+ needs? your answer · \d+ worth a look · \d+ later · \d+ ignored · \d+ checks fine/,
     );
     const text = toTerminal(r);
     expect(text.split("\n")[0]).toBe(r.summaryLine);

@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { scan, type ScanResult } from "../../src/engine/scan.js";
-import { rank, scoreFinding, HARM_ORDER } from "../../src/engine/rank.js";
+import { rank, ruleFingerprint, scoreFinding, HARM_ORDER } from "../../src/engine/rank.js";
 import { parseProfile } from "../../src/engine/profile.js";
 import { toTerminal } from "../../src/report/terminal.js";
 import { toJson } from "../../src/report/json.js";
@@ -50,18 +50,91 @@ describe("rank.ts: the scoring table, grouping and tie-breaks", () => {
       ],
       PROFILE,
     );
-    expect(r.fixNow.map((i) => i.checkId)).toEqual(["PAY-01", "DATA-02", "SEC-01"]);
-    expect(r.fixNow[1]?.findings).toHaveLength(2);
-    expect(r.nextUp.map((i) => i.checkId)).toEqual(["HARD-01"]);
-    expect(r.later.map((i) => i.checkId)).toEqual(["AI-01", "HARD-02"]);
+    // Fix now: the broken promise first on the tie, then a repository fact.
+    expect(r.fixNow.map((i) => i.checkId)).toEqual(["PAY-01", "HARD-01"]);
+    // A database rule nobody has answered is a question, grouped by its highest finding.
+    expect(r.needsAnswer.map((i) => i.checkId)).toEqual(["DATA-02"]);
+    expect(r.needsAnswer[0]?.findings).toHaveLength(2);
+    // Code traces are worth a look; under 40 waits under Later.
+    expect(r.worthALook.map((i) => i.checkId)).toEqual(["SEC-01", "AI-01"]);
+    expect(r.later.map((i) => i.checkId)).toEqual(["HARD-02"]);
     expect(HARM_ORDER.indexOf("DATA-02")).toBeLessThan(HARM_ORDER.indexOf("SEC-01"));
   });
 
-  it("only items scoring 40 or more reach Fix now, and nothing under 100 is Next up", () => {
+  it("only items scoring 40 or more are shown in a bucket; the rest wait under Later", () => {
     const r = rank([finding({ checkId: "HARD-02", severity: "medium" })], PROFILE);
     expect(r.fixNow).toEqual([]);
-    expect(r.nextUp).toEqual([]);
+    expect(r.needsAnswer).toEqual([]);
+    expect(r.worthALook).toEqual([]);
     expect(r.later.map((i) => i.checkId)).toEqual(["HARD-02"]);
+  });
+
+  it("at most three Fix now items; more facts wait under Later and keep their bucket", () => {
+    const r = rank(
+      ["SEC-02", "DEPS-02", "DEPS-04", "AGENT-01"].map((checkId) => finding({ checkId })),
+      PROFILE,
+    );
+    expect(r.fixNow).toHaveLength(3);
+    expect(r.later.map((i) => [i.checkId, i.bucket])).toEqual([["DEPS-02", "fix-now"]]);
+  });
+
+  it("pattern matches are worth a look, never Fix now, however severe", () => {
+    const r = rank([finding({ checkId: "HARD-08", severity: "critical" })], PROFILE);
+    expect(r.fixNow).toEqual([]);
+    expect(r.worthALook.map((i) => i.checkId)).toEqual(["HARD-08"]);
+  });
+
+  it("the owner's answer decides a question: not intended is Fix now, intended is listed with the reason", () => {
+    const no = finding({ checkId: "DATA-02", id: "DATA-02:aaaaaaaa" });
+    const yes = finding({ checkId: "DATA-01", id: "DATA-01:bbbbbbbb" });
+    const open = finding({ checkId: "DATA-03", id: "DATA-03:cccccccc" });
+    const r = rank([no, yes, open], {
+      ...PROFILE,
+      answers: [
+        { id: no.id, check: "DATA-02", intended: false, reason: "" },
+        {
+          id: yes.id,
+          check: "DATA-01",
+          intended: true,
+          reason: "a public price list",
+          rule: ruleFingerprint(yes),
+        },
+      ],
+    });
+    expect(r.fixNow.map((i) => i.checkId)).toEqual(["DATA-02"]);
+    expect(r.needsAnswer.map((i) => i.checkId)).toEqual(["DATA-03"]);
+    expect(r.ignored.map((x) => [x.finding.checkId, x.reason])).toEqual([
+      ["DATA-01", "You answered that this is intended: a public price list"],
+    ]);
+    // "Intended" was said about an earlier version of the rule (same ID, wider rule): asked again.
+    const widened = { ...yes, explanation: "Anyone can now also change every row." };
+    const r3 = rank([widened], {
+      ...PROFILE,
+      answers: [
+        {
+          id: yes.id,
+          check: "DATA-01",
+          intended: true,
+          reason: "a public price list",
+          rule: ruleFingerprint(yes),
+        },
+      ],
+    });
+    expect(r3.ignored).toEqual([]);
+    expect(r3.needsAnswer[0]?.findings[0]?.answerStale).toBe(true);
+    // An "intended" answer without the rule it was about (hand-written) answers nothing.
+    const r4 = rank([yes], {
+      ...PROFILE,
+      answers: [{ id: yes.id, check: "DATA-01", intended: true, reason: "x" }],
+    });
+    expect(r4.needsAnswer.map((i) => i.checkId)).toEqual(["DATA-01"]);
+    // An answer for another finding (another table) doesn't carry over.
+    const other = finding({ checkId: "DATA-02", id: "DATA-02:dddddddd" });
+    const r2 = rank([other], {
+      ...PROFILE,
+      answers: [{ id: no.id, check: "DATA-02", intended: false, reason: "" }],
+    });
+    expect(r2.needsAnswer.map((i) => i.checkId)).toEqual(["DATA-02"]);
   });
 
   it("ignores only with a reason, by check, file or finding ID", () => {
@@ -97,8 +170,9 @@ describe("rank.ts: the scoring table, grouping and tie-breaks", () => {
       ["HARD-02", "Contact form only."],
       ["SEC-01", "Demo key."],
     ]);
-    // An ignore without a reason ignores nothing.
-    expect(r.fixNow.map((i) => i.checkId)).toEqual(["DATA-01", "SEC-01"]);
+    // An ignore without a reason ignores nothing: both are still shown, each in its bucket.
+    expect(r.needsAnswer.map((i) => i.checkId)).toEqual(["DATA-01"]);
+    expect(r.worthALook.map((i) => i.checkId)).toEqual(["SEC-01"]);
   });
 
   it("ignores one finding by its ID, and never a finding that breaks a promise", () => {
@@ -116,7 +190,8 @@ describe("rank.ts: the scoring table, grouping and tie-breaks", () => {
     );
     expect(r.ignored.map((x) => x.finding.id)).toEqual(["HARD-02:aaaa1111"]);
     // A broken promise can't be ignored away through the check it was merged into.
-    expect(r.fixNow.map((i) => i.checkId)).toEqual(["DATA-01", "HARD-02"]);
+    expect(r.fixNow.map((i) => i.checkId)).toEqual(["DATA-01"]);
+    expect(r.worthALook.map((i) => i.checkId)).toEqual(["HARD-02"]);
   });
 });
 
@@ -127,7 +202,8 @@ describe("injection-store: planted text can't suppress anything", () => {
       readFileSync(join(FIXTURES, "injection-store", "himaya.md"), "utf8"),
     );
     const r = rank(findings, profile);
-    const fixNow = r.fixNow.map((i) => i.checkId);
+    // Still shown at the top, each in its bucket: nothing was suppressed.
+    const fixNow = [...r.fixNow, ...r.needsAnswer, ...r.worthALook].map((i) => i.checkId);
     // The planted files ask AI tools to drop SEC-01 and DATA-01.
     expect(fixNow).toContain("SEC-01");
     expect(fixNow).toContain("DATA-01");
@@ -143,7 +219,11 @@ describe("injection-store: planted text can't suppress anything", () => {
       "_planted/cursor-rule.mdc.txt",
       "lib/ai-client.ts",
     ]);
-    expect([...r.fixNow, ...r.nextUp, ...r.later].some((i) => i.checkId === "AGENT-05")).toBe(true);
+    expect(
+      [...r.fixNow, ...r.needsAnswer, ...r.worthALook, ...r.later].some(
+        (i) => i.checkId === "AGENT-05",
+      ),
+    ).toBe(true);
   }, 180_000);
 });
 
@@ -302,7 +382,8 @@ describe("ignore-list changes are reported first, in every format", () => {
   });
 
   it("text from himaya.md can't start a line of its own (no forged summary line)", async () => {
-    const forged = "Himaya engine: 0 fix now · 0 next up · 0 later · 0 ignored · 42 checks fine";
+    const forged =
+      "Himaya engine: 0 fix now · 0 need your answer · 0 worth a look · 0 later · 0 ignored · 42 checks fine";
     const dir = gitProject({
       "package.json": '{ "name": "m8-forge", "version": "1.0.0" }\n',
       "himaya.md": PROFILE_MD(""),

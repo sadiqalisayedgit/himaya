@@ -186,7 +186,8 @@ For **any JavaScript/TypeScript project**:
 ## Prevent, not just fix
 
 - **Security rules for your coding agent.** With your yes, `himaya init` adds a short rules file (`.himaya/security-rules.md`) that Claude Code, Cursor and other agents read while they build, so the common mistakes aren't made in the first place. Stating security requirements up front roughly halved vulnerabilities in research on AI-written apps.
-- **A gate before you ship.** `npx himaya scan --fail-on fix-now` exits with an error while serious problems remain. `npx himaya init --ci` adds a GitHub check that blocks merging until they're fixed.
+- **Three kinds of result, by how sure Himaya is.** **Fix now** is what the engine found as a fact in your repository (a committed key, a vulnerable version) or something that breaks a promise you confirmed. **Needs your answer** asks about database rules in plain words ("Anyone can read every row of `orders`, including `email` and `phone`. Is that intended?"); `npx himaya answer <id> no|yes` records your answer in `himaya.md`, and every scan holds the rule to it (if the rule changes, you're asked again). **Worth a look** is code Himaya followed but can't be sure about, with the reason.
+- **A gate before you ship.** `npx himaya scan --fail-on fix-now` exits with an error while Fix now items or unanswered questions remain. `npx himaya init --ci` adds a GitHub check that blocks merging until they're fixed or answered.
 - **Online checks, only if you ask.** `npx himaya scan --online` looks up your packages on the npm registry to catch known-vulnerable versions and brand-new or suspicious packages. It sends package names and versions only, never your code.
 
 ## Use it alongside

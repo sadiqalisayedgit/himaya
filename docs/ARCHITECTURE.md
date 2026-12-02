@@ -26,7 +26,7 @@ himaya/
 │   │   ├── mask.ts         secret masking (used everywhere output is produced)
 │   │   ├── profile.ts      read/validate himaya.md
 │   │   ├── packs.ts        pack interface, registry, "does this pack apply?" logic
-│   │   └── rank.ts         scoring + Fix now / Next up / Later / Fine / Ignored buckets
+│   │   └── rank.ts         scoring + Fix now / Needs your answer / Worth a look / Later / Fine / Ignored
 │   ├── packs/
 │   │   ├── core/           SEC-02, HARD-08, HARD-09, AI-*, AGENT-*, DEPS-* (stack-independent)
 │   │   ├── nextjs/         SEC-01, ACCESS-*, INJ-01, HARD-01 to HARD-07
@@ -185,10 +185,10 @@ Off by default. Only `src/net/registry.ts` may use the network, and only when `-
 A 2026 audit of 200 deployed vibe-coded apps found 55.5% of vulnerabilities came from security requirements the user never stated, and agents sometimes noticed a risk and shipped anyway (arXiv 2606.23130). A twin-prompt study found that adding security requirements cut confirmed findings from 51 to 24 (arXiv 2608.20963). So `himaya init`, **with the user's consent**, writes a short rules file tailored to the profile (`.himaya/security-rules.md`, from `src/rules/`), adds the line `@.himaya/security-rules.md` to `CLAUDE.md` (Claude Code's import syntax), and copies the same rules into the Himaya section of `AGENTS.md` for other agents. The rules stay short and plain: the same audit found that adding detailed technical instructions *increased* reintroduced vulnerabilities by 20 percentage points. The rules file must pass Himaya's own AGENT-05 check.
 
 ### Deployment gate
-`himaya scan --fail-on fix-now` (or `next-up`, or `any`) exits with code 1 when such items exist, so a CI job or deploy step **blocks** instead of warning. `himaya init --ci` writes `.github/workflows/himaya.yml`:
+`himaya scan --fail-on fix-now` (or `worth-a-look`, or `any`; `next-up` is the old name of `worth-a-look`) exits with code 1 when such items exist. `fix-now` counts every Fix now item and every unanswered question scoring 40 or more, not only the ones shown, so a CI job or deploy step **blocks** instead of warning. `himaya init --ci` writes `.github/workflows/himaya.yml`:
 - It runs on `pull_request` and `pull_request_review` (never `pull_request_target`), with no secrets, actions pinned to full commit SHAs, and Himaya run from the pinned devDependency. SARIF is uploaded for GitHub code scanning. The workflow must pass Himaya's own AGENT-02 check.
 - It reports **three checks**:
-  1. **`himaya/security`:** fails on Fix now items, including broken promises.
+  1. **`himaya/security`:** fails on Fix now items (including broken promises) and on unanswered questions, each block saying how to fix or answer it.
   2. **`himaya/protected-files`:** fails when the PR changes any **Himaya-protected file** and no human code owner has approved the latest commit. The protected files are `himaya.md` (promises, ignores, `guard_ignore`), `tests/himaya/**`, `.himaya/**`, `himaya/shields.*`, `himaya/tripwire.*`, the Himaya entry in `.claude/settings.json`, and the workflow itself.
   3. **`himaya/access-changes`:** fails when the consequence diff (below) shows access getting **wider** and no human code owner has approved the latest commit. Narrowing access never needs approval. Set with `approval_required:` in `himaya.md`: `access-widening` (default), `any-access-change` or `none`.
 - **Human, not bot.** Approval means a GitHub review in the "approved" state on the PR's latest commit, by a user listed for that path in `CODEOWNERS` whose account type is not `Bot`. The workflow reads reviews through the API with `pull-requests: read` and re-runs on each review. An AI approver, the PR's own author or an approval of an older commit doesn't count.
@@ -323,9 +323,12 @@ type Finding = {
 - **Grouping:** findings with the same check ID become one item (one pull request), e.g. "3 tables have no row security". The item's score is its highest finding's score.
 - **Promises first on ties:** when scores tie, an item that breaks one of the owner's promises ranks above one that doesn't. `PROMISE:<id>` items (broken promises no check names) score as critical, with exposure from who can break them.
 - **Ties** are then broken by harm, in this order: (1) anyone can read or change other people's data: DATA-01, ACCESS-05, SEC-03, DATA-04, DATA-02, AI-03, DATA-05, ACCESS-03, DATA-07, DATA-03, HARD-09; (2) money can be taken or the AI can be turned against you: PAY-01, PAY-02, AI-05, AI-01, PAY-03, PAY-05; (3) secrets or the developer's machine exposed: SEC-01, SEC-02, AGENT-01, DEPS-04, AGENT-05, AGENT-02; (4) access control and code execution: ACCESS-02, INJ-01, AI-02, ACCESS-01, ACCESS-04, HARD-08; (5) everything else in `CHECKS.md` table order.
-- **Fix now:** the top three items with score ≥ 40.
-- **Next up:** any further items with score ≥ 100 (critical-level problems), one line each straight after Fix now. Serious problems are never buried under Later, and the report stays short.
-- **Later:** everything else above 0.
+- **Where an item is shown depends on how it was reached** (`basis` on every finding; DECISIONS.md, "Fix now needs engine evidence"):
+  - **Fix now** (at most three, score ≥ 40): facts in the repository (a committed key, a pinned vulnerable version, a config that runs code), and anything that breaks a promise the owner confirmed, including a "not intended" answer. Labelled "found by the engine", never "proven".
+  - **Needs your answer** (at most three, score ≥ 40, shown straight after Fix now): database rules with no confirmed promise, each as its consequence and "Is that intended?". `himaya answer <id> no|yes --reason …` records the owner's answer in `himaya.md` under `answers:`, with a fingerprint of the rule as the engine saw it. Not intended: the finding is Fix now while it is still there. Intended: it is listed as the owner's decision, until the rule changes (a wider rule, a newly reachable table, new personal columns), when the question is asked again. An answer is about that one rule; to have the intent checked on every table and change, write a promise. Answers only exist for database findings, and a new or changed "intended" answer on a branch is named and treated like a new ignore.
+  - **Worth a look** (at most five, score ≥ 40): code traces and pattern matches, each with why it isn't Fix now.
+- **Later:** everything else above 0, including items past a bucket's limit, which keep their bucket (and still block the gate).
+- **Gate at `fix-now`:** every Fix now item and unanswered question scoring 40 or more, and every Worth a look item scoring 100 or more (critical-level code findings blocked before this policy, and still do).
 - **Checked and fine:** checks that ran and found nothing (shown as a count, expandable).
 - **Ignored:** findings matched by the profile's `ignore` list; a reason is mandatory.
 - **Context downgrades** (documented in CHECKS.md), for example: `select using (true)` on a table listed in `public_tables` is not a finding; an ID lookup on a table whose RLS already restricts rows to the owner drops from high to low.
@@ -436,7 +439,7 @@ Inspired by OpenAI and Cisco's Shirudo, which does this for Linux servers (`RESE
   - a request that only *looks* similar (same path, safe header) passes.
 
   Suite files are hashed like proof suites, and `verify SHIELD:<advisory>` runs them.
-- **Temporary by design.** When `remove_when` is met, `scan` reports "This shield is no longer needed" under Later, and `himaya shield remove <id>` opens a pull request that deletes it. A shield older than 30 days without the upgrade moves to Next up with "Shields are temporary: upgrade [package]."
+- **Temporary by design.** When `remove_when` is met, `scan` reports "This shield is no longer needed" under Later, and `himaya shield remove <id>` opens a pull request that deletes it. A shield older than 30 days without the upgrade is reported with "Shields are temporary: upgrade [package]." (a repository fact, so it ranks with Fix now items).
 - **Never auto-applied.** `shield add` creates a branch and pull request after a yes, like every fix. Blocks are recorded as HARD-07 events (`shield.block`, advisory ID, path, time) and can use the tripwire alert helper.
 - **Defensive only.** Definitions describe the request shape to refuse and why, never how to exploit the flaw. The threat watch writes them; each must pass the independent review.
 

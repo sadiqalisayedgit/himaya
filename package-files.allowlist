@@ -10,6 +10,7 @@ dist/ci/codeowners.js
 dist/ci/reviews.js
 dist/ci/run.js
 dist/ci/workflow.js
+dist/cli/answer.js
 dist/cli/args.js
 dist/cli/ci.js
 dist/cli/diff.js
@@ -50,6 +51,7 @@ dist/diff/compare.js
 dist/diff/render.js
 dist/diff/run.js
 dist/diff/snapshot.js
+dist/engine/basis.js
 dist/engine/checks-list.js
 dist/engine/code.js
 dist/engine/configs.js

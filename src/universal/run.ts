@@ -147,7 +147,12 @@ export class RunRefused extends Error {}
 
 async function deepScan(root: string): Promise<{ count: number; items: DeepItem[] }> {
   const r = await scan(root, { online: false });
-  const ranked = [...r.ranked.fixNow, ...r.ranked.nextUp, ...r.ranked.later];
+  const ranked = [
+    ...r.ranked.fixNow,
+    ...r.ranked.needsAnswer,
+    ...r.ranked.worthALook,
+    ...r.ranked.later,
+  ];
   return { count: ranked.length, items: rankedDeepItems(r.ranked) };
 }
 
@@ -286,8 +291,10 @@ export function runToText(r: RunReport): string {
   if (both.length) {
     out.push("DEEP-CHECKED, ALSO FOUND BY RUNNING (one problem each, counted once)");
     for (const d of both) {
+      // Reproduced by running is stronger than any static bucket: it leads, whatever the bucket.
+      const ran = d.alsoByRunning.some((x) => x.label === "Confirmed by running");
       out.push(
-        `- [${d.item.rank}] ${d.item.checkId}: ${d.item.title} (${d.item.file}:${d.item.line})`,
+        `- [${ran && d.item.rank !== "Fix now" ? "Fix now · confirmed by running" : d.item.rank}] ${d.item.checkId}: ${d.item.title} (${d.item.file}:${d.item.line})`,
       );
       for (const x of d.alsoByRunning) {
         const where = `${x.lead.file}:${x.lead.line}`;

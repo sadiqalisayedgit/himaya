@@ -9,6 +9,7 @@ import {
   type Touch,
 } from "./finding.js";
 import type { ScanContext } from "./context.js";
+import { basisOf, type Basis } from "./basis.js";
 
 export type FindingInput = {
   checkId: string;
@@ -29,6 +30,9 @@ export type FindingInput = {
   humanStep?: string;
   fixAvailable?: boolean;
   subject?: string;
+  /** Overrides the check's usual basis (a check that mixes kinds of evidence). */
+  basis?: Basis;
+  question?: string;
 };
 
 export function makeFinding(ctx: ScanContext, i: FindingInput): Finding {
@@ -50,6 +54,8 @@ export function makeFinding(ctx: ScanContext, i: FindingInput): Finding {
     location: { file: i.file, line: i.line },
     evidence: untrusted(i.evidence, ctx.knownSecrets),
     explanation: i.explanation,
+    basis: i.basis ?? basisOf(i.checkId),
+    ...(i.question ? { question: i.question } : {}),
     fix: { available: i.fixAvailable ?? true, ...(i.humanStep ? { humanStep: i.humanStep } : {}) },
     ...(i.subject ? { subject: i.subject } : {}),
   };

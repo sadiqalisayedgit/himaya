@@ -1,8 +1,10 @@
 /**
- * The deployment gate (ARCHITECTURE: Deployment gate): `--fail-on fix-now|next-up|any` exits with
- * code 1 when such items exist, so a CI job or deploy step blocks instead of warning. A broken
- * promise counts as Fix now. A check that couldn't finish also blocks: a gate that can't see
- * everything must not say "clear" (fail closed; Guard is the one part that fails open).
+ * The deployment gate (ARCHITECTURE: Deployment gate): `--fail-on fix-now|worth-a-look|any` exits
+ * with code 1 when such items exist, so a CI job or deploy step blocks instead of warning. A broken
+ * promise counts as Fix now. An unanswered database question blocks at fix-now too: moving it out
+ * of Fix now mustn't let an open table through CI unanswered. A check that couldn't finish also
+ * blocks: a gate that can't see everything must not say "clear" (fail closed; Guard is the one
+ * part that fails open). "next-up" is the old name of worth-a-look.
  */
 import type { ScanResult } from "../engine/scan.js";
 import { scoreFinding } from "../engine/rank.js";
@@ -25,11 +27,17 @@ export type GateResult = { blocked: boolean; message: string };
 
 export function gate(r: ScanResult, level: FailOn): GateResult {
   const reasons: string[] = [];
-  const { fixNow, nextUp, later } = r.ranked;
-  if (fixNow.length) reasons.push(GATE_TEXT.fixNow(fixNow.length));
+  const { fixNow, needsAnswer, worthALook, later } = r.ranked;
+  const all = [...fixNow, ...needsAnswer, ...worthALook, ...later];
+  // Every item of the bucket at Fix now weight counts, not only the ones shown.
+  const weighty = (bucket: string) => all.filter((i) => i.bucket === bucket && i.score >= 40);
+  const fix = weighty("fix-now");
+  const ask = weighty("needs-answer");
+  if (fix.length) reasons.push(GATE_TEXT.fixNow(fix.length));
+  if (ask.length) reasons.push(GATE_TEXT.needsAnswer(ask.length));
   // Broken promises merged into a finding are already counted with it; only the ones whose item
   // sits outside Fix now (or wasn't ranked at all) are added here.
-  const fixNowIds = new Set(fixNow.flatMap((i) => i.findings.map((f) => f.id)));
+  const fixNowIds = new Set(fix.flatMap((i) => i.findings.map((f) => f.id)));
   const broken = r.promises.filter(
     (p) =>
       p.status === "broken" &&
@@ -37,8 +45,14 @@ export function gate(r: ScanResult, level: FailOn): GateResult {
       !p.mergedInto.some((id) => fixNowIds.has(id)),
   );
   if (broken.length) reasons.push(GATE_TEXT.brokenPromises(broken.length));
-  if (level !== "fix-now" && nextUp.length) reasons.push(GATE_TEXT.nextUp(nextUp.length));
-  if (level === "any" && later.length) reasons.push(GATE_TEXT.later(later.length));
+  // Critical-level code findings (score 100 or more) still block at fix-now, as they did when they
+  // were Fix now; the rest of Worth a look blocks only at worth-a-look (docs/DECISIONS.md).
+  const worth = weighty("worth-a-look");
+  const critical = worth.filter((i) => i.score >= 100);
+  if (level === "fix-now" && critical.length) reasons.push(GATE_TEXT.criticalLook(critical.length));
+  if (level !== "fix-now" && worth.length) reasons.push(GATE_TEXT.worthALook(worth.length));
+  const rest = all.filter((i) => i.score < 40);
+  if (level === "any" && rest.length) reasons.push(GATE_TEXT.later(rest.length));
   // An ignore that isn't on the default branch yet doesn't count here: a branch can't wave its
   // own findings through. Scoring 40 or more is Fix now weight (the top three always block).
   const branchIgnored = r.ranked.ignored.filter(

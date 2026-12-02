@@ -51,7 +51,7 @@ function result(over: Partial<ScanResult> = {}): ScanResult {
     checksRequested: null,
     checksFine: CHECKS.map((c) => c.id),
     findings: [],
-    ranked: { fixNow: [], nextUp: [], later: [], ignored: [] },
+    ranked: { fixNow: [], needsAnswer: [], worthALook: [], later: [], ignored: [] },
     notes: [],
     profileErrors: [],
     promises: [],
@@ -74,11 +74,13 @@ function result(over: Partial<ScanResult> = {}): ScanResult {
 
 const later = (findings: Finding[]) => ({
   fixNow: [],
-  nextUp: [],
+  needsAnswer: [],
+  worthALook: [],
   later: findings.map((f) => ({
     checkId: f.checkId,
     score: 10,
     breaksPromise: false,
+    bucket: "worth-a-look" as const,
     findings: [f],
   })),
   ignored: [],
@@ -237,7 +239,8 @@ describe("track status", () => {
     const r = result({
       ranked: {
         fixNow: [],
-        nextUp: [],
+        needsAnswer: [],
+        worthALook: [],
         later: [],
         ignored: [{ finding: f, reason: "fine", entry: { check: "HARD-02", reason: "fine" } }],
       },

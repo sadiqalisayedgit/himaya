@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import AjvDraft04 from "ajv-draft-04";
 import { untrusted, type Finding } from "../../src/engine/finding.js";
+import { basisOf } from "../../src/engine/basis.js";
 
 const SCHEMA = JSON.parse(
   readFileSync(
@@ -28,5 +29,6 @@ export function finding(over: Partial<Finding> & { checkId: string }): Finding {
     explanation: "Explained.",
     fix: { available: true },
     ...over,
+    basis: over.basis ?? basisOf(over.checkId),
   };
 }

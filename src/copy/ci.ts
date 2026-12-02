@@ -9,6 +9,8 @@ export const CI_TEXT = {
   failedHeader: (check: string, count: number) =>
     `✗ himaya/${check}: ${count} problem${count === 1 ? "" : "s"} block${count === 1 ? "s" : ""} this pull request.`,
   fixNowFix: (explanation: string) => `Fix: ${explanation}`,
+  answerFix: (id: string) =>
+    `Fix: answer it. Not intended: himaya answer ${id} no (then fix it). Intended: himaya answer ${id} yes --reason "why". The answer goes in himaya.md, which a code owner approves.`,
   promiseBroken: (id: string, failure: string) =>
     `The promise "${id}" in himaya.md is broken: ${failure}`,
   promiseFix:

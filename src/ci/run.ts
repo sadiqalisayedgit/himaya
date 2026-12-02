@@ -287,16 +287,39 @@ export async function accessChanges(input: CiInput): Promise<CheckOutcome> {
  */
 export function securityFrom(r: ScanResult): CheckOutcome {
   const problems: Problem[] = [];
-  for (const item of r.ranked.fixNow) {
+  // Everything the gate counts at fix-now: engine-found items (those past the first three too)
+  // and unanswered database questions, each with what to do.
+  const all = [
+    ...r.ranked.fixNow,
+    ...r.ranked.needsAnswer,
+    ...r.ranked.worthALook,
+    ...r.ranked.later,
+  ];
+  const blocking = all.filter(
+    (i) =>
+      (i.score >= 40 && (i.bucket === "fix-now" || i.bucket === "needs-answer")) ||
+      (i.score >= 100 && i.bucket === "worth-a-look"),
+  );
+  for (const item of blocking) {
     const f = item.findings[0];
     if (!f) continue;
-    problems.push({
-      where: `${f.location.file}:${f.location.line}`,
-      what: clean(f.title),
-      fix: CI_TEXT.fixNowFix(clean(f.explanation)),
-    });
+    problems.push(
+      item.bucket === "needs-answer"
+        ? {
+            where: `${f.location.file}:${f.location.line}`,
+            what: clean(f.question ?? f.title),
+            fix: CI_TEXT.answerFix(f.id),
+          }
+        : {
+            where: `${f.location.file}:${f.location.line}`,
+            what: clean(f.title),
+            fix: CI_TEXT.fixNowFix(clean(f.explanation)),
+          },
+    );
   }
-  const listed = new Set(r.ranked.fixNow.flatMap((i) => i.findings.map((f) => f.id)));
+  const listed = new Set(
+    blocking.filter((i) => i.bucket === "fix-now").flatMap((i) => i.findings.map((f) => f.id)),
+  );
   for (const p of r.promises)
     if (
       p.status === "broken" &&

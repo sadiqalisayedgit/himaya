@@ -20,7 +20,13 @@ const SECRETS = [
 ];
 
 function result(findings: Finding[]): ScanResult {
-  const item = { checkId: "SEC-02", score: 105, breaksPromise: false, findings };
+  const item = {
+    checkId: "SEC-02",
+    score: 105,
+    breaksPromise: false,
+    bucket: "fix-now" as const,
+    findings,
+  };
   return {
     root: "/tmp/x",
     stack: [],
@@ -34,7 +40,8 @@ function result(findings: Finding[]): ScanResult {
     findings,
     ranked: {
       fixNow: [item],
-      nextUp: [],
+      needsAnswer: [],
+      worthALook: [],
       later: [],
       // Reasons come from himaya.md: an owner may paste a key into one by mistake.
       ignored: (findings[0] ? [findings[0]] : []).map((finding) => ({
@@ -62,7 +69,8 @@ function result(findings: Finding[]): ScanResult {
     guardIgnored: [{ rule: "SEC-01", reason: `demo ${SECRETS[2] ?? ""}` }],
     tripwires: { set: 0, problems: [] },
     openFor: {},
-    summaryLine: "Himaya engine: 1 fix now · 0 next up · 0 later · 0 ignored · 0 checks fine",
+    summaryLine:
+      "Himaya engine: 1 fix now · 0 need your answer · 0 worth a look · 0 later · 0 ignored · 0 checks fine",
     durationMs: 1,
   };
 }
@@ -96,6 +104,7 @@ describe("secret masking (M2)", () => {
       pack: "core",
       tracks: ["TT-03"],
       title: "A secret key is saved in your code repository.",
+      basis: "repository" as const,
       severity: "critical",
       confidence: "certain",
       exposure: "authenticated",

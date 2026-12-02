@@ -11,7 +11,7 @@ import { locateStatement, sqlName } from "../../../engine/schema.js";
 import { makeFinding } from "../../../engine/make-finding.js";
 import { supabaseChains } from "../../../engine/code.js";
 import { copyFor } from "../../../copy/checks.js";
-import { DATA02, DATA_EXPLAIN, DATA_SEVERITY } from "../../../copy/data.js";
+import { DATA02, DATA_ASK, DATA_EXPLAIN, DATA_SEVERITY } from "../../../copy/data.js";
 import {
   firstLine,
   isSensitive,
@@ -80,6 +80,27 @@ export function madeBySelectInto(schema: Schema, name: string): boolean {
   return false;
 }
 
+/**
+ * The owner's question for a table finding: its consequence, the personal columns it exposes,
+ * and "Is that intended?" (docs/DECISIONS.md: Needs your answer).
+ */
+export function askOwner(findings: Finding[], schema: Schema): Finding[] {
+  return findings.map((f) => {
+    if (f.question) return f;
+    const t = f.subject
+      ? schema.tables.find((x) => x.schema === "public" && x.name === f.subject)
+      : undefined;
+    const columns = (t?.columns ?? [])
+      .map((col) => col.name)
+      .filter((n) => PERSONAL_COLUMN.test(n) || PRIVATE_DETAIL.test(n))
+      .slice(0, 3);
+    return { ...f, question: DATA_ASK.withDetails(f.title, columns) };
+  });
+}
+
+const PERSONAL_COLUMN =
+  /^(email|phone|phone_number|address|address_line1|full_name|first_name|last_name|dob|date_of_birth)$/;
+
 export const data01: Check = {
   id: "DATA-01",
   async run(ctx) {
@@ -129,7 +150,7 @@ export const data01: Check = {
         }),
       );
     }
-    return out;
+    return askOwner(out, schema);
   },
 };
 
@@ -390,7 +411,7 @@ export const data02: Check = {
         }),
       );
     }
-    return out;
+    return askOwner(out, schema);
   },
 };
 
@@ -418,7 +439,7 @@ export const data03: Check = {
           userKeyed.add(ch.target);
       }
     }
-    return schema.buckets
+    const found = schema.buckets
       .filter(
         (b) => b.public && !ctx.profile.publicBuckets.includes(b.id) && !PUBLIC_BUCKET.test(b.id),
       )
@@ -445,6 +466,7 @@ export const data03: Check = {
           touches: ["personal-data"],
         });
       });
+    return askOwner(found, schema);
   },
 };
 
@@ -557,7 +579,7 @@ export const data04: Check = {
         }),
       );
     }
-    return out;
+    return askOwner(out, schema);
   },
 };
 
@@ -793,6 +815,7 @@ export const data05: Check = {
           ...where(st, ctx),
           anchor: `function:${f.name}(${f.args})`,
           title: c.says(""),
+          question: DATA_ASK.definer(f.name, f.executableBy.anon),
           explanation: c.explain(
             DATA_EXPLAIN.definer(f.name, f.executableBy.anon, fixedPath, filtersCaller),
           ),
@@ -849,6 +872,7 @@ export const data05: Check = {
           ...where(st, ctx),
           anchor: `view:${v.name}`,
           title: c.says(""),
+          question: DATA_ASK.view(v.name, anonView, over),
           explanation: c.explain(DATA_EXPLAIN.view(v.name, v.materialized, over)),
           evidence: firstLine(st, `view ${v.name}`),
           exposure: anonView ? "public" : "authenticated",
@@ -859,7 +883,7 @@ export const data05: Check = {
         }),
       );
     }
-    return out;
+    return askOwner(out, schema);
   },
 };
 
@@ -937,7 +961,7 @@ export const data06: Check = {
         }),
       );
     }
-    return out;
+    return askOwner(out, schema);
   },
 };
 
@@ -1126,7 +1150,7 @@ export const data07: Check = {
         );
       }
     }
-    return out;
+    return schema ? askOwner(out, schema) : out;
   },
 };
 

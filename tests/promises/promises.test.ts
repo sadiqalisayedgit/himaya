@@ -74,7 +74,12 @@ describe("M4a done-when: promises on the fixtures", () => {
     expect(merged("orders-private")).toContain("DATA-01");
     expect(merged("no-secrets")).toContain("SEC-03");
     expect(merged("fair-price")).toEqual(["PAY-01"]);
-    const all = [...r.ranked.fixNow, ...r.ranked.nextUp, ...r.ranked.later];
+    const all = [
+      ...r.ranked.fixNow,
+      ...r.ranked.needsAnswer,
+      ...r.ranked.worthALook,
+      ...r.ranked.later,
+    ];
     expect(all.some((i) => i.checkId.startsWith("PROMISE:"))).toBe(false);
   });
 

@@ -79,3 +79,20 @@ export const DATA_EXPLAIN = {
   broadcastTrigger: (table: string, fn: string) =>
     `Changes to ${table} are broadcast by the trigger function ${fn}() to a live channel that no rule on realtime.messages guards.`,
 };
+
+/** Questions for "Needs your answer": the consequence, then whether it's intended. */
+export const DATA_ASK = {
+  withDetails: (consequence: string, columns: readonly string[]) =>
+    `${consequence.replace(/[.\s]+$/, "")}${columns.length ? `, including ${listWords(columns)}` : ""}. Is that intended?`,
+  definer: (name: string, anon: boolean) =>
+    `${anon ? "Anyone, even without logging in," : "Any signed-in user"} can call ${name}(), which runs with the database owner's rights, so your row rules don't apply to it. Is that intended?`,
+  view: (name: string, anon: boolean, over: readonly string[]) =>
+    `${anon ? "Anyone, even without logging in," : "Any signed-in user"} can read the view ${name}, which shows ${listWords(over)} with the owner's rights, so their row rules don't apply. Is that intended?`,
+};
+
+function listWords(items: readonly string[]): string {
+  const xs = items.map((x) => `\`${x}\``);
+  return xs.length <= 1
+    ? (xs[0] ?? "")
+    : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1] ?? ""}`;
+}

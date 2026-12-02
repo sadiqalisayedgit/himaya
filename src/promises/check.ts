@@ -247,6 +247,7 @@ export async function checkPromises(
               : ["personal-data"],
           location: { file: "himaya.md", line: lineOf(p.id) },
           evidence: untrusted(`promise ${p.id} (${p.kind})`),
+          basis: p.kind === "admin-only-action" || p.kind === "ai-asks-first" ? "code" : "database",
           explanation: `Himaya checked: ${result.readBack} It tried ${result.cases} cases, and this one failed: ${result.firstFailure ?? ""}.`,
           fix: { available: true },
           breaksPromises: [p.id],

@@ -1,10 +1,17 @@
 /**
  * Ranking (ARCHITECTURE: Ranking): score = severity × exposure × data × confidence, grouped by
  * check, with promises first on ties and then the harm order.
+ *
+ * Where an item is shown depends on how it was reached (docs/DECISIONS.md, Dec 2026):
+ * - Fix now: facts in the repository, and anything that breaks a promise the owner confirmed
+ *   (including a "not intended" answer). Found by the engine; never called proven.
+ * - Needs your answer: database rules with no confirmed promise, asked as a question.
+ * - Worth a look: code traces and pattern matches, each with why it isn't Fix now.
  */
 import type { Finding } from "./finding.js";
 import { CHECK_IDS } from "./checks-list.js";
-import type { IgnoreEntry, Profile } from "./profile.js";
+import type { Answer, IgnoreEntry, Profile } from "./profile.js";
+import { shortHash } from "./hash.js";
 
 export const SEVERITY_SCORE = { critical: 100, high: 60, medium: 25, low: 5 } as const;
 export const EXPOSURE_FACTOR = {
@@ -69,19 +76,84 @@ export function scoreFinding(f: Finding): number {
   );
 }
 
+export type Bucket = "fix-now" | "needs-answer" | "worth-a-look";
+
 export type RankedItem = {
   checkId: string;
   score: number;
   findings: Finding[];
   breaksPromise: boolean;
+  bucket: Bucket;
 };
 
 export type Ranked = {
+  /** At most three: repository facts and broken promises (owner answers included). */
   fixNow: RankedItem[];
-  nextUp: RankedItem[];
+  /** At most three: database rules the owner hasn't answered yet. */
+  needsAnswer: RankedItem[];
+  /** At most five: code traces and pattern matches. */
+  worthALook: RankedItem[];
+  /** Everything else that scores, each still in its bucket. */
   later: RankedItem[];
   ignored: IgnoredFinding[];
 };
+
+/** Shown at most, per bucket (CLAUDE.md product rule 6: at most three Fix now items). */
+export const BUCKET_LIMIT: Record<Bucket, number> = {
+  "fix-now": 3,
+  "needs-answer": 3,
+  "worth-a-look": 5,
+};
+
+/**
+ * What the owner answered about: the rule as the engine describes it (its explanation and evidence).
+ * A finding ID stays the same when a rule keeps its name but changes what it allows, so an answer
+ * also records this, and an "intended" answer counts only while it matches.
+ */
+export function ruleFingerprint(f: Finding): string {
+  // Everything the engine says about the rule: a table made reachable, a column of personal data
+  // added or a wider rule all change it, so "intended" is asked again.
+  return shortHash(
+    [
+      f.checkId,
+      f.title,
+      f.explanation,
+      f.evidence.text,
+      f.severity,
+      f.exposure,
+      [...f.touches].sort().join(","),
+      f.question ?? "",
+    ].join("\n"),
+    16,
+  );
+}
+
+/** The owner's answer to this finding, if any. An "intended" answer must match the rule today. */
+export function answerFor(f: Finding, profile: Profile): Answer | null {
+  // Answers are for database questions only: nothing else can be answered away.
+  if (f.basis !== "database") return null;
+  const a = profile.answers.find((x) => x.id === f.id);
+  if (!a) return null;
+  if (a.intended && a.rule !== ruleFingerprint(f)) return null;
+  return a;
+}
+
+/** An "intended" answer that was about an earlier version of this rule. */
+function staleAnswer(f: Finding, profile: Profile): boolean {
+  return (
+    f.basis === "database" &&
+    profile.answers.some((x) => x.id === f.id && x.intended && x.rule !== ruleFingerprint(f))
+  );
+}
+
+/** Where a finding belongs, from how it was reached and what the owner has confirmed. */
+export function bucketOf(f: Finding, profile: Profile): Bucket {
+  if (f.breaksPromises?.length) return "fix-now";
+  if (answerFor(f, profile)?.intended === false) return "fix-now";
+  if (f.basis === "repository") return "fix-now";
+  if (f.basis === "database") return "needs-answer";
+  return "worth-a-look";
+}
 
 export type IgnoredFinding = {
   finding: Finding;
@@ -108,24 +180,36 @@ export function ignoreEntryFor(f: Finding, profile: Profile): IgnoreEntry | null
 
 export function rank(findings: readonly Finding[], profile: Profile): Ranked {
   const ignored: Ranked["ignored"] = [];
-  const groups = new Map<string, Finding[]>();
-  for (const f of findings) {
+  const groups = new Map<string, { bucket: Bucket; checkId: string; list: Finding[] }>();
+  for (const found of findings) {
+    let f = found;
     const entry = ignoreEntryFor(f, profile);
     if (entry !== null) {
       ignored.push({ finding: f, reason: entry.reason, entry });
       continue;
     }
-    const list = groups.get(f.checkId) ?? [];
-    list.push(f);
-    groups.set(f.checkId, list);
+    // The owner said this rule is intended: listed as their decision, with their reason.
+    const answer = answerFor(f, profile);
+    if (answer?.intended && !f.breaksPromises?.length) {
+      const reason = `You answered that this is intended: ${answer.reason}`;
+      ignored.push({ finding: f, reason, entry: { check: f.checkId, id: f.id, reason } });
+      continue;
+    }
+    const bucket = bucketOf(f, profile);
+    if (bucket === "needs-answer" && staleAnswer(f, profile)) f = { ...f, answerStale: true };
+    const key = `${bucket}|${f.checkId}`;
+    const group = groups.get(key) ?? { bucket, checkId: f.checkId, list: [] };
+    group.list.push(f);
+    groups.set(key, group);
   }
-  const items: RankedItem[] = [...groups].map(([checkId, list]) => {
+  const items: RankedItem[] = [...groups.values()].map(({ bucket, checkId, list }) => {
     const sorted = [...list].sort((a, b) => scoreFinding(b) - scoreFinding(a));
     return {
       checkId,
       findings: sorted,
       score: Math.round(Math.max(...sorted.map((f) => scoreFinding(f))) * 100) / 100,
       breaksPromise: sorted.some((f) => (f.breaksPromises?.length ?? 0) > 0),
+      bucket,
     };
   });
   items.sort(
@@ -134,12 +218,17 @@ export function rank(findings: readonly Finding[], profile: Profile): Ranked {
       Number(b.breaksPromise) - Number(a.breaksPromise) ||
       harmIndex(a.checkId) - harmIndex(b.checkId),
   );
-  const fixNow = items.filter((i) => i.score >= 40).slice(0, 3);
-  const rest = items.filter((i) => !fixNow.includes(i));
+  const top = (bucket: Bucket) =>
+    items.filter((i) => i.bucket === bucket && i.score >= 40).slice(0, BUCKET_LIMIT[bucket]);
+  const fixNow = top("fix-now");
+  const needsAnswer = top("needs-answer");
+  const worthALook = top("worth-a-look");
+  const shown = new Set([...fixNow, ...needsAnswer, ...worthALook]);
   return {
     fixNow,
-    nextUp: rest.filter((i) => i.score >= 100),
-    later: rest.filter((i) => i.score > 0 && i.score < 100),
+    needsAnswer,
+    worthALook,
+    later: items.filter((i) => !shown.has(i) && i.score > 0),
     ignored,
   };
 }

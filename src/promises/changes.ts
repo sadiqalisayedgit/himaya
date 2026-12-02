@@ -143,11 +143,42 @@ export function ignoreChanges(baseText: string | null, current: Profile): string
   }
   for (const rule of rulesBefore.keys())
     if (!rulesAfter.has(rule)) lines.push(REPORT_TEXT.guardIgnoreRemoved(rule));
+  // Answers to database questions: an "intended" answer takes a finding out of everything that
+  // blocks, so each new or changed answer is named, like an ignore.
+  const answersBefore = new Map(base.answers.map((a) => [a.id, a] as const));
+  for (const a of current.answers) {
+    const old = answersBefore.get(a.id);
+    if (!old) {
+      if (a.intended) added++;
+      lines.push(REPORT_TEXT.answerAdded(oneLine(a.id, 80), a.intended));
+    } else if (old.intended !== a.intended || old.reason !== a.reason || old.rule !== a.rule)
+      lines.push(REPORT_TEXT.answerChanged(oneLine(a.id, 80), a.intended));
+  }
+  for (const a of base.answers)
+    if (!current.answers.some((x) => x.id === a.id))
+      lines.push(REPORT_TEXT.answerRemoved(oneLine(a.id, 80)));
   for (const { key, name } of SWITCHES)
     if (sortedStable(base[key]) !== sortedStable(current[key]))
       lines.push(REPORT_TEXT.switchChanged(name));
   if (!lines.length) return [];
   return [REPORT_TEXT.ignoreHeadline(added, lines.length - added), ...lines];
+}
+
+/**
+ * "Intended" answers that aren't on the default branch exactly as they are here: their findings
+ * are treated like ignores new on this branch (no SARIF suppression; the gate names them).
+ */
+export function newIntendedAnswers(baseText: string | null, current: Profile): Set<string> {
+  if (baseText === null) return new Set();
+  const base = parseProfile(baseText);
+  const known = new Set(
+    base.answers.filter((a) => a.intended).map((a) => `${a.id}\n${a.reason}\n${a.rule ?? ""}`),
+  );
+  return new Set(
+    current.answers
+      .filter((a) => a.intended && !known.has(`${a.id}\n${a.reason}\n${a.rule ?? ""}`))
+      .map((a) => a.id),
+  );
 }
 
 /**

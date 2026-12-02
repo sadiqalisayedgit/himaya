@@ -79,6 +79,10 @@ export function promiseSpec(id: string): FixSpec {
         location: { file: "himaya.md", line: Math.max(line, 1) },
         evidence: untrusted(`promise ${id} (${p.spec.kind})`),
         explanation: PROMISE_FIX.broken(id),
+        basis:
+          p.spec.kind === "admin-only-action" || p.spec.kind === "ai-asks-first"
+            ? "code"
+            : "database",
         fix: { available: true },
       };
       return [f];

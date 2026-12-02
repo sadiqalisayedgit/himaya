@@ -28,10 +28,13 @@ const SECURITY_SEVERITY: Record<Severity, string> = {
   low: "2.0",
 };
 
-type Group = "fix-now" | "next-up" | "later" | "ignored" | "ignored-on-this-branch";
+type Group =
+  "fix-now" | "needs-answer" | "worth-a-look" | "later" | "ignored" | "ignored-on-this-branch";
 
+/** Errors for what the engine found and for unanswered questions; warnings for Worth a look. */
 function level(group: Group, f: Finding): "error" | "warning" | "note" {
-  if (group === "fix-now" || group === "next-up") return "error";
+  if (group === "fix-now" || group === "needs-answer") return "error";
+  if (group === "worth-a-look") return "warning";
   if (group === "ignored") return "note";
   if (group === "ignored-on-this-branch")
     return f.severity === "critical" || f.severity === "high" ? "warning" : "note";
@@ -67,8 +70,16 @@ export function toSarif(r: ScanResult, version: string): string {
     for (const i of items) for (const finding of i.findings) entries.push({ group, finding });
   };
   add("fix-now", r.ranked.fixNow);
-  add("next-up", r.ranked.nextUp);
-  add("later", r.ranked.later);
+  add("needs-answer", r.ranked.needsAnswer);
+  add("worth-a-look", r.ranked.worthALook);
+  // An item past a bucket's limit is listed under Later but keeps its weight: a fourth committed
+  // key is still an error, not a note.
+  for (const i of r.ranked.later)
+    for (const finding of i.findings)
+      entries.push({
+        group: i.score >= 40 && i.bucket !== "worth-a-look" ? i.bucket : "later",
+        finding,
+      });
   // An ignore that isn't on the default branch yet gets no suppression: code scanning keeps
   // showing the alert until the ignore is merged.
   for (const x of r.ranked.ignored)

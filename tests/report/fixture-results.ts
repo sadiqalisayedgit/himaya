@@ -7,54 +7,75 @@ import { describe, expect, it } from "vitest";
 import type { ScanResult } from "../../src/engine/scan.js";
 import { toTerminal } from "../../src/report/terminal.js";
 import { toSarif } from "../../src/report/sarif.js";
+import { toJson } from "../../src/report/json.js";
 import { gate } from "../../src/report/gate.js";
 import { finding, validateSarif } from "../helpers/report.js";
 
 export function fixtureResultTests(run: (name: string) => ScanResult): void {
   describe("M8 done-when: ranking and reports on the fixtures", () => {
-    it("vulnerable-store: exactly DATA-01, SEC-03 and PAY-01 in Fix now, then every other critical-level item in Next up", () => {
+    it("vulnerable-store: DATA-01, SEC-03 and PAY-01 in Fix now (they break confirmed promises), unanswered database rules as questions, code findings worth a look", () => {
       const r = run("vulnerable-store");
       expect(r.ranked.fixNow.map((i) => [i.checkId, i.score, i.breaksPromise])).toEqual([
         ["DATA-01", 150, true],
         ["SEC-03", 150, true],
         ["PAY-01", 150, true],
       ]);
-      // Every other critical-level item (score 100 or more), in rank order. If a fixture change
-      // alters this list, update it here and record why in DECISIONS.md.
-      expect(r.ranked.nextUp.map((i) => [i.checkId, i.score])).toEqual([
-        ["SEC-01", 150],
+      // If a fixture change alters these lists, update them here and record why in DECISIONS.md.
+      expect(r.ranked.needsAnswer.map((i) => [i.checkId, i.score])).toEqual([
         ["DATA-02", 150],
+        ["DATA-04", 105],
+        ["DATA-03", 90],
+      ]);
+      expect(r.ranked.worthALook.map((i) => [i.checkId, i.score])).toEqual([
         ["PAY-02", 150],
         ["AI-05", 150],
         ["INJ-01", 150],
-        ["DATA-04", 105],
-        ["SEC-02", 105],
-        // From the planted MCP config, copied into place for the test.
-        ["AGENT-01", 105],
-        ["DEPS-04", 105],
         ["ACCESS-02", 105],
-        ["DEPS-02", 100],
+        ["AI-03", 90],
       ]);
-      expect(r.ranked.later.every((i) => i.score < 100)).toBe(true);
-      // Promises first on ties: SEC-01 also scores 150 and breaks no-secrets, but sits after
-      // the three in the harm order.
-      expect(r.ranked.nextUp[0]?.breaksPromise).toBe(true);
+      // Facts past the first three wait under Later but keep their bucket (the gate counts them).
+      const laterFix = r.ranked.later.filter((i) => i.bucket === "fix-now" && i.score >= 40);
+      expect(laterFix.map((i) => i.checkId)).toEqual([
+        "SEC-01",
+        "SEC-02",
+        "AGENT-01",
+        "DEPS-04",
+        "DEPS-02",
+        "AGENT-02",
+      ]);
+      expect(laterFix[0]?.breaksPromise).toBe(true);
       const lines = toTerminal(r).split("\n");
-      const fixAt = lines.indexOf("FIX NOW");
-      const nextAt = lines.findIndex((l) => l.startsWith(`NEXT UP (${r.ranked.nextUp.length}) `));
+      const fixAt = lines.indexOf("FIX NOW (found by the engine)");
+      const askAt = lines.indexOf("NEEDS YOUR ANSWER");
+      const worthAt = lines.indexOf("WORTH A LOOK");
       expect(fixAt).toBeGreaterThan(0);
-      expect(nextAt).toBeGreaterThan(fixAt);
-      expect(lines.slice(fixAt, nextAt).filter((l) => /^\d\. /.test(l))).toHaveLength(3);
-      // Next up comes straight after the Fix now items, and names each one.
-      expect(lines[nextAt - 1]).toBe("");
-      for (const i of r.ranked.nextUp)
-        expect(lines[nextAt]).toContain(i.findings[0]?.title ?? "missing");
+      expect(askAt).toBeGreaterThan(fixAt);
+      expect(worthAt).toBeGreaterThan(askAt);
+      expect(lines.slice(fixAt, askAt).filter((l) => /^\d\. /.test(l))).toHaveLength(3);
+      // Each question ends "Is that intended?" and says how to answer it.
+      const questions = lines.slice(askAt, worthAt).filter((l) => /^\d\. /.test(l));
+      expect(questions).toHaveLength(3);
+      for (const q of questions) expect(q).toMatch(/Is that intended\?$/);
+      expect(lines.slice(askAt, worthAt).filter((l) => l.includes("himaya answer "))).toHaveLength(
+        3,
+      );
+      // Each Worth a look item says why it isn't Fix now.
+      const worth = lines.slice(worthAt);
+      expect(worth.filter((l) => l.includes("Why it isn't Fix now:")).length).toBe(5);
+      // JSON says which bucket every item is in, those past a limit included.
+      const json = JSON.parse(toJson(r)) as { later: { bucket: string }[] };
+      expect(json.later.filter((i) => i.bucket === "fix-now").length).toBe(
+        r.ranked.later.filter((i) => i.bucket === "fix-now").length,
+      );
+      // Nothing is called proven.
+      expect(lines.some((l) => /\bproven\b|\bproved\b/i.test(l))).toBe(false);
     });
 
-    it("secure-store: zero Fix now and zero Next up", () => {
+    it("secure-store: nothing in Fix now, Needs your answer or Worth a look", () => {
       const r = run("secure-store");
       expect(r.ranked.fixNow).toEqual([]);
-      expect(r.ranked.nextUp).toEqual([]);
+      expect(r.ranked.needsAnswer).toEqual([]);
+      expect(r.ranked.worthALook).toEqual([]);
     });
 
     it("SARIF for both fixtures validates against the 2.1.0 schema", () => {
@@ -81,26 +102,50 @@ export function fixtureResultTests(run: (name: string) => ScanResult): void {
     it("--fail-on: each level blocks only on what it names, and a broken promise counts as Fix now", () => {
       const v = run("vulnerable-store");
       const s = run("secure-store");
-      for (const level of ["fix-now", "next-up", "any"] as const) {
+      for (const level of ["fix-now", "worth-a-look", "next-up", "any"] as const) {
         expect(gate(v, level).blocked, level).toBe(true);
         expect(gate(s, level).blocked, level).toBe(false);
       }
-      expect(gate(v, "fix-now").message).toMatch(/3 Fix now items exist/);
+      // Every engine-found item counts, not only the three shown, and unanswered questions block.
+      expect(gate(v, "fix-now").message).toMatch(/9 Fix now items exist/);
+      expect(gate(v, "fix-now").message).toMatch(/4 questions need your answer/);
       const only = (
         ranked: Partial<ScanResult["ranked"]>,
         extra: Partial<ScanResult> = {},
       ): ScanResult => ({
         ...s,
-        ranked: { fixNow: [], nextUp: [], later: [], ignored: [], ...ranked },
+        ranked: {
+          fixNow: [],
+          needsAnswer: [],
+          worthALook: [],
+          later: [],
+          ignored: [],
+          ...ranked,
+        },
         ...extra,
       });
-      const later = only({ later: v.ranked.later.slice(0, 1) });
+      const low = v.ranked.later.filter((i) => i.score < 40);
+      const later = only({ later: low.slice(0, 1) });
       expect(gate(later, "fix-now").blocked).toBe(false);
-      expect(gate(later, "next-up").blocked).toBe(false);
+      expect(gate(later, "worth-a-look").blocked).toBe(false);
       expect(gate(later, "any").blocked).toBe(true);
-      const next = only({ nextUp: v.ranked.nextUp.slice(0, 1) });
-      expect(gate(next, "fix-now").blocked).toBe(false);
-      expect(gate(next, "next-up").blocked).toBe(true);
+      // Worth a look below critical level blocks only at worth-a-look (or its old name next-up).
+      const worth = only({ worthALook: v.ranked.worthALook.filter((i) => i.score < 100) });
+      expect(worth.ranked.worthALook.length).toBeGreaterThan(0);
+      expect(gate(worth, "fix-now").blocked).toBe(false);
+      expect(gate(worth, "worth-a-look").blocked).toBe(true);
+      expect(gate(worth, "next-up").blocked).toBe(true);
+      // Critical-level code findings (score 100 or more) still block at fix-now, as before.
+      const critical = only({ worthALook: v.ranked.worthALook.filter((i) => i.score >= 100) });
+      expect(gate(critical, "fix-now").message).toMatch(/critical-level Worth a look/);
+      // An unanswered question blocks at fix-now: moving it out of Fix now lets nothing through.
+      const ask = only({ needsAnswer: v.ranked.needsAnswer.slice(0, 1) });
+      expect(gate(ask, "fix-now").blocked).toBe(true);
+      // A fact past the first three, listed under Later, still blocks at fix-now.
+      const overflow = only({
+        later: v.ranked.later.filter((i) => i.bucket === "fix-now" && i.score >= 40).slice(-1),
+      });
+      expect(gate(overflow, "fix-now").blocked).toBe(true);
       // A broken promise whose item isn't in Fix now still blocks fix-now.
       const promise = s.promises[0];
       if (!promise) throw new Error("secure-store has promises");

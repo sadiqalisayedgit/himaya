@@ -8,6 +8,8 @@ function item(i: RankedItem) {
     checkId: i.checkId,
     score: i.score,
     breaksPromise: i.breaksPromise,
+    // Items past a bucket's limit are listed under Later but keep their bucket (and still block).
+    bucket: i.bucket,
     findings: i.findings,
   };
 }
@@ -25,7 +27,8 @@ export function toJson(r: ScanResult): string {
       counts: { files: r.fileCount, tables: r.tableCount },
       online: r.online ? "on" : "Online checks skipped",
       fixNow: r.ranked.fixNow.map(item),
-      nextUp: r.ranked.nextUp.map(item),
+      needsAnswer: r.ranked.needsAnswer.map(item),
+      worthALook: r.ranked.worthALook.map(item),
       later: r.ranked.later.map(item),
       ignored: r.ranked.ignored.map((x) => ({
         finding: x.finding,

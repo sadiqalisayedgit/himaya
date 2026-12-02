@@ -25,6 +25,72 @@
 found on them, so their "after" rate shows how well Himaya fits apps it was adjusted to, not how it
 will do on a new app. **The held-out number (next section) is the honest one.**
 
+## Where the false alarms come from, and the new policy (2 December 2026)
+
+Every judged item (22 held-out, 25 tuning) was sorted by how the engine reached it, using a rule
+written before counting:
+- **Database state:** Himaya applied the app's own migrations in PGlite and read the rule or
+  privilege from that database.
+- **Code trace:** it followed the code's syntax tree, imports or data flow.
+- **Repository fact:** the thing is literally in the repository or lockfile (a committed key, a
+  pinned vulnerable version).
+- **Pattern only:** the text of one line or phrase matched, with nothing traced behind it.
+
+None came from an AI hunter: these were plain deep scans.
+
+| How it was reached | Held-out | Tuning | Both |
+|---|---|---|---|
+| Database state | 6 items: 1 real, 5 false (**83%**) | 11: 9 real, 2 false (18%) | 41% |
+| Code trace | 9: 2 real, 6 false, 1 can't tell (**75%**) | 10: 9 real, 1 false (10%) | 39% |
+| Repository fact | 4: 4 real (**0%**) | 2: 2 real (0%) | 0% |
+| Pattern only | 3: 3 false (**100%**) | 2: 1 real, 1 false (50%) | 80% |
+
+Pattern-only findings were the least reliable, but they were only 3 of the 14 held-out false
+alarms. Most came from database rules that turned out to be intended, and from code checks that
+missed a guard written in an unfamiliar form. Only repository facts were real every time.
+
+**The policy since then** (Sadiq's decision; docs/DECISIONS.md, "Fix now needs engine evidence"):
+- **Fix now:** repository facts, and anything that breaks a promise the owner confirmed. Labelled
+  "found by the engine".
+- **Needs your answer:** database rules with no confirmed promise, asked as a question with the
+  consequence ("Anyone can read every row of `orders`, including `email` and `phone`. Is that
+  intended?"). The owner's answer is kept in himaya.md and every scan holds the rule to it.
+- **Worth a look:** code traces and pattern matches, with the reason.
+
+On both sets, scanned again with this policy (fresh clones, read-only, alone on the machine),
+with every item not judged before and every question judged by a fresh blind reviewer:
+
+| Bucket | Held-out (15 apps) | Tuning (18 apps) |
+|---|---|---|
+| **Fix now** | 4 items, 4 real: **0%** false | 2 items, 2 real: **0%** false |
+| **Needs your answer** | 4 questions, 1 pointless: **25%**; 2 real weaknesses, 1 intended | 13 questions, 1 pointless: **8%**; 9 real weaknesses, 3 intended |
+| **Worth a look** | 7 items, 3 real, 3 false, 1 can't tell: **50%** | 17 items, 12 real, 5 false: **29%** |
+
+- For questions, "false" counts only pointless ones (the stated consequence isn't true), not rules
+  that turned out to be intended, as Sadiq set it.
+- **What this costs:** Fix now is now small (6 items across 33 apps), and most real problems sit
+  in Needs your answer and Worth a look. A real problem is only fixed sooner if the owner reads
+  past Fix now. The gate still blocks on unanswered questions and on critical-level code
+  findings, so neither slips through CI unanswered.
+- The held-out numbers here are no longer untouched (the set was used for fixes earlier); the
+  sealed set below is the honest measure from now on.
+
+**New false-alarm rules** are added only when the same pattern appears in at least 2 different
+apps, and always with a broken twin.
+
+## The sealed set
+
+- **20 public apps**, 4 each from Lovable, Bolt, v0, Replit and Cursor. The selection rule was
+  written and timestamped (2 Dec 2026, 15:07 UTC) before any search or code reading: builder
+  markers, a JS/TS app with a server or database part, not a fork or template, not in either
+  earlier set or owned by their owners, taken in a fixed shuffled order.
+- **Frozen** at 15:11 UTC the same day. The list is kept privately outside the repository; its
+  SHA-256 is `a766e8376b2b460d34e8513e41dc650f22f5a73e013dfdf28cc493e05a4e11fb`.
+- **Scanned once per release** with the released engine, never used to find or tune rules.
+  Reported separately for Fix now and Worth a look (and Needs your answer), with how many real
+  issues sit below Fix now.
+- **Not scanned yet.**
+
 ## Held-out set: 15 apps Himaya had never seen (2 December 2026)
 
 - **15 public repositories from builders other than Lovable**: 4 made with Bolt, 4 with v0, 4 with

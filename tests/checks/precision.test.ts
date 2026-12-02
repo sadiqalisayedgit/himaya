@@ -62,11 +62,13 @@ async function project(
 
 const all = (r: ScanResult): Finding[] => [
   ...r.ranked.fixNow.flatMap((i) => i.findings),
-  ...r.ranked.nextUp.flatMap((i) => i.findings),
+  ...r.ranked.needsAnswer.flatMap((i) => i.findings),
+  ...r.ranked.worthALook.flatMap((i) => i.findings),
   ...r.ranked.later.flatMap((i) => i.findings),
 ];
+/** Everything shown at the top of the report (Fix now, Needs your answer, Worth a look). */
 const serious = (r: ScanResult) =>
-  [...r.ranked.fixNow, ...r.ranked.nextUp].map(
+  [...r.ranked.fixNow, ...r.ranked.needsAnswer, ...r.ranked.worthALook].map(
     (i) => `${i.checkId} ${i.findings[0]?.location.file ?? ""}`,
   );
 const anchored = (r: ScanResult, id: string, text: string) =>

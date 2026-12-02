@@ -66,7 +66,12 @@ const notApplicable = (id: string, reason: string): CheckState => ({
 
 /** Whether a check applies to this project, and if it does, what it found. */
 export function checkState(r: ScanResult, id: string): CheckState {
-  const findings = [...r.ranked.fixNow, ...r.ranked.nextUp, ...r.ranked.later]
+  const findings = [
+    ...r.ranked.fixNow,
+    ...r.ranked.needsAnswer,
+    ...r.ranked.worthALook,
+    ...r.ranked.later,
+  ]
     .flatMap((i) => i.findings)
     .filter((f) => f.checkId === id);
   const ignored = r.ranked.ignored.map((x) => x.finding).filter((f) => f.checkId === id);

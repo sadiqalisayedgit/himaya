@@ -3,6 +3,7 @@
  * shipped shield and package data. With --online, DEPS-02 asks the npm registry's advisory service
  * and DEPS-04 reads registry facts, both through src/net/registry.ts (names and versions only).
  */
+import type { Basis } from "../../../engine/basis.js";
 import type { Check } from "../../../engine/packs.js";
 import type { ScanContext } from "../../../engine/context.js";
 import type { Finding } from "../../../engine/finding.js";
@@ -446,7 +447,15 @@ export const deps04: Check = {
     const c = copyFor("DEPS-04");
     const out: Finding[] = [];
     const seen = new Set<string>();
-    const report = (s: Suspect, why: string, severity: Severity, severityReason?: string) => {
+    // A listed bad release or a missing package is a fact; a name that looks like another, or a
+    // young package, is a signal worth a look.
+    const report = (
+      s: Suspect,
+      why: string,
+      severity: Severity,
+      severityReason?: string,
+      basis: Basis = "repository",
+    ) => {
       const key = `${s.name}|${s.file}`;
       if (seen.has(key)) return;
       seen.add(key);
@@ -466,6 +475,7 @@ export const deps04: Check = {
           severity,
           ...(severityReason ? { severityReason } : {}),
           subject: `package:${s.name}`,
+          basis,
         }),
       );
     };
@@ -480,7 +490,13 @@ export const deps04: Check = {
           DEPS_TEXT.knownBadRaise,
         );
       else if (r?.kind === "lookalike")
-        report(s, DEPS_TEXT.lookalike(s.name, r.real, s.how === "command"), "high");
+        report(
+          s,
+          DEPS_TEXT.lookalike(s.name, r.real, s.how === "command"),
+          "high",
+          undefined,
+          "pattern",
+        );
     }
     // Online: registry facts for direct dependencies that aren't on the popular list.
     if (ctx.options.online && pkg) {
@@ -514,9 +530,16 @@ export const deps04: Check = {
         const published = facts.firstPublished ? Date.parse(facts.firstPublished) : NaN;
         const young = Number.isFinite(published) && now - published < 90 * 86_400_000;
         if (young && facts.hasInstallScripts)
-          report(s, DEPS_TEXT.youngWithScripts(s.name), "critical", DEPS_TEXT.youngRaise);
-        else if (young) report(s, DEPS_TEXT.young(s.name), "high");
-        else if (facts.hasInstallScripts) report(s, DEPS_TEXT.installScripts(s.name), "low");
+          report(
+            s,
+            DEPS_TEXT.youngWithScripts(s.name),
+            "critical",
+            DEPS_TEXT.youngRaise,
+            "pattern",
+          );
+        else if (young) report(s, DEPS_TEXT.young(s.name), "high", undefined, "pattern");
+        else if (facts.hasInstallScripts)
+          report(s, DEPS_TEXT.installScripts(s.name), "low", undefined, "pattern");
       }
       if (failed) ctx.notes.push({ kind: "online-failed", message: DEPS_TEXT.onlineFailed });
     }

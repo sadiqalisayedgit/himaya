@@ -4,7 +4,7 @@ import type { ScanResult } from "../engine/scan.js";
 import type { RankedItem } from "../engine/rank.js";
 import { oneLine, stripControl } from "../engine/text.js";
 import { maskSecrets } from "../engine/mask.js";
-import { REPORT_TEXT } from "../copy/report.js";
+import { BUCKET_TEXT, REPORT_TEXT } from "../copy/report.js";
 
 /**
  * Every piece of project text is cleaned and masked before it reaches the terminal, and each
@@ -22,6 +22,12 @@ function headline(i: RankedItem): string {
   const first = i.findings[0];
   if (!first) return i.checkId;
   return i.findings.length > 1 ? `${first.title} (${i.findings.length} places)` : first.title;
+}
+
+/** "N more below under Later": items of this bucket past its limit (they still block the gate). */
+function pushMore(out: string[], r: ScanResult, bucket: RankedItem["bucket"]): void {
+  const more = r.ranked.later.filter((i) => i.bucket === bucket && i.score >= 40).length;
+  if (more) out.push(`(${BUCKET_TEXT.moreLater(more)})`);
 }
 
 export function toTerminal(r: ScanResult, opts: { verbose?: boolean } = {}): string {
@@ -54,7 +60,8 @@ export function toTerminal(r: ScanResult, opts: { verbose?: boolean } = {}): str
   out.push("");
 
   if (r.ranked.fixNow.length) {
-    out.push("FIX NOW");
+    out.push(BUCKET_TEXT.fixNowHeading);
+    pushMore(out, r, "fix-now");
     r.ranked.fixNow.forEach((i, n) => {
       const f = i.findings[0];
       out.push(`${n + 1}. ${headline(i)}`);
@@ -73,16 +80,44 @@ export function toTerminal(r: ScanResult, opts: { verbose?: boolean } = {}): str
           out.push(
             `   Open for ${open.days} day${open.days === 1 ? "" : "s"} (since ${open.since}).`,
           );
+        if (f.basis === "database" && !broken.length && !f.checkId.startsWith("PROMISE:"))
+          out.push(`   ${BUCKET_TEXT.answeredNo}`);
         if (f.fix.humanStep) out.push(`   You must also: ${f.fix.humanStep}`);
       }
     });
     out.push("");
   }
-  if (r.ranked.nextUp.length)
-    out.push(`NEXT UP (${r.ranked.nextUp.length}) ${r.ranked.nextUp.map(headline).join(" · ")}`);
-  if (r.ranked.later.length)
+  if (r.ranked.needsAnswer.length) {
+    out.push(BUCKET_TEXT.needsAnswerHeading);
+    out.push(BUCKET_TEXT.needsAnswerIntro);
+    pushMore(out, r, "needs-answer");
+    r.ranked.needsAnswer.forEach((i, n) => {
+      const f = i.findings[0];
+      if (!f) return;
+      out.push(`${n + 1}. ${f.question ?? `${f.title} Is that intended?`}`);
+      if (i.findings.length > 1) out.push(`   (${i.findings.length} places; the first is shown)`);
+      if (f.answerStale) out.push(BUCKET_TEXT.staleAnswer);
+      out.push(`   ${stripControl(f.explanation)}`);
+      out.push(`   ${f.location.file}:${f.location.line}`);
+      out.push(BUCKET_TEXT.answerHow(f.id));
+    });
+    out.push("");
+  }
+  if (r.ranked.worthALook.length) {
+    out.push(BUCKET_TEXT.worthALookHeading);
+    pushMore(out, r, "worth-a-look");
+    r.ranked.worthALook.forEach((i, n) => {
+      const f = i.findings[0];
+      if (!f) return;
+      out.push(`${n + 1}. ${headline(i)} (${f.location.file}:${f.location.line})`);
+      out.push(`   Why it isn't Fix now: ${BUCKET_TEXT.why[f.basis]}.`);
+    });
+    out.push("");
+  }
+  if (r.ranked.later.length) {
     out.push(`LATER (${r.ranked.later.length})   ${r.ranked.later.map(headline).join(" · ")}`);
-  if (r.ranked.nextUp.length || r.ranked.later.length) out.push("");
+    out.push("");
+  }
   if (r.promises.length) {
     out.push("PROMISES");
     for (const p of r.promises) {
@@ -134,7 +169,12 @@ export function toTerminal(r: ScanResult, opts: { verbose?: boolean } = {}): str
 
   if (opts.verbose) {
     out.push("");
-    for (const i of [...r.ranked.fixNow, ...r.ranked.nextUp, ...r.ranked.later]) {
+    for (const i of [
+      ...r.ranked.fixNow,
+      ...r.ranked.needsAnswer,
+      ...r.ranked.worthALook,
+      ...r.ranked.later,
+    ]) {
       for (const f of i.findings)
         out.push(`- ${f.checkId} ${f.location.file}:${f.location.line} ${f.evidence.text}`);
     }

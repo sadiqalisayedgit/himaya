@@ -1,10 +1,35 @@
 /** Wording for the scan reports and the deployment gate (SPEC: Output, ARCHITECTURE: Deployment gate). */
 
-export const FAIL_ON_LEVELS = ["fix-now", "next-up", "any"] as const;
+/**
+ * `--fail-on` levels. fix-now blocks on Fix now and on unanswered questions; worth-a-look also on
+ * Worth a look; any on everything. "next-up" is the old name of worth-a-look, still accepted.
+ */
+export const FAIL_ON_LEVELS = ["fix-now", "worth-a-look", "next-up", "any"] as const;
 export type FailOn = (typeof FAIL_ON_LEVELS)[number];
 
 const n = (count: number, one: string, many: string): string =>
   `${count} ${count === 1 ? one : many}`;
+
+/** The three places a finding can be shown, and why (docs/DECISIONS.md, Dec 2026). */
+export const BUCKET_TEXT = {
+  fixNowHeading: "FIX NOW (found by the engine)",
+  needsAnswerHeading: "NEEDS YOUR ANSWER",
+  needsAnswerIntro:
+    "Himaya read these rules from the database it built from your migrations. Whether they're intended is yours to say. Your answer is kept in himaya.md and every scan holds this rule to it; if the rule changes, you're asked again.",
+  answerHow: (id: string) =>
+    `   Not intended: himaya answer ${id} no · Intended: himaya answer ${id} yes --reason "why"`,
+  worthALookHeading: "WORTH A LOOK",
+  why: {
+    code: "Himaya followed the code, but a check written in a form it doesn't know yet could be there",
+    pattern: "Himaya matched the text of a line; nothing behind it was traced",
+    database: "a database rule you haven't answered yet",
+    repository: "a fact in your repository",
+  },
+  moreLater: (count: number) => `${count} more below under Later`,
+  answeredNo: "You answered that this isn't intended.",
+  staleAnswer:
+    "   You answered that an earlier version of this rule was intended; it has changed since, so Himaya asks again.",
+};
 
 export const REPORT_TEXT = {
   ignoreHeadline: (added: number, other: number) =>
@@ -15,6 +40,11 @@ export const REPORT_TEXT = {
       .filter(Boolean)
       .join(", ")}.`,
   ignoreAdded: (what: string) => `New ignore: ${what}.`,
+  answerAdded: (id: string, intended: boolean) =>
+    `New answer: ${id} ${intended ? "is intended" : "is not intended"}.`,
+  answerChanged: (id: string, intended: boolean) =>
+    `Answer changed: ${id} ${intended ? "is intended" : "is not intended"}.`,
+  answerRemoved: (id: string) => `Answer removed: ${id}.`,
   ignoreRemoved: (what: string) => `Ignore removed: ${what}.`,
   ignoreReasonChanged: (what: string) => `Reason changed for the ignore: ${what}.`,
   guardIgnoreAdded: (rule: string) => `Guard red line switched off: ${rule}.`,
@@ -48,8 +78,13 @@ export const REPORT_TEXT = {
 
 export const GATE_TEXT = {
   fixNow: (count: number) => `${n(count, "Fix now item exists", "Fix now items exist")}`,
+  needsAnswer: (count: number) =>
+    `${n(count, "question needs your answer", "questions need your answer")} (himaya answer <id> yes|no)`,
   brokenPromises: (count: number) => `${n(count, "promise is broken", "promises are broken")}`,
-  nextUp: (count: number) => `${n(count, "Next up item exists", "Next up items exist")}`,
+  criticalLook: (count: number) =>
+    `${n(count, "critical-level Worth a look item exists", "critical-level Worth a look items exist")} (code Himaya traced; if a check is there in a form it doesn't know, ignore it with your reason)`,
+  worthALook: (count: number) =>
+    `${n(count, "Worth a look item exists", "Worth a look items exist")}`,
   later: (count: number) => `${n(count, "Later item exists", "Later items exist")}`,
   incomplete: (count: number) =>
     `part of the project couldn't be checked (${n(count, "problem", "problems")}: see the notes), so Himaya can't say this is clear`,
@@ -60,4 +95,24 @@ export const GATE_TEXT = {
   failed: (level: FailOn, reasons: string[]) =>
     `Himaya deployment gate (--fail-on ${level}): blocked because ${reasons.join("; ")}.`,
   passed: (level: FailOn) => `Himaya deployment gate (--fail-on ${level}): nothing blocks this.`,
+} as const;
+
+/** `himaya answer`: the owner's answer to a "Needs your answer" question. */
+export const ANSWER_TEXT = {
+  usage:
+    'Usage: himaya answer <finding-id> yes|no [folder] [--reason "why"]  (yes = intended, no = not intended)',
+  badId: "That isn't a finding ID. Copy it from the NEEDS YOUR ANSWER line of the report.",
+  notAQuestion: (id: string) =>
+    `${id} isn't a question in the current scan (it may have been fixed, or it isn't a database rule). Run himaya scan to see the current questions.`,
+  already: (id: string) =>
+    `${id} already has an answer in himaya.md. To change it, edit or remove that entry there.`,
+  breaksPromise: (id: string) =>
+    `${id} already breaks a promise you confirmed, so it's in Fix now: there's nothing to ask.`,
+  ignored: (id: string) =>
+    `${id} is on your ignore list in himaya.md, so there's nothing to answer. Remove the ignore entry first if you want to answer it.`,
+  needReason: 'Saying it\'s intended needs a reason: --reason "why".',
+  savedNo: (question: string) =>
+    `Saved in himaya.md: not intended. "${question}" While this rule is still there, it's in Fix now. (To have Himaya check the intent itself on every table and change, also write it as a promise: himaya promise template.)`,
+  savedYes: (question: string) =>
+    `Saved in himaya.md: intended. "${question}" It will be listed with your reason instead of asked again.`,
 } as const;

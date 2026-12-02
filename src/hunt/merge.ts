@@ -19,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, resolve, sep } from "node:path";
-import { parseDocument } from "yaml";
+import { isMap, isSeq, parseDocument } from "yaml";
 import { createContext } from "../engine/scan.js";
 import { isRecord, parseJson } from "../engine/configs.js";
 import { PROFILE_FILE, type Profile } from "../engine/profile.js";
@@ -256,9 +256,9 @@ export function pendingHunt(root: string, profile: Profile, now = new Date()): n
 }
 
 /** Adds one entry to a list in himaya.md's YAML block, keeping the rest of the file as it is. */
-function addToProfileList(
+export function addToProfileList(
   root: string,
-  key: "promises" | "hunt_dismissed",
+  key: "promises" | "hunt_dismissed" | "answers",
   entry: Record<string, unknown>,
 ): void {
   const path = join(root, PROFILE_FILE);
@@ -273,7 +273,15 @@ function addToProfileList(
     throw new HuntRefused("himaya.md's YAML can't be read, so Himaya left it alone.");
   const list = doc.get(key);
   if (list === undefined || list === null) doc.set(key, doc.createNode([entry]));
-  else doc.addIn([key], doc.createNode(entry));
+  else {
+    // An answer replaces an earlier one for the same finding (answering again after it changed).
+    const items = doc.getIn([key]);
+    if (key === "answers" && isSeq(items)) {
+      const at = items.items.findIndex((it) => isMap(it) && it.get("id") === entry.id);
+      if (at >= 0) items.items.splice(at, 1);
+    }
+    doc.addIn([key], doc.createNode(entry));
+  }
   const fence = m[1] ?? "yaml";
   writeFileSync(
     path,

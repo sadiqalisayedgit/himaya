@@ -22,8 +22,9 @@ const HELP = `Himaya: a security chief for vibe-coded apps.
 
 Usage:
   himaya scan [folder] [--json | --sarif] [--checks ID,ID] [--online] [--verbose]
-              [--fail-on fix-now|next-up|any]   (exit code 1 when such items exist)
+              [--fail-on fix-now|worth-a-look|any]   (exit code 1 when such items exist)
   himaya map [folder] [--json]
+  himaya answer <finding-id> yes|no [folder] [--reason TEXT]   (answer a NEEDS YOUR ANSWER question)
   himaya promise list|check [folder] [--json]
   himaya promise explain <id> [folder]
   himaya promise template
@@ -66,6 +67,10 @@ export async function main(argv: readonly string[]): Promise<number> {
   const args = parseArgs(rest);
   if (command === "scan") return scanCommand(args);
   if (command === "promise") return promiseCommand(args);
+  if (command === "answer") {
+    const { answerCommand } = await import("./answer.js");
+    return answerCommand(args);
+  }
   if (command === "tripwire") {
     const { tripwireCommand } = await import("./tripwire.js");
     return tripwireCommand(args);

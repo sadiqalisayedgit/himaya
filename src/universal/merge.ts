@@ -11,7 +11,7 @@
 import type { Finding } from "../engine/finding.js";
 import type { LeadResult } from "./gate.js";
 
-export type Rank = "Fix now" | "Next up" | "Later";
+export type Rank = "Fix now" | "Needs your answer" | "Worth a look" | "Later";
 
 export type DeepItem = {
   checkId: string;
@@ -110,7 +110,7 @@ function samePlace(item: DeepItem, r: LeadResult): boolean {
   return item.line === line;
 }
 
-const RANK_ORDER: Rank[] = ["Fix now", "Next up", "Later"];
+const RANK_ORDER: Rank[] = ["Fix now", "Needs your answer", "Worth a look", "Later"];
 
 export function mergeResults(
   deep: readonly DeepItem[],
@@ -144,21 +144,16 @@ export function deepItems(findings: readonly Finding[], rank: Rank): DeepItem[] 
 /** Every finding a deep scan ranked, in its group. */
 export function rankedDeepItems(ranked: {
   fixNow: readonly { findings: readonly Finding[] }[];
-  nextUp: readonly { findings: readonly Finding[] }[];
+  needsAnswer: readonly { findings: readonly Finding[] }[];
+  worthALook: readonly { findings: readonly Finding[] }[];
   later: readonly { findings: readonly Finding[] }[];
 }): DeepItem[] {
+  const of = (items: readonly { findings: readonly Finding[] }[]) =>
+    items.flatMap((i) => i.findings);
   return [
-    ...deepItems(
-      ranked.fixNow.flatMap((i) => i.findings),
-      "Fix now",
-    ),
-    ...deepItems(
-      ranked.nextUp.flatMap((i) => i.findings),
-      "Next up",
-    ),
-    ...deepItems(
-      ranked.later.flatMap((i) => i.findings),
-      "Later",
-    ),
+    ...deepItems(of(ranked.fixNow), "Fix now"),
+    ...deepItems(of(ranked.needsAnswer), "Needs your answer"),
+    ...deepItems(of(ranked.worthALook), "Worth a look"),
+    ...deepItems(of(ranked.later), "Later"),
   ];
 }
