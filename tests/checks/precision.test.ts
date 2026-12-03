@@ -1848,8 +1848,10 @@ create policy "payouts read" on public.payouts for select to anon, authenticated
       );
       const sev = (text: string) =>
         all(r).find((f) => f.checkId === "DATA-02" && f.explanation.includes(text))?.severity;
-      expect(sev('"guilds read"')).toBe("low");
-      expect(sev('"payouts read"')).not.toBe("low");
+      // On a miss, show the scan's own notes (a skipped migration, a check that couldn't finish).
+      const notes = JSON.stringify(r.notes.map((n) => `${n.kind}: ${n.message}`));
+      expect(sev('"guilds read"'), notes).toBe("low");
+      expect(sev('"payouts read"'), notes).not.toBe("low");
     }, 60_000);
   },
 );
