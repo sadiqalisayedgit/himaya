@@ -9,6 +9,9 @@ import { fileURLToPath } from "node:url";
 
 export class StatementTimeout extends Error {}
 
+/** Himaya's own database engine didn't start: no statement of the app's ran, and none is retried. */
+export class EngineStartFailed extends Error {}
+
 /** A statement Postgres refused, with its SQLSTATE code when known (42501: permission, P0001: raised). */
 export class DbError extends Error {
   constructor(
@@ -49,6 +52,13 @@ function workerUrl(): URL {
 }
 
 export const DEFAULT_STATEMENT_MS = 10_000;
+/**
+ * How long a new worker may take to load the database engine and open its database, before any
+ * statement's own time limit starts. Loading is ours, not the app's, and on a busy machine it can
+ * take far longer than the 2.5 s it takes when quiet: counted against the first migration's limit,
+ * it made the migration "time out" before it ran, and the scan then skipped it.
+ */
+const STARTUP_MS = 120_000;
 
 export class SafeDb {
   private worker: Worker | null = null;
@@ -58,6 +68,8 @@ export class SafeDb {
   private journal: string[] = [];
   /** The copy this database starts from (and restarts from), when set up with `useBase`. */
   private base: ArrayBuffer | null = null;
+  /** A new worker's start, while it is loading (statements wait for it, untimed by their own limit). */
+  private starting: Promise<void> | null = null;
 
   private start(): Worker {
     const w =
@@ -75,6 +87,7 @@ export class SafeDb {
       }
     });
     w.on("error", (e) => {
+      if (this.worker === w) this.worker = null;
       for (const p of this.pending.values()) p.reject(e);
       this.pending.clear();
     });
@@ -103,19 +116,56 @@ export class SafeDb {
       baseSnapshots.set(setupSql, r.snapshot);
   }
 
-  private send(
+  /** A worker that has loaded the database engine and opened its database. */
+  private async ready(): Promise<Worker> {
+    if (!this.worker) {
+      const w = this.start();
+      const starting = this.post(w, "query", "select 1", undefined, STARTUP_MS).then((r) => {
+        if (!r.ok) throw new Error(r.error ?? "open failed");
+      });
+      this.starting = starting;
+      try {
+        await starting;
+      } catch {
+        if (this.worker === w) this.worker = null;
+        void w.terminate();
+        throw new EngineStartFailed("Himaya's database engine didn't start, so this wasn't run.");
+      } finally {
+        if (this.starting === starting) this.starting = null;
+      }
+    } else if (this.starting) {
+      await this.starting.catch(() => {
+        throw new EngineStartFailed("Himaya's database engine didn't start, so this wasn't run.");
+      });
+    }
+    const w = this.worker;
+    if (!w)
+      throw new EngineStartFailed("Himaya's database engine didn't start, so this wasn't run.");
+    return w;
+  }
+
+  private async send(
     kind: "exec" | "query" | "close" | "dump",
     sql: string,
     params: unknown[] | undefined,
     timeoutMs: number,
   ): Promise<Reply> {
-    const w = this.worker ?? this.start();
+    return this.post(await this.ready(), kind, sql, params, timeoutMs);
+  }
+
+  private post(
+    w: Worker,
+    kind: "exec" | "query" | "close" | "dump",
+    sql: string,
+    params: unknown[] | undefined,
+    timeoutMs: number,
+  ): Promise<Reply> {
     const id = this.nextId++;
     return new Promise<Reply>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         void w.terminate();
-        this.worker = null;
+        if (this.worker === w) this.worker = null;
         reject(new StatementTimeout(`Stopped after ${Math.round(timeoutMs / 1000)} s.`));
       }, timeoutMs);
       this.pending.set(id, {
