@@ -10,8 +10,9 @@ seen (80 apps, each scanned once against pass marks set beforehand):
 
 The last set, #3, failed its Fix now mark: 2 false items, both from one app. It met the 20% rate
 exactly but broke the count of at most 1 false item. The questions passed their mark. Sets #1–#3
-are now all tuning data. There is no public release; the next step is a private preview with app
-owners judging their own results (see "After set #3: marks and the private preview").
+are now all tuning data. The next step is a **public preview, v0.1.0-preview**: app owners run Himaya
+on their own apps and judge their own results, against pass marks written before any preview (see
+"After set #3" and "Change of plan: a public preview").
 
 ## What was done
 
@@ -407,6 +408,21 @@ tuning (held-out 3 of 6, sealed sets 32 of 74). Sadiq decides what happens next.
 - **No set #4 on strangers' apps and no public release.** The next measurement is a private
   preview: app owners run Himaya on their own machines and judge their own results. Its pass marks
   are in `docs/preview-kit/PASS-MARKS.md`, committed before any preview starts.
+
+## Change of plan: a public preview (Sadiq, 3 December 2026)
+
+There is no private preview: Sadiq has no contacts to send it to. Himaya is released as a **public
+preview, v0.1.0-preview**. This was decided **before any preview result existed**. The pass marks in
+`docs/preview-kit/PASS-MARKS.md` are unchanged and apply to feedback on the public preview; owners
+report through GitHub issue forms (with the counts-only sheet `himaya feedback` prints), and the
+preview label is dropped only if every mark passes with the minimum sample. Results will be added
+here as anonymous totals, with counts.
+
+Two limits of public feedback, to be stated with every result: ownership is self-declared on a
+public form ("I own or maintain the app"), so the minimum of 3 owners can't be checked; and owners
+may report only the items that stood out. The whole-scan form asks for the sheet's counts line and
+every item, so unreported items count as blanks (not real, not useful), as the pass marks say;
+results are reported both for whole-scan reports alone and for all reports.
 
 ## False-alarm fixes under the all-data rule (3 December 2026)
 

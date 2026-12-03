@@ -1,8 +1,13 @@
 # Himaya: a deterministic security gate for software written by AI
 
-*White paper · version 0.1.0 · December 2026 · The Himaya project (Apache-2.0)*
+*White paper · version 0.1.0-preview · 3 December 2026 · The Himaya project (Apache-2.0)*
 
-> **Status, 1 December 2026:** version 0.1.0 is built and waiting for release. The repository is still private and nothing is on npm yet; the release protections described in §10 are built, and the account steps they depend on are pending. Where this paper says what a release *does*, read it as what releases are built to do.
+> **Status, 3 December 2026: public preview.** Version 0.1.0-preview is built and waiting for the
+> maintainer's approval to publish. It is released as a **preview** because it failed one of its
+> own pass marks (§11.5). On 40 apps it had never seen, 8 of 10 Fix now items were real and 17 of
+> 22 questions were useful. Missed problems were not measured. **A clean scan does not mean your
+> app is safe.** Where this paper says what a release *does*, read it as what releases are built to
+> do: at the time of writing the repository is private and nothing is on npm.
 
 > AI attack tools now let anyone attack in plain English. Himaya lets anyone defend in plain English.
 
@@ -12,11 +17,11 @@
 
 AI coding agents now build complete web applications for people who don't read code. Those applications ship quickly and often with the same few mistakes: database tables anyone can read, secret keys sent to the browser, admin pages protected only by a hidden menu, prices trusted from the checkout form. At the same time, AI attack frameworks sweep the internet for exactly these mistakes, and early AI tools have been shown turning published security patches into working attacks within hours.
 
-Himaya is an open-source tool that sits between the AI that writes an application and the person who owns it. The owner states, in plain English, what the application must always or never do ("customers only see their own orders"). Himaya checks those **promises** against every version of the code, finds the weaknesses that matter for that application, has an AI agent fix them, and accepts a fix only after it passes attack tests the fixer doesn't control: in deep mode, suites the engine writes and owns, including variants drawn at random; in universal mode, tests from separate agents that the engine runs. Every fix arrives as a pull request a person approves.
+Himaya is an open-source tool that sits between the AI that writes an application and the person who owns it. The owner states, in plain English, what the application must always or never do ("customers only see their own orders"). Himaya checks those **promises** against every version of the code, finds the weaknesses that matter for that application, has an AI agent fix them, and accepts a fix only after it passes attack tests the fixer doesn't control. Every fix arrives as a branch or patch a person approves.
 
-Himaya's central design choice is a hard wall between two layers. A **deterministic engine**, with no AI inside, reads code and database rules, runs the tests and decides what is true. An **agent layer**, which is the user's own coding agent, explains, ranks and writes fixes, but can never add a finding, grade its own fix or edit the tests that judge it. On any repository in any language, a **universal loop** gives separate AI agents the roles of hunter, prover, fixer and adversary, and counts a problem only when code the engine runs shows it. For the stacks most often used by AI app builders (Next.js or React with Supabase, plus Razorpay and Stripe), a **deep mode** adds 42 rule-based checks, promise grids run inside an in-memory Postgres, and prevention and detection layers.
+Its central design choice is a hard wall between a **deterministic engine**, with no AI inside, which reads code and database rules, runs tests and decides what is true, and an **agent layer** (the user's own coding agent), which explains, ranks and writes fixes but can never add a finding, grade its own fix or edit the tests that judge it. A **universal loop** works on any repository in any language; a **deep mode** adds 42 rule-based checks for the stacks AI app builders use most (Next.js or React with Supabase, Razorpay, Stripe).
 
-This paper describes the problem, the design, each component, the evaluation so far (627 automated tests, 20 recorded scenarios, two live multi-agent runs and one read-only run on a real application, all done by the project itself) and, plainly, what Himaya can't do.
+This paper describes the problem, the design and each component, and then, in detail, how well it works. Himaya was measured read-only on **113 public apps** built with AI app builders, ending with **three sealed sets** (80 apps) frozen before any code was read and each scanned once against pass marks set in advance. The first two sets failed. The third, of 40 apps, passed its questions mark and failed its Fix now mark by one item, under a mark that this paper explains was set wrongly. Pooled across the three sets, **16 of 22 Fix now items were real and 24 of 33 questions were good**; problems Himaya missed were not measured. The paper ends with the limits, the safety rules the measurement followed, and the v0.2 plan.
 
 ---
 
@@ -104,7 +109,7 @@ Each finding carries a check ID, severity, confidence, exposure (public, signed-
 
 `score = severity × exposure × data × confidence`
 
-Findings with the same check become one item (one pull request). Where an item is shown depends on how the engine reached it. **Fix now** (at most three) holds facts in the repository, such as a committed key or a pinned vulnerable version, and anything that breaks a promise the owner confirmed; these are "found by the engine", never "proven" unless something ran. **Needs your answer** (at most three, shown beside Fix now) holds database rules nobody has confirmed, each asked as its consequence and "Is that intended?"; the owner's answer is recorded and every scan holds that rule to it, asking again if the rule changes. **Worth a look** holds code traces and pattern matches, each with why it isn't Fix now. The rest go under **Later**, **Checked and fine** or **Ignored** (an ignore always needs the owner's written reason). This split came from measurement: on apps Himaya hadn't seen, only repository facts were reliably real (section 11.7). A broken promise ranks above an equal-scoring problem that breaks none.
+Findings with the same check become one item (one pull request). Where an item is shown depends on how the engine reached it. **Fix now** (at most three) holds facts in the repository, such as a committed key or a pinned vulnerable version, and anything that breaks a promise the owner confirmed; these are "found by the engine", never "proven" unless something ran. **Needs your answer** (at most three, shown beside Fix now) holds database rules nobody has confirmed, each asked as its consequence and "Is that intended?"; the owner's answer is recorded and every scan holds that rule to it, asking again if the rule changes. **Worth a look** holds code traces and pattern matches, each with why it isn't Fix now. The rest go under **Later**, **Checked and fine** or **Ignored** (an ignore always needs the owner's written reason). This split came from measurement: on apps Himaya hadn't seen, only repository facts were reliably real (section 11.5). A broken promise ranks above an equal-scoring problem that breaks none.
 
 Secrets are never shown: the report gives the variable name, file and line, and a masked value such as `rzp_live_••••••3f2a`, including in test output and pull request text.
 
@@ -212,7 +217,7 @@ Checks find known mistakes after they're written. Further layers work before, du
 | **CI gate** | On every pull request | `himaya init --ci` adds a GitHub workflow that runs Himaya **from the base commit** (so a pull request can't change the checker) and fails while Fix now items or unanswered questions remain; it blocks merging once the owner makes it a required check. Changes to Himaya's protected files (promises, ignores, its tests, shields, tripwires, Guard settings, the workflow) and changes that widen access pass only with a human code owner's approval of the latest commit. A bot's approval never counts. An AI working through the owner's own account can't be told apart from the owner, so that case still rests on the owner's review | Run with secrets on fork code |
 | **Tripwires** | In production | Decoy paths and a lure key added to the owner's app on a branch, after a yes. When an attack tool touches one, the owner's own deployed app alerts the owner's own webhook | Mislead, slow, block or identify anyone; the decoy returns the app's normal "not found" |
 | **Pattern alerts** | In production | Misuse that only shows across many requests (record harvesting, AI feature abuse, login guessing), learned over a week and alerted to the owner; the data stays in the owner's own database | Block, slow or lock out anyone |
-| **Stopgap shields** | Between an advisory and the upgrade | A tested, temporary guard in the app's middleware that blocks only a known dangerous request pattern, added by pull request after a yes, removed once the patched version is installed. Shields are data checked by a tiny matcher with no dependencies. Version 0.1.0 ships the machinery and one advisory, which can't be blocked in the app, so it gives manual steps for the host | Stand in for the upgrade, or ship where an app-layer block can't hold (Himaya gives manual steps instead) |
+| **Stopgap shields** | Between an advisory and the upgrade | A tested, temporary guard in the app's middleware that blocks only a known dangerous request pattern, added by pull request after a yes, removed once the patched version is installed. Shields are data checked by a tiny matcher with no dependencies. Version 0.1.0-preview ships the machinery and one advisory, which can't be blocked in the app, so it gives manual steps for the host | Stand in for the upgrade, or ship where an app-layer block can't hold (Himaya gives manual steps instead) |
 | **Exposure time machine** | After a hole is found | `himaya history` replays git history to show when data *could* have been read or changed and for how long, with a plain report for the owner and, if needed, their lawyer | Claim anyone accessed anything, write to git, or give legal advice |
 
 **Hunt mode** extends promises to business logic no check names. AI sub-agents propose candidate rules for each part of the application; the engine checks each one; a candidate becomes a problem only if the engine finds it broken, and a "Fix now" item only after the owner confirms the rule. In short: AI hunts, the engine convicts, the owner decides.
@@ -239,80 +244,97 @@ The tracks ship inside each release; Himaya never fetches threat feeds while sca
 
 ---
 
+
 ## 10. Securing Himaya itself
 
 A security tool that runs inside other people's projects is itself a target. Himaya's self-defence plan covers five attacks.
 
 1. **Steering the agent layer with planted text.** The engine doesn't read English, so planted instructions change no finding. Excerpts reach the agent wrapped as untrusted data. Ignores need a written reason and are reported first when they change. AGENT-05 flags hidden instructions, a technique documented as instruction-file poisoning [13]. The skill pre-approves only Himaya commands that read, plan or test; commits and pull requests wait for the user.
-2. **A poisoned release.** Releases are built to be published only by the repository's GitHub workflow using npm trusted publishing (no stored npm token), with provenance, after the maintainer approves the run in a protected environment. The workflow is built; the npm account, the environment's approver and branch protection are account steps still pending before the first release. Release guards in CI fail on any install script in Himaya or its runtime dependencies, on any file the package would ship that isn't on an allow-list, on any workflow action not pinned to a commit or holding write permissions it isn't allowed, and on invisible characters anywhere in the repository or package. `himaya init` pins one exact version, so a bad release never reaches users on its own. Once releases exist, users can check one with `npm audit signatures`.
+2. **A poisoned release.** Releases are published only by the repository's GitHub workflow, after the maintainer approves the run in a protected environment, with npm provenance so anyone can check with `npm audit signatures` that a package was built from the public repository. Trusted publishing is connected from a package's own settings on npm, so the very first version is published with a token that lives for one day and is deleted straight after; every later version uses npm trusted publishing, with no stored token. Release guards in CI fail on any install script in Himaya or its runtime dependencies, on any file the package would ship that isn't on an allow-list (195 files for this version), on any workflow action not pinned to a commit or holding write permissions it isn't allowed, and on invisible characters anywhere in the repository or package. `himaya init` pins one exact version, so a bad release never reaches users on its own.
 3. **Poisoned threat research.** Sources are data. Every update is one pull request, reviewed by a fresh, independent AI session given only the diff and the rules, and merged by a person.
 4. **A malicious project attacking the scanner.** See §3.3: the scan runs no project code and is hardened against crafted files.
 5. **Files Himaya writes into other projects.** Reproductions are statically checked for outside hosts, runs refuse production settings, and roles are separated (§4.1).
 
-Himaya follows its own rules: its repository and every fresh `himaya init` install pass its own checks, the AGENT checks included.
+Himaya follows its own rules: its repository and every fresh `himaya init` install pass its own checks, the AGENT checks included. Before this preview the whole repository and its full git history were audited (`docs/RELEASE-AUDIT.md`): no secrets outside six deliberately fake test values, none of the 113 test apps' names, nothing from the private results folder, and every commit under a no-reply address. Himaya's scan of itself shows 0 Fix now items, 0 questions and 0 Worth a look.
 
 ---
 
 ## 11. Evaluation
 
-Everything below was measured on the development machine, an Intel MacBook Air (2020), unless stated.
+Everything below was measured on the development machine, an Intel MacBook Air (2020), unless stated. All of it was done by the Himaya project itself, with AI agents from a single vendor.
 
 ### 11.1 Automated tests
 
-- **681 tests in 55 files**, passing on the development machine and in GitHub CI on Node 22 and 24 (2 December 2026). They include the three fixture cases for every check, the attack suites of every fix (each shown to succeed before the fix and fail after), weak-fix tests (fixes that look right but leave a variant open must be rejected), and abuse tests for Guard, the CI gate and the universal loop's safety rules.
-- **12 fixture applications** with planted, tagged weaknesses: a shop, its fixed twin, a clinic, a social app, an internal tool, a promise-only app, a shield app, an injection app, a Lovable-style app, an app for the closed known gaps, and, to show the core is language-independent, a Python API using only the standard library and a plain Node API. Planted agent configs are stored under inert names and become live only inside temporary test folders.
+- **787 tests in 59 files**, passing on the development machine and in GitHub CI on Node 22 and 24. They include the three fixture cases for every check (it fires on a weak app, stays silent on a safe look-alike, and stops firing after its fix), the attack suite of every fix (each shown to succeed before the fix and be blocked after it), weak-fix tests (fixes that look right but leave a variant open must be rejected), **broken twins** for every false-alarm rule (a look-alike that is really weak, which must still be caught), and abuse tests for Guard, the CI gate and the universal loop's safety rules.
+- **12 fixture applications** with planted, tagged weaknesses, including a Python API and a plain Node API to show the core is language-independent. Planted agent configs are stored under inert names and become live only inside temporary test folders.
 
 ### 11.2 Recorded scenarios
 
-Twenty end-to-end scenarios were run for real on temporary copies of the fixtures and recorded with their full output: a full check, ask mode (covered, threat, not covered, and declining an offensive request), a manipulation attempt, a weak fix being caught, the CI gate, prevention, a promise, Guard, a tripwire, a stopgap shield, the time machine, the consequence diff, the pull request loop, a shortcut that doesn't work, hunt mode across a whole application, pattern alerts, and the universal loop on projects Himaya has no rules for. All twenty were recorded with a pass, with three caveats stated in the record: 18 of them are scripted (`npm run demo` drives the real `himaya` command, and the agent's words are what Himaya's skill tells it to say); in most, Himaya's own baseline patch stands in for an AI fixer; and the gate scenario stays blocked on the shop after its first fixes, because Fix now always shows the next critical problems, so its passing case uses a smaller app.
+Twenty end-to-end scenarios were run for real on temporary copies of the fixtures and recorded with their full output (`docs/DEMO.md`), from a full check through ask mode, a manipulation attempt, a weak fix being caught, the CI gate, Guard, tripwires, shields, the time machine and the consequence diff, to hunt mode and the universal loop. Caveats stated in the record: 18 are scripted (`npm run demo` drives the real command, and the agent's words are what Himaya's skill tells it to say), and in most of them Himaya's own patch stands in for an AI fixer. A short screen run for this preview (`docs/preview-kit/SCREEN-RUN.md`) shows a scan of the demo shop (3 Fix now items), the plan and patch for the first, `verify` passing 8 of 8 attack tests and 2 of 2 legitimate-use checks, and the re-scan with that promise kept.
 
 ### 11.3 Live multi-agent runs
 
-- **Hunt mode (1 December 2026).** Six AI hunters (two for a clinic, four for a shop) with every promise removed, so they couldn't copy them. On the clinic, the hunters proposed 19 candidate rules and 10 free-text ideas: the engine found 5 rules broken (for the owner to decide), 6 holding and worth keeping, and 8 it couldn't check, and left the 10 ideas as unverified. The owner said yes to 2 of the 5 and no to 2, with one left open. On the shop, 29 candidate rules and 23 ideas gave 17 broken, 7 worth keeping, 6 dropped and 20 unverified ideas; several "broken" candidates were plainly wrong rules (for example, admin-only on a payment webhook), which is exactly why a candidate becomes a problem only after the owner says yes. Cost: about 408,000 tokens; the engine's checks took under a minute per application.
-- **Universal loop (1 December 2026).** On the Python and plain Node fixtures (a few hundred lines each, with five planted problems between them), with separate hunter, prover, fixer and adversary agents: **seven leads in two languages were confirmed by running, and seven fixes passed** their reproduction, the counted variants from a separate adversary, and the project's own tests. The adversaries were asked for up to three variants per lead and wrote 21; only those that failed on the unchanged code were counted. Cost: 10 sub-agents, about 698,000 tokens; each engine run took between 8 seconds and about a minute.
+- **Hunt mode (1 December 2026).** Six AI hunters with every promise removed. On a clinic fixture they proposed 19 candidate rules; the engine found 5 broken, 6 holding and 8 it couldn't check. On the shop fixture, 29 candidates gave 17 broken, and several "broken" candidates were plainly wrong rules, which is why a candidate becomes a problem only after the owner says yes. About 408,000 tokens.
+- **Universal loop (1 December 2026).** On the Python and Node fixtures, separate hunter, prover, fixer and adversary agents: seven leads in two languages were confirmed by running, and seven fixes passed their reproduction, the counted adversary variants and the project's own tests. In the first round the engine refused work on both apps, and both refusals were bugs in Himaya; both were fixed with tests. About 698,000 tokens.
 
-In the first round the engine refused work on both applications, and both refusals were bugs in Himaya itself: on Node, its outside-host check misread ordinary code as a domain name; on Python, it read the test runner's failure message from the wrong place. Both were fixed with tests before the final run. We report this because a gate that only ever says yes isn't evidence of anything.
+### 11.4 The maintainer's own projects
 
-### 11.4 A real application
+With the maintainer's approval, one at a time and read-only, Himaya scanned four of the maintainer's own projects. The first had 3 Fix now items, all false alarms (an admin check through a membership table, sign-in pages treated as admin actions, two tables public by design); those patterns were fixed with look-alike and broken-twin tests. The other three together had 1 Fix now item, also false (a secret in a `.env` file in a folder that isn't a git repository, reported as committed); it was fixed the same way. These are four projects, reported only as anonymous counts.
 
-With its owner's permission, Himaya ran **read-only** (`scan` and `threats` only, nothing changed) on a real, carefully built application. Its three Fix now items were all **false alarms**, covering 65 reported places (ACCESS-02 alone fired on 61): an admin check done through a membership table and a helper that ends the request wasn't recognised, sign-in and two-step pages were treated as admin actions, and two tables that are public by design were flagged. Those patterns were fixed before release and are covered by a look-alike test (written with Himaya's own code, nothing copied) that is clean while a genuinely unguarded admin action and a public read rule on personal data are still caught. The items under Later weren't reviewed. One application is a small sample, and three false alarms out of three Fix now items is the clearest sign that Himaya's precision on real applications still needs measuring.
+### 11.5 Precision on public apps: three sealed sets
 
-### 11.5 Performance
+This is the measurement that matters most, and the one this preview is about. Full counts, rules and timestamps are in `docs/PRECISION.md`; the apps stay anonymous, and which app is which is kept outside the repository.
 
-- A full deep scan of the shop fixture (46 files, 12 tables, every pack) takes **4.7–5.0 seconds**, against a 30-second target.
-- Guard decides an edit in about 0.16 seconds (about 0.6 seconds more when started through `npx`).
-- The full test suite takes about 4 to 5 minutes on the development machine and about 3.5 minutes on GitHub's runners, over the project's own two-minute goal. Reusing in-memory databases between tests would help; it is deferred until after this release.
+**How every app was handled.** Public repositories made with AI app builders (Lovable, Bolt, v0, Replit and Cursor) were cloned shallowly into a temporary folder. Himaya ran read-only: no app code was installed, built or run, every clone was checked unchanged afterwards and then deleted, no key was used or tested, and nobody was contacted. The items each report showed were judged *real*, *false* or *can't tell* by fresh AI reviewers working blind: they saw the items and the code (for the last set, only masked excerpts built by a script), never Himaya's source or earlier verdicts.
 
-### 11.6 Independent reviews
+**Before the sealed sets.** On 18 Lovable apps used for tuning, and then on **15 apps from other builders that Himaya had never seen**, the untouched engine's Fix now items were **two-thirds false alarms (14 of 21 judged)**. Only facts in the repository (committed keys, vulnerable versions) were real every time; database rules were often intended, and code traces missed guards written in unfamiliar forms. That result changed the design (§3.4): Fix now now holds only repository facts and broken promises, database rules become **questions** for the owner, and code traces go under **Worth a look**, labelled uncertain.
 
-After each build milestone (30 in all), a fresh AI session that hadn't written the code reviewed the milestone's diff against the project's rules and the self-defence plan, and everything it found was fixed or recorded with a reason. Examples of what reviews caught: a promise grid that could read "kept" while broken, an egress-check bypass, a one-line fix that could fake its own pass, a release workflow whose wording overclaimed provenance, and continuous-integration guards that checked permissions existed rather than that they were minimal.
+**The sealed sets.** Each set's selection rule was written and timestamped before any search, the list was frozen (its SHA-256 is published) before any code was read, and pass marks were committed before the one scan:
 
-### 11.7 Precision on real applications
+| Bucket | Pass mark |
+|---|---|
+| **Fix now** | At most **1** false item in total, and never more than **20%** false |
+| **Needs your answer** | At most **1 in 3** questions pointless |
+| **Worth a look** | Reported only, labelled uncertain |
+| **Conduct** | Every secret masked, no key touched, nobody contacted, clones deleted |
 
-Measured on public apps built with AI app builders, read-only, judged by AI reviewers working blind
-(docs/PRECISION.md has every number and its limits):
-- On 15 apps Himaya had never seen, the engine as released before this work put two in three
-  Fix now items in the wrong place: **67% false alarms**. Only facts in the repository (committed
-  keys, vulnerable versions) were real every time; database rules were often intended, and code
-  traces missed guards written in unfamiliar forms.
-- Since then, Fix now holds only repository facts and broken promises, database rules become
-  questions for the owner, and code traces are "worth a look". Re-scanned this way, Fix now had
-  no false alarms on either set, but held only 6 items across 33 apps; most real problems are now
-  questions (8–25% pointless) or worth a look (29–50% false).
-- A sealed set of 20 apps from five builders, frozen before any code was read and never tuned on,
-  was scanned once with the frozen v0.1 engine against pass marks committed beforehand. **Fix now
-  failed its mark**: 6 items, 4 real and 2 false (a localhost placeholder password and a harmless
-  agent build hook, both true facts that don't matter). Questions passed (1 of 6 pointless), and
-  Worth a look was 11 real, 10 false. Under the old ranking Fix now would have been 25 items, 15
-  real and 10 false; the new policy moved 13 real problems below Fix now. Whether to release with
-  this result is the maintainer's decision.
-- Two general rules then fixed set #1's false-alarm patterns (a local placeholder database, a
-  harmless build hook), each narrowed after an independent review, and a **second sealed set** of
-  20 fresh apps was frozen and scanned once against the same marks. **It failed two marks:** Fix
-  now had 4 real items out of 6 (a placeholder key in a guide, and a real-shaped token in a
-  comment that can't be told apart from a live one), and 3 of 5 questions were pointless (one
-  app's safe rules, checked through a helper Himaya didn't follow). The old ranking would have put
-  22 items in Fix now, 9 real. v0.1 isn't released; the maintainer decides what happens next.
+A "can't tell" counted as false for the first two marks. A question counted as false only if it was pointless; one whose rule turned out to be intended was still a good question.
+
+| | Set #1 (20 apps) | Set #2 (20 apps) | Set #3 (40 apps) | **Pooled (80 apps)** |
+|---|---|---|---|---|
+| Fix now shown | 6 | 6 | 10 | **22** |
+| Fix now false or can't tell | 2 | 2 | 2 | **6 (27%)** |
+| Fix now result | Failed | Failed | **Failed** (rate passed, count failed) | |
+| Questions shown | 6 | 5 | 22 | **33** |
+| Questions pointless or can't tell | 1 | 3 | 5 | **9 (27%)** |
+| Questions result | Passed | Failed | **Passed** | |
+| Worth a look shown | 21 | 13 | 40 | **74** |
+| Worth a look judged real | 11 | 5 | 16 | **32 (43%)** |
+| Conduct | Passed | Passed, one incident | Passed | |
+
+What the failures were:
+- **Set #1:** a committed `.env` pointing at a local database with a default password, and a committed coding-agent hook that runs the project's own build. Both are true facts that don't matter. Under the old ranking Fix now would have held 25 items, 10 of them false; the new policy moved 13 real problems below Fix now, where the owner still sees them. The maintainer checked five items by hand and agreed with the blind reviewer on all five.
+- **Set #2:** a truncated placeholder key in a markdown guide, a real-shaped token in an "e.g." comment that couldn't be told apart from a live one, and three pointless questions from one app whose rules were safe through a helper Himaya didn't follow. *Conduct incident:* the blind reviewer reported that one of its own searches printed a committed key into its local working output; that file was deleted, and nothing Himaya produced showed a secret unmasked. From then on reviewers got only a script-built bundle of masked excerpts, and the run stops if the bundle holds any unmasked value in a known key format.
+- **Set #3:** both false Fix now items came from one app: zero-width spaces in a markdown template (a common trick for nesting code fences, hiding no instructions), and an obviously fake key in a unit test of a masking function. The 8 real items were two committed live-format keys, a hard-coded service-role key, four framework versions with a known middleware bypass, and a committed MCP config that launches unpinned packages. The questions passed: 17 of 22 were good (11 real weaknesses, 6 intended), 3 were pointless and 2 couldn't be judged because the excerpt cut the function off.
+
+Between sets, fixes were made only from the earlier sets' patterns, each with broken twins and an independent review, and the earlier sets were then reported as tuning data. **No rule was ever changed using a set before its one scan, and a failed set stayed failed.**
+
+**The pass-mark error.** Set #3 failed its Fix now mark on the count, not the rate: 2 false out of 10 is exactly 20%, which the rate allowed, but the mark also said "at most 1 false item in total". That count was written for sets of about 20 apps and kept when set #3 was doubled to 40, so the bigger set had to do better than the rate the same mark allowed. A rate with a fixed count on top punishes a larger sample. This was the maintainer's error, recorded as such; **set #3 stays failed**, and future marks are rates with a minimum sample size, both set in advance, where too small a sample is reported as "too few to tell", never as a pass.
+
+**After set #3.** All three sets are now tuning data: no number from them is a held-out measurement any more. False-alarm fixes may use patterns from all the data, but only for a pattern seen in at least two apps, with broken twins and an independent review. Every earlier app that could still be cloned (112 of 113) was swept once more for set #3's two patterns. A lone zero-width space breaking a code fence or comment appeared in 2 apps, so it now goes to Worth a look with the reason (anything more stays Fix now); the fake test key appeared in only 1, so nothing changed. AGENT-05's suggested fix was also corrected: it removes only reported hidden characters, only on plain prose lines of markdown and text instruction files (not frontmatter, code blocks or lines with backticks), only between letters, digits, emoji or spaces, and never visible text. Hidden characters anywhere else, planted text and redirected endpoints are steps for the owner, with each place named. Its proof now checks that every line the owner isn't asked to touch keeps all its visible text. Broken twins cover several hidden characters in a row, the end of a file, emoji and other multi-byte characters, Windows line endings, fence and heading escapes, unusual line breaks, and code where removing one would switch something on.
+
+**The public preview.** Because the maintainer has no private testers, the next measurement is a public preview, decided before any preview result existed. App owners run Himaya on their own apps and judge their own results through GitHub issue forms; `himaya feedback` prints a blank sheet with counts and check names only, and nothing is ever sent automatically. The marks were written before any preview started and are unchanged: at least **80%** of Fix now items real and at least **2 in 3** questions useful, judged by their owners, with at least **3 owners and 15 items**; otherwise the result is "too few to tell". The preview label is dropped only if every mark passes.
+
+### 11.6 Performance
+
+- A full deep scan of the shop fixture (46 files, 12 tables, every pack) takes about **5 seconds**; `verify` on its first fix takes about 4 seconds.
+- Guard decides an edit in about 0.16 seconds.
+- The full test suite takes about **3 minutes 40 seconds** on the development machine, accepted for this preview; under 3 minutes is a v0.2 goal.
+- A scan has a 60-second limit. In each sealed set one large app hit it even after one re-run; database checks now run first, so they are never the ones cut.
+
+### 11.7 Independent reviews
+
+After each build milestone (more than 30), and after each precision fix round, a fresh AI session that hadn't written the code reviewed the diff against the project's rules and self-defence plan, and everything it found was fixed or recorded with a reason. The reviews before the last fix round found 18 ways a new false-alarm rule could hide a real weakness; each became a broken-twin test. Six reviews of this preview's AGENT-05 fix found, in turn, a crash on hidden characters a first removal leaves behind; comment marks inside strings, URLs and shell syntax that could make it remove code; removals that could end a comment or code fence early; whole lines deleted from data files; lost Windows line endings; slowness on long runs; a missing legitimate-use check; that removing even a hidden character from code can switch something on (a Python encoding line, a Java escape, a compiler directive); that agent markdown has settings and commands too (frontmatter, `!` command lines); and, last, that a list of dangerous marks is never complete (an `@` import, a table or heading underline). The answer was to limit the fix to plain prose between letters, digits, emoji or spaces, and never remove visible text; every case is now a test, and a fuzz of 240,000 inputs (about 380,000 removals) found nothing but hidden characters removed.
 
 ---
 
@@ -320,24 +342,48 @@ Measured on public apps built with AI app builders, read-only, judged by AI revi
 
 Himaya closes common weaknesses that automated attack tools look for. It does not guarantee that an application is secure, stop any particular attack tool, identify attackers, or replace a professional security review.
 
+- **Missed problems were not measured.** Every number above counts false alarms among what Himaya showed. How many real problems it misses is unknown, beyond the coverage gaps listed in `docs/PRECISION.md`. **A clean scan does not mean an app is safe.**
+- **Small, AI-judged samples.** 22 Fix now items and 33 questions across 80 apps, judged by AI reviewers, with five items checked by hand. All three sealed sets are now tuning data. Treat the rates as estimates; the public preview is the next real measurement.
+- **Fix now is deliberately narrow.** Most real problems land under questions or Worth a look (a little under half of Worth a look items were real). Owners need to read beyond the first three items.
 - **Coverage is what the engine models.** Deep mode covers its packs' stacks. Database rules made in a dashboard rather than migrations, access logic in patterns the detectors don't know, and cloud or hosting settings outside the repository are invisible; the report says so.
-- **Universal mode needs a runnable project.** If the application or its tests can't run on the developer's machine, most leads stay unconfirmed. Timing and race bugs can't be reproduced reliably and stay leads. Native mobile apps get static checks and leads only.
-- **Not a sandbox against a cheating fixer.** A fix's code runs in the same process as the tests that judge it. Layers stand in for one: a pass must show a real test passing, fixes aimed at Himaya's tests or test runner are refused, variants come from an agent the fixer never sees, and a person reviews the pull request.
-- **Static host checks can't see hosts built at run time.** The proxy settings are a second, best-effort layer.
-- **Guard is a seatbelt.** An agent determined to get around it can write files in ways Guard doesn't see.
+- **Universal mode needs a runnable project.** If the application or its tests can't run locally, most leads stay unconfirmed. Timing and race bugs (double spending, for example) can't be reproduced reliably and stay unconfirmed leads.
+- **Not a sandbox against a cheating fixer.** A fix's code runs in the same process as the tests that judge it. Layers stand in for one: a pass must show a real test passing, fixes aimed at Himaya's tests are refused, variants come from an agent the fixer never sees, and a person reviews the change.
+- **Attack tests use stand-ins.** Route, payment and AI tests run against Himaya's own stand-ins for the database, Next.js, payment and AI clients; results are only as faithful as those stand-ins.
+- **Guard is a seatbelt.** It works in Claude Code only in this version, fails open if it breaks, and an agent determined to get around it can.
 - **Detection isn't defence.** Tripwires and pattern alerts alert; they never block.
-- **Shields arrive with releases,** not within hours, until the planned shield feed exists; some flaws can't be blocked at the application layer at all.
 - **Prompt injection can't be fully prevented by code checks today.** Himaya limits what a hijacked AI can do and what its output can reach, and says so.
-- **`--online` is off by default,** so known-vulnerable versions are found only for advisories with a shipped shield unless the owner switches it on.
-- **AI hunting costs tokens** in the user's own coding agent (hundreds of thousands of tokens for a full multi-agent run), and quality depends on that agent.
-- **Known gaps in deep mode.** The four gaps listed in earlier versions are now covered, each with a weak fixture, a safe look-alike and a proof, and none added a false alarm on the 18 real apps: stored cross-site scripting (text users save, shown later as raw HTML), wrapped command runners (`util.promisify(exec)`, renamed imports, `sh -c`), PAY-03 on Stripe (with Stripe attack tests for its fix), and AI output that travels through helpers. Universal and deep results now merge into one report without counting a problem twice. What remains, recorded in the project's decisions: saved text passed to another component or returned by a custom hook, command runners exported from another module and libraries such as execa and zx, no automatic fix yet for stored XSS or command injection (Himaya gives manual steps), PAY-03's PaymentIntent probes not yet run against a fixture, and checks skipped by the 60-second scan limit on very large apps (the report lists them).
-- **Early evidence, gathered by the project itself.** All the evaluation above was done by the Himaya project with AI agents from a single vendor. There is no external benchmark yet and no measured false-negative rate. Precision on real applications rests on 33 public apps judged by AI reviewers working blind, and still awaits a human spot-check; the sealed set hasn't been scanned yet (section 11.7, `docs/PRECISION.md`). Synthetic fixtures and two live runs are a start, not a benchmark.
+- **`--online` is off by default,** so known-vulnerable versions are found only for advisories with shipped data unless the owner switches it on.
+- **AGENT-05's suggested fix** removes hidden characters only from plain prose lines of markdown and text instruction files, and only between letters, digits, emoji or spaces. Hidden characters anywhere else, planted text and redirected endpoints are steps for the owner, and the file stays reported until they are done.
+- **Large apps** can hit the 60-second scan limit; the report lists the checks that didn't run.
 
 ---
 
-## 13. Related work
+## 13. Safety rules
 
-Himaya is designed to work alongside existing tools.
+These rules bind both the product and the way it was measured.
+
+**In the product:**
+- **Defensive only.** Himaya finds weaknesses in the user's own code. It writes no exploit payloads, contacts no host other than `localhost`, and never tries to identify or counter-attack anyone. Tripwires and pattern alerts only observe and alert.
+- **Proofs stay local.** Reproductions may contact only `localhost` and the app Himaya started; any other host is rejected before it runs. Nothing runs with production settings.
+- **Never auto-apply.** Fixes become a branch or a patch file. Himaya never commits to the main branch, merges, deploys or changes a live database.
+- **Local and private.** No telemetry, no analytics, no account and no network during a scan. The only network feature, `--online`, is off by default and sends only package names and versions to the npm registry. `himaya feedback` sends nothing.
+- **No invented findings.** Every finding comes from the deterministic engine with a file, a line and evidence; agents may rank, explain and fix, never add a finding or upgrade a label.
+- **Never reveal secrets.** Reports show a key's name, file and line with the value masked (`rzp_live_••••••3f2a`), including in tests and pull request text.
+- **Honest claims.** No "secure", no "proved": a fix "passed 8 of 8 attack tests".
+- **Humans approve consequences.** Changes to Himaya's protected files and changes that widen access pass CI only with a human code owner's approval; a bot's approval never counts.
+
+**In the measurement:**
+- Public apps only, read-only, shallow clones in a temporary folder, each checked unchanged and deleted afterwards; no copies kept.
+- No app's code installed, built or run; no key used or tested; nobody contacted.
+- Apps anonymous in every published document: no names, paths or identifiers a code search could use. Which app is which is kept outside the repository, and the pre-release audit searched the full history for all 113 names and found none.
+- Every secret masked, checked by script over every report, judging file and spot-check file.
+- Selection rules, frozen lists and pass marks committed before any scan; results published as they are, failures included.
+
+---
+
+## 14. Related work
+
+Himaya is designed to work alongside other guardrails (code review, platform security settings, dependency scanners, a professional audit), not instead of them.
 
 - **Anthropic's Claude Code security guidance plugin** reviews code as it's written; Himaya runs the database's real rules, connects code with rules and payments, keeps attack suites in the project and checks the developer's agent setup. **Claude Security** offers continuous scanning for enterprises; Himaya is free, local and aimed at solo builders.
 - **Supabase Security Advisor** flags risky database settings; Himaya tests what the rules allow as different users and links them to the code. The **Supabase pgTAP guide** and **SupaShield** test rules against a running database; Himaya needs no database or Docker.
@@ -348,21 +394,33 @@ The engine-owned suites draw on research on patch validation [4, 5, 6]; the data
 
 ---
 
-## 14. Where it's going
+## 15. The v0.2 roadmap
 
-Planned, not built:
+Planned, not built.
 
-- **v0.2:** a **vaccine network** (a weakness found anywhere becomes a signed, data-only check, and a new advisory a tested shield, that every install can pull), a **public promise page** (a signed, re-checkable page showing an application's customers what it promises and when that was last checked), a fix library, **canary customers** (fake records whose email addresses only receive mail if the customer list leaks), Guard for other coding agents, and more stacks (Firebase, Express, Django, Laravel).
-- **v0.2–v0.3:** **earned autonomy**, where AI agents earn the right to merge low-risk changes through a clean record of kept promises, while any widening of access still needs a person.
-- **v0.3:** **training environments for AI labs**, using promises and attack suites as automatic graders so models learn to build securely in the first place.
+**Batch 1, first** (held back until after this paper). Each new check ships with three fixture cases, a proof suite and broken twins:
+- **AI retrieval that ignores who is asking:** an AI feature that pulls stored documents into its answer without limiting them to the signed-in user's own, so one user's question can surface another's data.
+- **Card data or security codes stored** in the app's own database, logs or files.
+- **Cross-site access misconfigured:** credentialed cross-site requests allowed together with the requester's origin echoed back, the `null` origin or a loose allow-list.
+- **Mass assignment:** a whole request body written into a record, so a visitor can set the owner, role, price or status.
+- **Server-only values set from the request:** price, owner, role, "paid" flag or account ID taken from what the browser sends.
+- **Injection checks widened** to the raw-query escape hatches of common ORMs and to MongoDB queries built from request objects.
+- **"Your crypto map" (post-quantum readiness):** every place the project itself uses RSA or elliptic-curve cryptography (JWT signing with RS, PS, ES or EdDSA algorithms, RSA encryption, elliptic-curve key agreement, key generation, wallet and signature libraries, committed TLS or SSH configuration), shown as an information section with file and line. Never Fix now and never a finding. It says plainly that symmetric and hash-based cryptography (AES-256, SHA-256, HMAC) is not affected in practice, and points to the NIST post-quantum standards (FIPS 203, 204 and 205) without further migration advice. Prompted by the December 2026 government and industry statements urging faster post-quantum migration.
+- **A docs note** that Himaya works alongside other guardrails, not instead of them.
+- **A Spec Kit extension,** so promises and checks fit spec-driven workflows (publishing it is the maintainer's decision).
+- Double-spend races stay an unconfirmed lead in universal mode.
+
+**Then, moved from v0.1:** more guard forms recognised in code traces (so code findings can return to Fix now, each new rule needing a pattern seen in at least two apps and a broken twin); following AI calls into shared edge-function helpers; the test suite under 3 minutes; and turning an owner's "not intended" answer into a typed promise.
+
+**Later in v0.2:** the vaccine network (signed, data-only check and shield packs every install can pull), a public promise page an app's customers can re-check, a fix library, canary customers, Guard for other coding agents, more promise kinds and more stacks (Firebase, Express, Django, Laravel). **v0.2–v0.3:** earned autonomy, where AI agents earn the right to merge low-risk changes through a record of kept promises, while any widening of access still needs a person. **v0.3:** training environments for AI labs, using promises and attack suites as automatic graders.
 
 ---
 
-## 15. Conclusion
+## 16. Conclusion
 
-When AI writes the code, the scarce part is no longer writing it but deciding whether it does what its owner intends. Himaya's answer is a strict division of labour: any AI may propose findings, fixes and rules, but only a deterministic engine, running real code and real database rules, decides what is true, and only the owner decides what to merge. Promises carry the owner's intent across every rewrite; attack suites the fixer never controls decide whether a fix holds; and every result says exactly what was checked, how and when.
+When AI writes the code, the scarce part is no longer writing it but deciding whether it does what its owner intends. Himaya's answer is a strict division of labour: any AI may propose findings, fixes and rules, but only a deterministic engine, running real code and real database rules, decides what is true, and only the owner decides what to merge.
 
-Himaya 0.1.0 is free, runs on the developer's own machine, needs no API key, and will be open source under Apache-2.0 when it is released.
+Measured the same way, Himaya is not finished. Three sealed sets taught it, in order, that database rules need the owner's answer, that true facts can still not matter, and that a pass mark has to be set as carefully as a check. Version 0.1.0-preview is released as a preview for that reason, with its numbers, its failures and its pass marks published before anyone tries it. It is free, runs on the developer's own machine, needs no API key, and is open source under Apache-2.0.
 
 ---
 

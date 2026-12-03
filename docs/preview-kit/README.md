@@ -1,15 +1,17 @@
-# Private preview kit
+# Public preview kit (v0.1.0-preview)
 
-The repository stays private during the preview. Preview owners receive these files and a packaged
-copy of Himaya (`himaya-0.1.0.tgz`, made with `npm pack`) with its SHA-256 fingerprint.
+There is no private preview: Sadiq decided on 3 December 2026, before any preview result existed, to
+release a public preview instead (`docs/DECISIONS.md`).
 
 | File | For | What it is |
 |---|---|---|
-| `SETUP.md` | Preview owner | One-page setup: install in its own folder, scan their own app on their own machine |
-| `PRIVACY.md` | Preview owner | What stays on their machine, and what they share |
-| `FEEDBACK-SHEET.md` | Preview owner | One row per Fix now item and question: real / false / not sure, useful, would you have fixed it |
-| `PASS-MARKS.md` | Everyone | The preview's pass marks and counting rules, committed before any preview starts |
-| `OUTREACH-DRAFT.md` | Sadiq | A draft message offering the preview; not sent |
+| [`QUICKSTART.md`](QUICKSTART.md) | Anyone trying it | Scan your own app with `npx himaya scan`, read the report, send feedback if you like |
+| [`../../PRIVACY.md`](../../PRIVACY.md) | Anyone trying it | What stays on your machine, and what you choose to share |
+| `.github/ISSUE_TEMPLATE/` | Anyone trying it | Issue forms: a whole scan (best), a Fix now item (real / false / not sure), a question (useful / pointless), a missed problem |
+| `himaya feedback` | Anyone trying it | Prints a blank feedback sheet for a scan: counts and check names only; nothing is sent |
+| [`PASS-MARKS.md`](PASS-MARKS.md) | Everyone | The preview's pass marks, written before any preview, now applied to public-preview feedback |
+| [`LAUNCH-POSTS.md`](LAUNCH-POSTS.md) | Sadiq | Drafts for X, Reddit and Show HN; not posted |
+| [`SCREEN-RUN.md`](SCREEN-RUN.md) | Everyone | A real run on the made-up demo shop: scan, fix plan, patch, verify, scan again, feedback sheet |
+| [`VIDEO-SCRIPT.md`](VIDEO-SCRIPT.md) | Sadiq | A 60-second video script to edit; not recorded |
 
-Preview answers are kept privately (outside this repository) and published only as anonymous
-totals in `docs/PRECISION.md`.
+Feedback is published only as anonymous totals in `docs/PRECISION.md`.

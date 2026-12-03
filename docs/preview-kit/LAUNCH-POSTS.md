@@ -1,43 +1,91 @@
-# Outreach message (draft for Sadiq)
+# Launch posts (drafts for Sadiq)
 
-*A draft only. Nothing has been posted or sent. Every number in it is from `docs/PRECISION.md`.*
+*Drafts only. Nothing has been posted. Every number is from `docs/PRECISION.md`. Replace nothing with
+bigger claims: no "secure", no "proved", no "stops hackers".*
 
-## Post version
+The honest numbers, in one place:
+- **Set #3** (40 public apps Himaya had never seen): 8 of 10 Fix now items real, 17 of 22 questions
+  useful. It still **failed** one of our own pass marks set beforehand (at most 1 false Fix now
+  item; it had 2).
+- **All three sets** (80 apps): 16 of 22 Fix now items real, 24 of 33 questions useful; Worth a look
+  a little under half real.
+- Judged by independent AI reviewers working blind (on the 40-app set, from masked excerpts only), not by the apps' owners.
+- **Missed problems were not measured.** A clean scan does not mean an app is safe.
 
-> **Looking for 5–10 people who built an app with an AI builder (Lovable, Bolt, v0, Replit,
-> Cursor) to try a free, private security check, in exchange for honest feedback.**
+## X (a short thread)
+
+> 1/ I built Himaya, a free, open-source security check for apps made with AI builders (Lovable,
+> Bolt, v0, Cursor, Claude Code). It runs on your machine and shows at most 3 things to fix now.
+> Public preview today: `npx himaya scan`
+
+> 2/ Honest numbers: on 40 public apps it had never seen, 8 of 10 "fix now" items were real and 17
+> of 22 questions useful. It still failed one of my own pass marks (2 false alarms where I allowed
+> 1). Missed problems weren't measured.
+
+> 3/ Your code and the report never leave your machine. No account, no telemetry. A clean scan
+> doesn't mean your app is safe.
+
+> 4/ What I need: owners telling me, item by item, whether it was right. `npx himaya feedback`
+> prints a blank sheet (counts only), and there are GitHub issue forms. [repo link]
+
+## Reddit (r/vibecoding and r/lovable)
+
+**Title:** I built a free, open-source security check for AI-built apps. It's a public preview and
+I need owners to tell me where it's wrong.
+
+> I've been building Himaya, an open-source tool that checks apps made with AI builders for the
+> mistakes automated attack tools look for: database rules that let the wrong people in, keys
+> committed to the code, framework versions with known holes, coding-agent settings that run code
+> when a project is opened. It works best on Next.js or React + Vite apps with Supabase.
 >
-> I'm building Himaya, an open-source tool that checks AI-built apps for common security mistakes:
-> keys committed to the code, database rules that let the wrong people in, some framework versions
-> with known security holes. It works best on Next.js or Vite apps with Supabase.
+> **How it works:** `npx himaya scan path/to/your-app`. It reads your code on your own machine and
+> prints at most 3 "fix now" items, up to 3 questions about your database rules ("is this
+> intended?"), and some uncertain leads. Your code and the report never leave your machine.
 >
-> You run it on your own computer, on your own code. Your code and the report never leave your
-> machine. You then tell me, item by item, whether what it flagged was real; those answers are all
-> I see. That's the whole deal.
+> **Where it stands, honestly:**
+> - On 40 public apps it had never seen, 8 of 10 "fix now" items were real and 17 of 22 questions
+>   were useful (judged by independent AI reviewers from masked excerpts).
+> - That set still failed one of the pass marks I set beforehand: 2 false alarms where I allowed 1.
+> - Across all three test sets (80 apps), it was 16 of 22 and 24 of 33.
+> - I didn't measure what it misses. A clean scan does not mean your app is safe, and it's no
+>   substitute for a professional audit.
 >
-> Being honest about where it stands: on 80 public apps, independent reviewers judged about 3 in 4
-> of its "Fix now" items real (16 of 22, on earlier versions). That's not good enough to release
-> it publicly, which is why I need app owners, the only people who really know their app, to
-> judge it.
+> **What I'm asking:** if you run it on your own app, tell me which items were real and which were
+> false. `npx himaya feedback` prints a blank sheet with counts and check names only (no code, no
+> file names), and the repo has issue forms. Nothing is ever sent automatically.
 >
-> It doesn't make your app "secure" and isn't a replacement for a professional audit. Takes about
-> 15 minutes on a Mac or Linux machine with Node.js. Reply or message me if you'd like to try it.
+> Repo and privacy note: [repo link]
 
-## Direct-message version
+*Before posting, check each subreddit's current rules on self-promotion and flair, and post in each
+one separately (not a cross-post) only if the rules allow it.*
 
-> Hi! I saw you built [app] with [builder]. I'm testing a free, open-source security checker for
-> AI-built apps and looking for a few owners to try it privately. You run it on your own machine
-> (I never see your code or the report), then tell me which of its findings were real.
-> It's an early preview: on public apps, independent reviewers judged about 3 in 4 of its top
-> findings real, and owner feedback is how I'll find out where it's wrong. About 15 minutes. Interested?
+## Show HN
+
+**Title:** Show HN: Himaya – a local security check for AI-built apps (public preview)
+
+> Himaya is an open-source CLI that checks apps built with AI coding tools for the mistakes
+> automated attack tools look for, and shows at most three things to fix now. It runs locally: no
+> account, no telemetry, no network during a scan.
+>
+> The interesting part (I hope) is how it decides what to say. Findings come from a deterministic
+> engine with a file, a line and evidence: AI may rank and explain, never add a finding. Database
+> rules are checked by applying the app's migrations to an in-memory Postgres (PGlite) and testing
+> who can read or change what. Anything uncertain is a question or a "worth a look" lead, never a
+> "fix now". Suggested fixes come as a branch with an attack test suite the engine owns.
+>
+> Measured honestly: I froze the rules, then scanned sealed sets of public apps once each against
+> pass marks written in advance. On the last set (40 apps), 8 of 10 fix-now items were real and 17
+> of 22 questions useful; it still failed a pass mark (2 false alarms where I allowed 1). Across 80
+> apps, 16 of 22 and 24 of 33. Misses were not measured. All the counts, and the mark I got wrong,
+> are in docs/PRECISION.md.
+>
+> It's a preview because only app owners can say whether a finding is real. If you try it,
+> `npx himaya feedback` prints a counts-only sheet and the repo has issue forms.
+>
+> [repo link]
 
 ## Notes for Sadiq
 
-- Send the kit (`SETUP.md`, `PRIVACY.md`, `FEEDBACK-SHEET.md`) and the `himaya-0.1.0.tgz` file
-  with its fingerprint only to people who say yes.
-- Don't scan anyone's app for them, and don't ask for their code or report. They run it, they
-  judge it.
-- If you message someone whose public app you found, keep it to one message and don't follow up
-  if they don't answer.
-- "[app]" and "[builder]" are placeholders. Fill them in only from what the person has made public
-  themselves.
+- Post only after the package is published and the repo is public, and replace `[repo link]`.
+- Don't scan anyone's app for them, and don't ask for code or reports. People judge their own apps.
+- Reply to questions with the same numbers; don't round them up.

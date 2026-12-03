@@ -408,8 +408,8 @@ These move to v0.2, after batch 1:
   false-alarm rule only when the same form appears in at least 2 apps, always with a broken twin.
 - **AI-01 and shared edge-function helpers**: follow an AI call into a helper imported from
   `supabase/functions/_shared/`.
-- **Test speed**: the full suite takes about 3 minutes 40 seconds (Dec 2026), over the two-minute
-  goal; the rest of the time is the engine's own database starts and code reading.
+- **Test speed: under 3 minutes (v0.2 goal).** About 3 minutes 40 seconds is accepted for v0.1 (Sadiq, 3 Dec
+  2026); the rest of the time is the engine's own database starts and code reading.
 - Turning a "not intended" answer into a typed promise where a kind fits.
 
 ## After v0.1 (not built now)
