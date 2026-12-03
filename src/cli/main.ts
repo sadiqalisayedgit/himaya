@@ -37,6 +37,7 @@ Usage:
   himaya tripwire add|list|test [folder] [--yes] [--lure NAME]
   himaya threats [folder] [--json] [--online]
   himaya catalog [--json]
+  himaya feedback [folder]    (the preview feedback sheet: counts only, nothing is sent)
   himaya shield list|test [folder] | add <advisory> [folder] [--yes] | remove <advisory> [folder] [--yes]
   himaya fix <finding-id | check-id | PROMISE:<id>> [folder] --plan | --patch
   himaya verify <finding-id | check-id | PROMISE:<id> | SHIELD:<advisory>> [folder]
@@ -78,6 +79,10 @@ export async function main(argv: readonly string[]): Promise<number> {
   if (command === "threats" || command === "catalog") {
     const { threatsCommand, catalogCommand } = await import("./threats.js");
     return command === "threats" ? threatsCommand(args) : catalogCommand(args);
+  }
+  if (command === "feedback") {
+    const { feedbackCommand } = await import("./feedback.js");
+    return feedbackCommand(args);
   }
   if (command === "watch") {
     const { watchCommand } = await import("./watch.js");

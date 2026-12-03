@@ -20,7 +20,7 @@ export const BUCKET_TEXT = {
     `   Not intended: himaya answer ${id} no · Intended: himaya answer ${id} yes --reason "why"`,
   worthALookHeading: "WORTH A LOOK (top 5 by risk)",
   worthALookIntro:
-    "Uncertain: when measured on public apps built with AI builders, about half of these turned out to be real (docs/PRECISION.md has the counts). Check each one; the riskiest come first.",
+    "Uncertain: when measured on public apps built with AI builders, a little under half of these turned out to be real (docs/PRECISION.md has the counts). Check each one; the riskiest come first.",
   why: {
     code: "Himaya followed the code, but a check written in a form it doesn't know yet could be there",
     pattern: "Himaya matched the text of a line; nothing behind it was traced",

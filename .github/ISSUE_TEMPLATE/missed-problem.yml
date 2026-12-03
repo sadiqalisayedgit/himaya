@@ -1,0 +1,55 @@
+name: "Preview: a problem Himaya missed"
+description: Tell us about a kind of security problem in your own app that Himaya didn't show. Describe the kind of problem, never how to use it.
+title: "[Missed] kind of problem"
+labels: ["preview-feedback", "missed-problem"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. This issue is **public**. If the problem is still open in a live app, **don't describe it here**: fix it first, or describe only its general kind.
+        Never paste code, file names, URLs, table names, keys, or steps to use the problem.
+        A problem in **Himaya itself** goes through `SECURITY.md`, not here.
+  - type: input
+    id: version
+    attributes:
+      label: Himaya version
+      placeholder: 0.1.0-preview
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of problem?
+      options:
+        - Who can read or change data (database rules, missing login checks)
+        - A secret or key in the wrong place
+        - Payments or prices
+        - AI features (cost, data reaching the AI, AI actions)
+        - Coding-agent settings or dependencies
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did Himaya fail to show it?
+      options:
+        - Not anywhere in the report
+        - Under WORTH A LOOK or LATER, but it should have been FIX NOW
+        - Not sure
+  - type: textarea
+    id: description
+    attributes:
+      label: The kind of problem, in general words
+      description: For example "a table of orders that any signed-in user could read". No code, names or steps.
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Before you submit
+      options:
+        - label: I own or maintain the app I scanned.
+          required: true
+        - label: This issue holds no code, names, steps or secrets, and the problem is fixed or described only in general words.
+          required: true

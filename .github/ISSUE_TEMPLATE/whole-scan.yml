@@ -1,0 +1,59 @@
+name: "Preview: my whole scan (best)"
+description: Judge every Fix now item and question from one scan of your own app, in one go. Counts and check names only, never code, file names or secrets.
+title: "[Scan] App 1: N fix now, N questions"
+labels: ["preview-feedback", "whole-scan"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. This is the best way to help: every item from one scan counts, so the preview's pass marks (`docs/preview-kit/PASS-MARKS.md`) see the whole picture, not just the items that stood out.
+        This issue is **public** and shows your GitHub username. **Fix anything real before you post**, because a "real" answer tells everyone your app has that weakness until it is fixed.
+        Paste only from the sheet `himaya feedback` prints: never code, file names, paths, table names, URLs or any key, even a masked one. See `PRIVACY.md`.
+  - type: input
+    id: version
+    attributes:
+      label: Himaya version
+      description: The output of `npx himaya --version`.
+      placeholder: 0.1.0-preview
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: Your own label for the app
+      description: Anything that tells your apps apart, never its name (for example App 1, App 2).
+      placeholder: App 1
+    validations:
+      required: true
+  - type: dropdown
+    id: first-scan
+    attributes:
+      label: Is this your first scan of this app with this preview version?
+      description: Only first scans count toward the pass marks.
+      options:
+        - "Yes, first scan, finished"
+        - "Yes, first scan, cut short by the time limit"
+        - "No, a later scan"
+    validations:
+      required: true
+  - type: textarea
+    id: sheet
+    attributes:
+      label: The filled-in feedback sheet
+      description: |
+        Paste the sheet from `himaya feedback` with your answers filled in: the Counts line, every FN line (real, false or not sure) and every Q line (useful or pointless). A line left blank counts as "not real" or "not useful", as the pass marks say.
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Before you submit
+      options:
+        - label: I own or maintain the app I scanned.
+          required: true
+        - label: This issue holds only the sheet and my answers, with no code, file names, paths or secrets.
+          required: true
+        - label: Anything I marked real is fixed, or I'm fine with it being public.
+          required: true
+        - label: You may include my answers in the anonymous totals in docs/PRECISION.md.

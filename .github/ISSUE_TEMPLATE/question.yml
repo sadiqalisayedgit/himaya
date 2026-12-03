@@ -1,0 +1,101 @@
+name: "Preview: a question, useful or pointless"
+description: Judge one NEEDS YOUR ANSWER question from a scan of your own app. Counts and check names only, never code, table names or secrets.
+title: "[Question] CHECK-ID: useful / pointless"
+labels: ["preview-feedback", "question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. This issue is **public** and shows your GitHub username. Please don't paste code, file names, table or column names, URLs or any key, even a masked one.
+        A question is **useful** if it made you check something worth checking, whatever your answer was. It is **pointless** only if checking it was a waste of your time.
+        **If the item is real, fix it before you post.** GitHub issues are public and show your username, so a "real" answer tells everyone your app has this weakness until it is fixed.
+  - type: input
+    id: version
+    attributes:
+      label: Himaya version
+      description: The output of `npx himaya --version`.
+      placeholder: 0.1.0-preview
+    validations:
+      required: true
+  - type: input
+    id: item
+    attributes:
+      label: Item number on the feedback sheet
+      description: "For example Q2 (Q1 to Q3)."
+    validations:
+      required: true
+  - type: input
+    id: counts
+    attributes:
+      label: The sheet's Counts line, copied as it is
+      description: Lets the pass marks count the items you didn't report.
+      placeholder: "Counts: 2 fix now · 1 need your answer · 4 worth a look · 9 later"
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: Your own label for the app
+      description: Anything that tells your apps apart, never its name (for example App 1, App 2).
+      placeholder: App 1
+    validations:
+      required: true
+  - type: input
+    id: check
+    attributes:
+      label: Check ID and its title, from the feedback sheet
+      placeholder: "DATA-02 · …"
+    validations:
+      required: true
+  - type: dropdown
+    id: verdict
+    attributes:
+      label: Was the question useful?
+      options:
+        - Useful
+        - Pointless
+    validations:
+      required: true
+  - type: dropdown
+    id: intended
+    attributes:
+      label: Was the rule it asked about intended?
+      options:
+        - "Yes, intended"
+        - "No, not intended (a real problem)"
+        - Not sure
+  - type: dropdown
+    id: would-fix
+    attributes:
+      label: Would you have fixed this?
+      options:
+        - "Yes"
+        - "No"
+        - Nothing to fix
+        - Not sure
+  - type: dropdown
+    id: first-scan
+    attributes:
+      label: Is this from your first scan with this preview version?
+      description: Only first scans count toward the pass marks (`docs/preview-kit/PASS-MARKS.md`).
+      options:
+        - "Yes, first scan, finished"
+        - "Yes, first scan, cut short by the time limit"
+        - "No, a later scan"
+    validations:
+      required: true
+  - type: textarea
+    id: comment
+    attributes:
+      label: Comment (optional)
+      description: In your own words. No code, table names or secrets.
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Before you submit
+      options:
+        - label: I own or maintain the app I scanned.
+          required: true
+        - label: This issue holds no code, file names, table names or secrets.
+          required: true
+        - label: You may include my answers in the anonymous totals in docs/PRECISION.md.

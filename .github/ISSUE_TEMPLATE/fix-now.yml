@@ -1,0 +1,94 @@
+name: "Preview: a Fix now item, real or false"
+description: Judge one FIX NOW item from a scan of your own app. Counts and check names only, never code, file names or secrets.
+title: "[Fix now] CHECK-ID: real / false / not sure"
+labels: ["preview-feedback", "fix-now"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. This issue is **public** and shows your GitHub username. Please don't paste code, file names, paths, table names, URLs or any key, even a masked one.
+        `himaya feedback` prints a sheet with what this form needs (the check ID and its title). See `PRIVACY.md`.
+        **If the item is real, fix it before you post.** GitHub issues are public and show your username, so a "real" answer tells everyone your app has this weakness until it is fixed.
+  - type: input
+    id: version
+    attributes:
+      label: Himaya version
+      description: The output of `npx himaya --version`.
+      placeholder: 0.1.0-preview
+    validations:
+      required: true
+  - type: input
+    id: item
+    attributes:
+      label: Item number on the feedback sheet
+      description: "For example FN1 (FN1 to FN3)."
+    validations:
+      required: true
+  - type: input
+    id: counts
+    attributes:
+      label: The sheet's Counts line, copied as it is
+      description: Lets the pass marks count the items you didn't report.
+      placeholder: "Counts: 2 fix now · 1 need your answer · 4 worth a look · 9 later"
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: Your own label for the app
+      description: Anything that tells your apps apart, never its name (for example App 1, App 2).
+      placeholder: App 1
+    validations:
+      required: true
+  - type: input
+    id: check
+    attributes:
+      label: Check ID and its title, from the feedback sheet
+      placeholder: "SEC-02 · Secret committed to the repository"
+    validations:
+      required: true
+  - type: dropdown
+    id: verdict
+    attributes:
+      label: Is it real in your app?
+      options:
+        - Real
+        - False
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: would-fix
+    attributes:
+      label: Would you have fixed this?
+      options:
+        - "Yes"
+        - "No"
+        - I already knew and had a reason
+        - Not sure
+  - type: dropdown
+    id: first-scan
+    attributes:
+      label: Is this from your first scan with this preview version?
+      description: Only first scans count toward the pass marks (`docs/preview-kit/PASS-MARKS.md`).
+      options:
+        - "Yes, first scan, finished"
+        - "Yes, first scan, cut short by the time limit"
+        - "No, a later scan"
+    validations:
+      required: true
+  - type: textarea
+    id: comment
+    attributes:
+      label: Comment (optional)
+      description: Why it is or isn't real, in your own words. No code, file names or secrets.
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Before you submit
+      options:
+        - label: I own or maintain the app I scanned.
+          required: true
+        - label: This issue holds no code, file names, paths or secrets.
+          required: true
+        - label: You may include my answers in the anonymous totals in docs/PRECISION.md.

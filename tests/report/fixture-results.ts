@@ -49,7 +49,7 @@ export function fixtureResultTests(run: (name: string) => ScanResult): void {
       const askAt = lines.indexOf("NEEDS YOUR ANSWER");
       const worthAt = lines.indexOf("WORTH A LOOK (top 5 by risk)");
       // Labelled uncertain, with how often these are real, and sorted riskiest first.
-      expect(lines[worthAt + 1]).toMatch(/about half of these turned out to be real/);
+      expect(lines[worthAt + 1]).toMatch(/a little under half of these turned out to be real/);
       const scores = r.ranked.worthALook.map((i) => i.score);
       expect(scores).toEqual([...scores].sort((a, b) => b - a));
       expect(fixAt).toBeGreaterThan(0);
