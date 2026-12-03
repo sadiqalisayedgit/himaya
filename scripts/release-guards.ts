@@ -37,6 +37,18 @@ export function lifecycleProblems(pkg: unknown): string[] {
   );
 }
 
+/**
+ * A pre-release (a version with "-", such as 0.2.0-beta.1) must not be published as `latest`, or it
+ * replaces the stable version `npx himaya` installs: change the workflow's tag (next) first.
+ */
+export function distTagProblems(version: string, releaseWorkflow: string): string[] {
+  return version.includes("-") && /--tag\s+latest\b/.test(releaseWorkflow)
+    ? [
+        `version ${version} is a pre-release, but release.yml publishes as "latest": change it to another tag (next) first`,
+      ]
+    : [];
+}
+
 /** Files the package would ship that aren't on the allow-list, and listed files it no longer ships. */
 export function packProblems(shipped: readonly string[], allowed: readonly string[]): string[] {
   const a = new Set(allowed);
@@ -186,7 +198,18 @@ export function invisibleProblems(
 
 async function main(): Promise<number> {
   const problems: string[] = [];
-  problems.push(...lifecycleProblems(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))));
+  const pkgJson: unknown = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+  problems.push(...lifecycleProblems(pkgJson));
+  const version =
+    typeof pkgJson === "object" && pkgJson !== null && "version" in pkgJson
+      ? String(pkgJson.version)
+      : "";
+  problems.push(
+    ...distTagProblems(
+      version,
+      readFileSync(join(ROOT, ".github", "workflows", "release.yml"), "utf8"),
+    ),
+  );
 
   const pack = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
     cwd: ROOT,

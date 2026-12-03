@@ -1,7 +1,7 @@
-name: "Preview: a problem Himaya missed"
+name: "A problem Himaya missed"
 description: Tell us about a kind of security problem in your own app that Himaya didn't show. Describe the kind of problem, never how to use it.
 title: "[Missed] kind of problem"
-labels: ["preview-feedback", "missed-problem"]
+labels: ["feedback", "missed-problem"]
 body:
   - type: markdown
     attributes:
@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: Himaya version
-      placeholder: 0.1.0-preview
+      placeholder: 0.1.0
     validations:
       required: true
   - type: dropdown

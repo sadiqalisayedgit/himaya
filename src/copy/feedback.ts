@@ -1,16 +1,16 @@
 /**
- * `himaya feedback`: the blank preview feedback sheet for one scan. Counts and check names only:
+ * `himaya feedback`: the blank feedback sheet for one scan. Counts and check names only:
  * never code, file names, lines, table names or anything else from the project.
  */
 
-/** Where the preview's issue forms live (.github/ISSUE_TEMPLATE). */
+/** Where the issue forms live (.github/ISSUE_TEMPLATE). */
 export const ISSUES_URL = "https://github.com/sadiqalisayedgit/himaya/issues/new";
 
 export const FEEDBACK_TEXT = {
   usage: "Usage: himaya feedback [folder]",
   unknownFlag: (flag: string) => `Unknown option --${flag}. Usage: himaya feedback [folder]`,
   extraFolder: "Give one folder at most. Usage: himaya feedback [folder]",
-  title: "# Himaya preview: feedback sheet",
+  title: "# Himaya feedback sheet",
   nothingSent: [
     "Nothing has been sent anywhere. This sheet stays on your machine until you copy from it.",
     "It holds counts and check names only: no code, no file names, no lines from your project.",

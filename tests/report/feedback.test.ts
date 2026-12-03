@@ -1,5 +1,5 @@
 /**
- * `himaya feedback`: the preview feedback sheet holds counts, check IDs and catalogue titles only.
+ * `himaya feedback`: the feedback sheet holds counts, check IDs and catalogue titles only.
  * Nothing from the project (file names, paths, lines, evidence, table names) may appear in it, and
  * nothing is sent anywhere.
  */
@@ -84,7 +84,7 @@ describe("himaya feedback", () => {
     vi.spyOn(process.stderr, "write").mockImplementation((s) => (err.push(String(s)), true));
     try {
       expect(await main(["feedback", fx.dir])).toBe(0);
-      expect(out.join("")).toContain("# Himaya preview: feedback sheet");
+      expect(out.join("")).toContain("# Himaya feedback sheet");
       expect(await main(["feedback", fx.dir, "--send"])).toBe(2);
       expect(err.join("")).toContain("Unknown option --send");
     } finally {

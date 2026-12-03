@@ -1,7 +1,7 @@
-name: "Preview: a Fix now item, real or false"
+name: "A Fix now item, real or false"
 description: Judge one FIX NOW item from a scan of your own app. Counts and check names only, never code, file names or secrets.
 title: "[Fix now] CHECK-ID: real / false / not sure"
-labels: ["preview-feedback", "fix-now"]
+labels: ["feedback", "fix-now"]
 body:
   - type: markdown
     attributes:
@@ -14,7 +14,7 @@ body:
     attributes:
       label: Himaya version
       description: The output of `npx himaya --version`.
-      placeholder: 0.1.0-preview
+      placeholder: 0.1.0
     validations:
       required: true
   - type: input
@@ -69,7 +69,7 @@ body:
   - type: dropdown
     id: first-scan
     attributes:
-      label: Is this from your first scan with this preview version?
+      label: Is this from your first scan with this version?
       description: Only first scans count toward the pass marks (`docs/preview-kit/PASS-MARKS.md`).
       options:
         - "Yes, first scan, finished"

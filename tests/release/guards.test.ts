@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import { findInvisible } from "../../src/engine/invisible.js";
 import {
   dependencyScriptProblems,
+  distTagProblems,
   invisibleProblems,
   lifecycleProblems,
   packedFiles,
@@ -19,6 +20,21 @@ import {
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+
+describe("dist-tag", () => {
+  it("fails on a pre-release published as latest, and passes a stable version or another tag", () => {
+    const latest = "      - run: npm publish --provenance --access public --tag latest\n";
+    expect(distTagProblems("0.2.0-beta.1", latest)).toHaveLength(1);
+    expect(distTagProblems("0.1.0", latest)).toEqual([]);
+    expect(distTagProblems("0.2.0-beta.1", latest.replace("latest", "next"))).toEqual([]);
+  });
+
+  it("passes on this repo as it stands", () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { version: string };
+    const wf = readFileSync(join(ROOT, ".github", "workflows", "release.yml"), "utf8");
+    expect(distTagProblems(pkg.version, wf)).toEqual([]);
+  });
+});
 
 describe("lifecycle scripts", () => {
   it("fails on each script that would run on a user's machine", () => {

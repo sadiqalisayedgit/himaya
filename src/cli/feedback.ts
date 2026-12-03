@@ -1,5 +1,5 @@
 /**
- * `himaya feedback [folder]`: scans the folder and prints the blank preview feedback sheet for that
+ * `himaya feedback [folder]`: scans the folder and prints the blank feedback sheet for that
  * scan. The sheet holds counts, check IDs and the catalogue's own check titles only, never anything
  * read from the project (code, file names, lines, table or column names). Nothing is sent: the
  * owner copies what they choose into a GitHub issue form.

@@ -2,14 +2,15 @@
 
 All notable changes to Himaya are recorded here.
 
-## 0.1.0-preview (unreleased)
+## 0.1.0 (unreleased)
 
-A public preview. On 40 apps it had never seen, 8 of 10 Fix now items were real and 17 of 22 questions were useful; across 80 apps, 16 of 22 and 24 of 33. Missed problems were not measured, and a clean scan does not mean your app is safe (`docs/PRECISION.md`).
+The first release. Before testing, a pass mark was set: on the last test set (40 apps it had never seen), at most 20% of Fix now items false and at most 1 false item in total. Set #3 met the 20% rate (2 of 10 false) but had 2 false items, missing the count by one. Sadiq chose to release anyway, with every number published. On 40 apps it had never seen, 8 of 10 Fix now items were real and 17 of 22 questions were useful; across 80 apps, 16 of 22 and 24 of 33. Missed problems were not measured, and a clean scan does not mean your app is safe (`docs/PRECISION.md`).
 
 - **`himaya feedback`** prints a blank feedback sheet for a scan (counts and check names only), for the new GitHub issue forms. Nothing is sent automatically.
 - **Scan order:** repository facts (keys, versions, configs) run first and are never cut by the time limit; then database checks; then the rest.
 - **Fixed:** the AGENT-05 fix deleted the character after each hidden character, stripped hidden characters from strings the app relies on, and could remove a whole line of code with a planted comment. It now removes only reported hidden characters, only on plain prose lines of markdown and text instruction files (not frontmatter, code blocks or lines with backticks), only between letters, digits, emoji or spaces (never next to punctuation), and never visible text. Hidden characters anywhere else (where removing one can switch something on), planted text and redirected AI endpoints are steps for you, with each place named. Its proof, worked out from the original file alone, now checks that every line you aren't asked to touch is still there exactly, and that a settings file still parses.
-- **Fixed:** an exact pre-release pin (`"himaya": "0.1.0-preview"`) now counts as pinned, so Himaya's own Guard hook and skill aren't flagged.
+- **Fixed:** an exact pre-release pin (for example `"himaya": "0.2.0-beta.1"`) now counts as pinned, so Himaya's own Guard hook and skill aren't flagged.
+- **Fixed:** on a busy machine, the in-memory database could take longer to start than a migration's time limit, or run out of time on a question about who may change a column, and a database finding could quietly go missing. Start-up no longer counts against any limit, a timed-out catalog or privilege question is asked once more, and if it still fails the report says what couldn't be checked and the CI gate blocks. A database that couldn't be rebuilt after a slow statement runs nothing more.
 - **Fewer false alarms:** a lone zero-width space escaping a markdown code fence or a comment end is now Worth a look, not Fix now.
 
 Everything below shipped in this first version:

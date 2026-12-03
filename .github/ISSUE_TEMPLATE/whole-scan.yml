@@ -1,12 +1,12 @@
-name: "Preview: my whole scan (best)"
+name: "My whole scan (best)"
 description: Judge every Fix now item and question from one scan of your own app, in one go. Counts and check names only, never code, file names or secrets.
 title: "[Scan] App 1: N fix now, N questions"
-labels: ["preview-feedback", "whole-scan"]
+labels: ["feedback", "whole-scan"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thank you. This is the best way to help: every item from one scan counts, so the preview's pass marks (`docs/preview-kit/PASS-MARKS.md`) see the whole picture, not just the items that stood out.
+        Thank you. This is the best way to help: every item from one scan counts, so the pass marks (`docs/preview-kit/PASS-MARKS.md`) see the whole picture, not just the items that stood out.
         This issue is **public** and shows your GitHub username. **Fix anything real before you post**, because a "real" answer tells everyone your app has that weakness until it is fixed.
         Paste only from the sheet `himaya feedback` prints: never code, file names, paths, table names, URLs or any key, even a masked one. See `PRIVACY.md`.
   - type: input
@@ -14,7 +14,7 @@ body:
     attributes:
       label: Himaya version
       description: The output of `npx himaya --version`.
-      placeholder: 0.1.0-preview
+      placeholder: 0.1.0
     validations:
       required: true
   - type: input
@@ -28,7 +28,7 @@ body:
   - type: dropdown
     id: first-scan
     attributes:
-      label: Is this your first scan of this app with this preview version?
+      label: Is this your first scan of this app with this version?
       description: Only first scans count toward the pass marks.
       options:
         - "Yes, first scan, finished"

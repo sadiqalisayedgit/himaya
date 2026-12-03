@@ -1,7 +1,7 @@
-name: "Preview: a question, useful or pointless"
+name: "A question, useful or pointless"
 description: Judge one NEEDS YOUR ANSWER question from a scan of your own app. Counts and check names only, never code, table names or secrets.
 title: "[Question] CHECK-ID: useful / pointless"
-labels: ["preview-feedback", "question"]
+labels: ["feedback", "question"]
 body:
   - type: markdown
     attributes:
@@ -14,7 +14,7 @@ body:
     attributes:
       label: Himaya version
       description: The output of `npx himaya --version`.
-      placeholder: 0.1.0-preview
+      placeholder: 0.1.0
     validations:
       required: true
   - type: input
@@ -76,7 +76,7 @@ body:
   - type: dropdown
     id: first-scan
     attributes:
-      label: Is this from your first scan with this preview version?
+      label: Is this from your first scan with this version?
       description: Only first scans count toward the pass marks (`docs/preview-kit/PASS-MARKS.md`).
       options:
         - "Yes, first scan, finished"

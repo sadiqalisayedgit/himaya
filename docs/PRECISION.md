@@ -10,9 +10,10 @@ seen (80 apps, each scanned once against pass marks set beforehand):
 
 The last set, #3, failed its Fix now mark: 2 false items, both from one app. It met the 20% rate
 exactly but broke the count of at most 1 false item. The questions passed their mark. Sets #1–#3
-are now all tuning data. The next step is a **public preview, v0.1.0-preview**: app owners run Himaya
-on their own apps and judge their own results, against pass marks written before any preview (see
-"After set #3" and "Change of plan: a public preview").
+are now all tuning data. **Sadiq chose a full release, v0.1.0, with these numbers published:** the
+bar was set before testing and set #3 missed it by one item. App owners now run Himaya on their own
+apps and judge their own results, against pass marks written before any feedback; those marks decide
+v0.2 and 1.0 (see "After set #3", "Change of plan: a public preview" and "Full release, v0.1.0").
 
 ## What was done
 
@@ -747,3 +748,12 @@ M13), and three on 2 December 2026, which together had **1 Fix now item, a false
 secret-named value in a `.env` file in a folder that isn't a git repository, reported as
 "committed". Outside git, a `.env` secret is now a low note (add `.env` to `.gitignore` before using
 git); a key written into code is still a finding. After the fix: no Fix now items.
+
+## Full release, v0.1.0 (Sadiq, 3 December 2026)
+
+Sadiq chose a **full release, v0.1.0**, instead of a public preview. Set #3 met the 20% rate (2 of
+10 Fix now items false) but missed the count mark (at most 1 false item) by one item. The bar was set
+before testing and is not moved; the miss is stated with the numbers wherever they appear. Decided
+before any public feedback existed. The pass marks in `docs/preview-kit/PASS-MARKS.md` are unchanged
+and now apply to public user feedback on v0.1.0; they decide whether v0.2 and later 1.0 are
+released. The two limits of public feedback in the section above still apply.

@@ -1,6 +1,6 @@
-# Himaya public preview: quick start
+# Himaya: quick start
 
-**v0.1.0-preview.** Himaya reads your app's code on your own machine and prints a short report. It
+**v0.1.0.** Himaya reads your app's code on your own machine and prints a short report. It
 doesn't change your files, run your app or send anything anywhere ([PRIVACY.md](../../PRIVACY.md)).
 
 **You need:** Node.js 22 or newer (`node --version`) and your app's code in a folder. Tested on

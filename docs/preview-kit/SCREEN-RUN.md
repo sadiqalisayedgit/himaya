@@ -1,6 +1,7 @@
-# Screen run: the demo app, start to finish (v0.1.0-preview)
+# Screen run: the demo app, start to finish (v0.1.0)
 
-Recorded on 3 December 2026 on an Intel MacBook Air, with the built `himaya` 0.1.0-preview, on a
+Recorded on 3 December 2026 on an Intel MacBook Air, with the built `himaya` 0.1.0 (steps 1 to 5 with
+the earlier build labelled 0.1.0-preview; step 6 was recorded again with 0.1.0, the same way), on a
 temporary copy of `fixtures/vulnerable-store`: a made-up gift shop (Next.js, Supabase, Razorpay,
 Stripe, an AI assistant) built with weaknesses on purpose and never deployed. Its keys are fake.
 The copy was deleted afterwards. Every block below is the command's real output, unedited, except that
@@ -189,7 +190,7 @@ up to Fix now.
 
 ```console
 $ npx himaya feedback
-# Himaya preview: feedback sheet
+# Himaya feedback sheet
 
 Nothing has been sent anywhere. This sheet stays on your machine until you copy from it.
 It holds counts and check names only: no code, no file names, no lines from your project.
@@ -200,7 +201,7 @@ GitHub username: if an item is real, fix it before you post.
 - A question, useful or pointless: https://github.com/sadiqalisayedgit/himaya/issues/new?template=question.yml
 - A problem Himaya missed: https://github.com/sadiqalisayedgit/himaya/issues/new?template=missed-problem.yml
 
-Himaya 0.1.0-preview · scan finished · 6 s
+Himaya 0.1.0 · scan finished · 6 s
 Counts: 3 fix now · 3 need your answer · 5 worth a look · 24 later
 
 ## Fix now (for each: real, false or not sure)

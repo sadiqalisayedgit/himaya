@@ -37,7 +37,7 @@ Usage:
   himaya tripwire add|list|test [folder] [--yes] [--lure NAME]
   himaya threats [folder] [--json] [--online]
   himaya catalog [--json]
-  himaya feedback [folder]    (the preview feedback sheet: counts only, nothing is sent)
+  himaya feedback [folder]    (the feedback sheet: counts only, nothing is sent)
   himaya shield list|test [folder] | add <advisory> [folder] [--yes] | remove <advisory> [folder] [--yes]
   himaya fix <finding-id | check-id | PROMISE:<id>> [folder] --plan | --patch
   himaya verify <finding-id | check-id | PROMISE:<id> | SHIELD:<advisory>> [folder]

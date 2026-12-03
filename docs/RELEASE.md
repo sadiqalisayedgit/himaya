@@ -5,9 +5,22 @@ docs on 1 Dec 2026 (trusted publishers, last edited 6 Oct 2026; staged publishin
 two-factor authentication, 10 Sep 2026). npm changes its screens: if a label differs, follow npm's
 page.
 
-## v0.1.0-preview: the minimum steps (Sadiq)
+## v0.1.0: the order (Sadiq, 3 December 2026)
 
-Everything else is ready: the package (`himaya` 0.1.0-preview, 195 files, about 500 kB), the
+Each step waits for the one before it:
+
+1. CI green 10 runs in a row on both Node versions.
+2. The website's install command removed ("coming soon") and deployed.
+3. Sadiq approves the updated white paper PDF.
+4. Sadiq makes the npm account (step 2 below).
+5. The repository goes public.
+6. npm publish with provenance, within minutes (steps 4 to 8 below).
+7. The website's install command restored.
+8. Launch posts.
+
+## v0.1.0: the minimum steps (Sadiq)
+
+Everything else is ready: the package (`himaya` 0.1.0, 195 files, about 500 kB), the
 workflow, and the checks. These are the only steps that need you. Each **bold** item is a click or
 a choice; nothing happens without your yes in chat first.
 
@@ -31,7 +44,7 @@ repository goes public first, then the package is published a few minutes later.
    authentication**, tick it (the workflow can't type a code) → **Generate token** → copy it. Then repository → **Settings** → **Environments** → `npm-release` → **Add environment
    secret** → name `NPM_TOKEN` → paste → **Add secret**. Claude Code never sees or handles it.
 6. **Say yes in chat** to publishing. Claude Code opens the release pull request (removes
-   `"private": true`), and after it merges pushes the tag `v0.1.0-preview`.
+   `"private": true`), and after it merges pushes the tag `v0.1.0`.
 7. **Approve the release:** repository → **Actions** → the Release run → **Review deployments** →
    tick `npm-release` → **Approve and deploy**.
 8. **Straight after it publishes:** npmjs.com → **Packages** → `himaya` → **Settings** → **Trusted
@@ -43,9 +56,9 @@ repository goes public first, then the package is published a few minutes later.
 
 After step 8 no npm token exists anywhere, and every later release goes through trusted publishing.
 
-**`--tag latest`:** the workflow publishes every version, pre-releases included, as `latest`, so
-`npx himaya` finds the preview. Once a stable version exists, a later pre-release must be published
-under another tag (`next`): change the workflow first.
+**`--tag latest`:** the workflow publishes as `latest`, which is right for stable versions such as
+0.1.0. Before any pre-release, change the workflow to another tag (`next`), so a pre-release never
+replaces the stable version `npx himaya` installs.
 
 ## How a release works
 
@@ -54,7 +67,7 @@ under another tag (`next`): change the workflow first.
    `package.json` (it stops any accidental publish until then), only after Sadiq says yes. CI runs the release guards: no install scripts, package contents
    exactly as `package-files.allowlist`, every workflow pinned with minimum permissions, no invisible
    characters.
-2. After it merges, a version tag (`v0.1.0-preview`) is pushed on `main`.
+2. After it merges, a version tag (`v0.1.0`) is pushed on `main`.
 3. `.github/workflows/release.yml` checks that the tag is on `main` and matches the version, runs
    every check again, then **waits** in the `npm-release` environment.
 4. Sadiq approves the waiting job in GitHub (Actions → the run → **Review deployments** → tick

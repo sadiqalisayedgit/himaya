@@ -7,7 +7,7 @@ name: Release
 
 on:
   push:
-    # A release (v1.2.3) or a pre-release (v0.1.0-preview).
+    # A release (v1.2.3) or a pre-release (v1.2.3-beta.1).
     tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"]
 
 permissions:
@@ -68,9 +68,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: node dist/scripts/release-guards.js
-      # --tag latest: a pre-release is otherwise published without the tag `npx himaya` looks for.
-      # Right while every version is a preview; change it before a later pre-release sits beside a
-      # stable version (docs/RELEASE.md).
+      # --tag latest: right for stable versions such as 0.1.0. Before any pre-release, change it to
+      # another tag (next) so a pre-release never replaces the stable one (docs/RELEASE.md).
       # npm uses trusted publishing (OIDC) when it is connected. Only the very first version, before
       # npm lets a package be connected, uses a one-day token Sadiq adds to this environment as
       # NPM_TOKEN and deletes straight after (docs/RELEASE.md). Later releases have no token.

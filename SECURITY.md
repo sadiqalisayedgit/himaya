@@ -18,7 +18,7 @@ Out of scope: weaknesses in the deliberately vulnerable fixture apps under `fixt
 
 ## Supported versions
 
-Only the latest published version gets fixes. During the preview that is `0.1.0-preview`.
+Only the latest published version gets fixes. Today that is `0.1.0`.
 
 ## What isn't a vulnerability in Himaya
 

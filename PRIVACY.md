@@ -32,7 +32,7 @@ To avoid even that, install Himaya once into its own folder (`npm install himaya
 - `himaya fix` writes a branch or a patch file on your machine for you to review. Himaya never
   pushes, merges or changes a live database.
 
-## Feedback during the preview
+## Feedback
 
 `himaya feedback` prints a blank feedback sheet for your scan: counts, check IDs and check titles
 only, never code, file names, lines or table names. **Nothing is ever sent automatically.** If you
@@ -45,7 +45,7 @@ answer tells everyone your app has that weakness until it is fixed. A problem in
 
 ## How feedback is used
 
-- Answers are counted toward the preview's pass marks
+- Answers are counted toward the pass marks that decide v0.2 and 1.0
   ([docs/preview-kit/PASS-MARKS.md](docs/preview-kit/PASS-MARKS.md)) and published in
   `docs/PRECISION.md` only as anonymous totals, for example "Fix now: 13 of 15 real, from 4 owners".
   The issue form asks whether your answers may be counted; if you say no, they aren't.
@@ -59,6 +59,6 @@ answer tells everyone your app has that weakness until it is fixed. A problem in
   app is safe.**
 - On 40 public apps it had never seen, 8 of 10 Fix now items were real and 17 of 22 questions were
   useful, as judged by independent AI reviewers who saw only masked excerpts (not by the apps'
-  owners: that is what this preview is for). Across all three test
+  owners: that is what your feedback is for). Across all three test
   sets (80 apps) it was 16 of 22 and 24 of 33. Problems Himaya missed were not measured.
   `docs/PRECISION.md` has every count.

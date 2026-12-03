@@ -1,12 +1,15 @@
-# Private preview: pass marks
+# Pass marks (written for the private preview, now for public feedback on v0.1.0)
 
-> **Now the public preview (Sadiq, 3 December 2026, decided before any preview result existed).**
-> There is no private preview. These marks stay exactly as written below and apply to feedback on
-> the public preview, v0.1.0-preview. "The feedback sheet" now means the GitHub issue forms (with
-> the blank sheet `himaya feedback` prints). **Owners who report are the owners:** each person who
+> **Now public user feedback on v0.1.0, deciding v0.2 and 1.0 (Sadiq, 3 December 2026, decided
+> before any feedback existed).** There was no private preview, and v0.1.0 is a full release, not a
+> preview. These marks stay exactly as written below and apply to public feedback on v0.1.0: they
+> decide whether v0.2 and later 1.0 are released. "The feedback sheet" means the GitHub issue forms
+> (with the blank sheet `himaya feedback` prints). "Preview" below means v0.1.0, and "the preview
+> version" means the version being judged. **Owners who report are the owners:** each person who
 > confirms in the form that they own or maintain the app they scanned counts as one owner. "Kits
-> sent" can't be counted for a public preview and is reported as not applicable. The only wording
-> changed below is the release step: "release v0.1 publicly" became "drop the preview label".
+> sent" can't be counted for a public release and is reported as not applicable. The only wording
+> changed below is the release step. It first read "release v0.1 publicly", then "drop the preview
+> label" (public preview), and now "release the next version (v0.2, and later 1.0)".
 
 *Written 3 December 2026 and committed before any preview starts. These marks are fixed once the
 first preview owner has run Himaya. If they ever had to change, the preview would start again with
@@ -57,8 +60,8 @@ rates are still reported with their counts.
 
 ## What happens with the result
 
-- **Every mark passes and the minimum sample is reached:** Sadiq decides whether to drop the preview
-  label.
+- **Every mark passes and the minimum sample is reached:** Sadiq decides whether to release the
+  next version (v0.2, and later 1.0).
 - **Any mark fails, or too few to tell:** the result is published as it is in `docs/PRECISION.md`,
   and Sadiq decides what happens next.
 - Rule changes made because of preview feedback still need a pattern seen in at least 2 apps, broken

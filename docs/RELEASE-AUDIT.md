@@ -1,4 +1,4 @@
-# Pre-release audit: v0.1.0-preview (3 December 2026, rerun after the last commit)
+# Pre-release audit: v0.1.0 (3 December 2026, rerun after the last commit)
 
 Before the repository goes public and the package is published, the whole repository was checked:
 every version of every file in the **full git history** (all branches), every commit message, the

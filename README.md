@@ -1,7 +1,7 @@
 # Himaya
 
 > [!IMPORTANT]
-> **Preview.** On 40 apps it had never seen, 8 of 10 Fix now items were real and 17 of 22 questions were useful. Missed problems were not measured. A clean scan does not mean your app is safe.
+> **v0.1.0.** On 40 apps it had never seen, 8 of 10 Fix now items were real and 17 of 22 questions were useful. Missed problems were not measured. A clean scan does not mean your app is safe.
 
 **A security chief for any codebase, in any language: the control layer for the AI agents that write your code.** Say in plain English what your app must always or never do. Himaya checks those promises against every version of your code, stops your coding agent writing the worst mistakes, sets tripwires for attack bots, finds the weaknesses that matter for *your* app, writes the fixes, tests each one against a suite of attacks (including ones the fixer never saw), and opens a pull request for you to approve.
 
@@ -11,7 +11,7 @@
 
 *Runs on your machine. Sends nothing anywhere unless you add `--online`. Needs no API key.*
 
-> **Status:** v0.1.0-preview, a public preview. The numbers above come from sealed test sets judged by independent AI reviewers ([docs/PRECISION.md](docs/PRECISION.md) has every count, including the pass mark the last set failed). Only app owners can say whether a finding is really right, so please tell us: [Quick start](docs/preview-kit/QUICKSTART.md) · [Privacy](PRIVACY.md) · problems in Himaya itself go privately through [SECURITY.md](SECURITY.md).
+> **Status:** v0.1.0. The numbers above come from sealed test sets judged by independent AI reviewers. Before testing we set a pass mark for the last set; it met the rate (at most 20% false) but missed the count (at most 1 false item) by one item, and we released with the real numbers ([docs/PRECISION.md](docs/PRECISION.md) has every count). Only app owners can say whether a finding is really right, so please tell us: [Quick start](docs/preview-kit/QUICKSTART.md) · [Privacy](PRIVACY.md) · problems in Himaya itself go privately through [SECURITY.md](SECURITY.md).
 
 ---
 
