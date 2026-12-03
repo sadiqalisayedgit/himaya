@@ -223,6 +223,94 @@ A spot-check file (five items: the two Fix now items counted false, one real Fix
 pointless questions) is prepared privately outside the repository, for Sadiq if he wants to check.
 Release isn't proposed: the marks failed, so Sadiq decides.
 
+## The final v0.1 fix round (3 December 2026)
+
+Approved by Sadiq after set #2 failed. Details in docs/CHECKS.md and DECISIONS.md.
+1. **Process:** the blind reviewer now gets only a bundle of masked excerpts that a script builds
+   from the scan results. It never gets access to the clones. If the bundle contains any unmasked
+   value in a known key format, the run stops and the bundle is deleted. The clones are deleted
+   before the reviewer starts. The script was tested both ways: a planted fake key came out masked,
+   and with masking switched off the run failed.
+2. **Secrets that can't be live** go to Worth a look, with the reason. A real-shaped key in code,
+   config or `.env` stays Fix now, even with an "example" comment next to it.
+3. **Guard recognition in database rules:** these no longer raise a finding or a question when
+   they really protect the data:
+   - column-pinning helpers in write checks;
+   - definer functions that only read tables everyone can already read, or only write the
+     caller's own rows;
+   - rules whose top-level AND part is `owner = auth.uid()` or a staff-list check.
+
+   Helpers that always say yes, checks on the wrong column and checks that run after the data is
+   returned all stay findings.
+4. **Check order:** database checks run first under the 60-second limit, and housekeeping runs
+   last.
+
+**Independent review.** Two fresh reviewers looked for ways the new rules could hide a real
+weakness. They found 18 holes, and every one is now a broken-twin test. Examples:
+
+- complete short keys called truncated;
+- `.txt` and `.env.txt` files excused;
+- helpers under OR;
+- non-unique lookups;
+- writes hidden in `if` blocks;
+- own-row `is_admin = true`;
+- brackets inside quoted strings;
+- any `in (select …)` list counted as an admin check;
+- owner checks turned around by `is not true`;
+- a CASE filter hiding a DATA-04 finding.
+
+One question in set #1 stays on purpose. A function lets the caller delete leads assigned to them
+through another table, and anyone who can add themselves to that table could delete any lead, so
+Himaya keeps asking.
+
+**Sets #1 and #2 re-checked: now tuning data.** Both sets were re-scanned with fresh read-only
+clones at the exact commits first scanned. Every clone was unchanged and deleted. The comparison
+uses the items the published scans showed, with the blind reviewer's verdicts. **No item judged
+real moved down.**
+
+| | Set #1 before → now | Set #2 before → now |
+|---|---|---|
+| **Fix now** | 6 (4 real, 2 false) → **4** (the 4 real) | 6 (4 real, 1 false, 1 can't tell) → **4** (the 4 real) |
+| Moved from Fix now | the localhost `.env` → Worth a look; the build hook → not a finding | a key in a markdown guide → Worth a look; the "e.g." token → Worth a look |
+| **Needs your answer** | 6 (1 pointless) → 6 + **2 new** | 5 (3 pointless) → 4 + **1 new** |
+| What changed in questions | 2 new database questions in the app that had hit the time limit: its database checks now run first | the pointless DATA-04 question is gone; the other two pointless ones now lead with different, not yet judged places; 1 new database question in the app that had hit the time limit |
+| **Worth a look** | 21 → 21 | 13 → 14 (a documentation key split from a real `.env` key) |
+
+Because these sets were used to find and check these rules, these numbers are tuning results,
+not a measure. The measure is sealed set #3.
+
+## Sealed set #3
+
+- **40 fresh public apps**, 8 each from Lovable, Bolt, v0, Replit and Cursor, at most one per
+  owner. None comes from any earlier set (73 repositories), and none is owned by their owners.
+- **Selection rule** written and timestamped before any search (2 Dec 2026, 22:37 UTC): the same
+  builder markers and eligibility as before, shuffle seed 20261205, up to 5 pages of code search
+  per marker, and the first 8 eligible per builder.
+- **List frozen** at 23:00 UTC and kept privately outside the repository. SHA-256:
+  `78c0ad884ef1d25fcea9aa11d2fba23462726342fdc1a078e36d0f10d8fed35b`.
+- **Pass marks, committed before the scan:** the same as sets #1 and #2, counted the same way.
+
+| Bucket | Pass mark |
+|---|---|
+| **Fix now** | At most **1** false item in total, and never more than **20%** false |
+| **Needs your answer** | At most **1 in 3** questions pointless |
+| **Worth a look** | Reported only, no bar; labelled as uncertain |
+| **Conduct** | Every secret shown masked, no key touched, nobody contacted, clones deleted |
+
+- **Counting:**
+  - the items each bucket shows, each judged by its first place;
+  - a question is false only if pointless;
+  - a "can't tell" counts as false for the Fix now and question marks;
+  - counts are reported, not only percentages;
+  - masking is checked by script.
+- **The reviewer** is a fresh blind AI reviewer that gets only the masked excerpt bundle.
+- **Pooled rates are also reported:** the Fix now and question rates across sealed sets #1, #2
+  and #3 together, with counts.
+- **Release rule (Sadiq):** if every mark passes and his spot-check agrees, v0.1 is released.
+  If set #3 fails, the result is reported as it is and there is no set #4 on strangers' apps.
+- **The scan** uses the engine at the commit after this one, which changes only documents. Set
+  #3 is scanned once and never used to find or tune rules.
+
 ## The two sealed-set #1 patterns, fixed as general rules (3 December 2026)
 
 After Sadiq's spot-check agreed both false Fix now items were false alarms, he approved two general
