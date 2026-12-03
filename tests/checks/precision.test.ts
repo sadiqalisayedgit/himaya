@@ -22,6 +22,16 @@ const VITE_PKG = JSON.stringify({
   devDependencies: { vite: "5.4.1" },
 });
 
+/** Note kinds that mean part of a test scan didn't run as it should. */
+const TROUBLE = new Set([
+  "check-error",
+  "time-limit",
+  "schema-failed",
+  "schema-incomplete",
+  "schema-problem",
+  "migration-skipped",
+]);
+
 async function project(
   files: Record<string, string>,
   checks: string[],
@@ -57,7 +67,15 @@ async function project(
       g("add", "-A");
       g("commit", "-q", "-m", "app");
     }
-    return await scan(d, { online: false, checks });
+    const r = await scan(d, { online: false, checks });
+    // On a busy CI runner a database step can fail; show why in the log, so a missed finding
+    // can be traced (notes only: kinds and Himaya's own messages, never project content).
+    const trouble = r.notes.filter((n) => TROUBLE.has(n.kind));
+    if (trouble.length)
+      process.stderr.write(
+        `[precision ${checks.join(",")}] ${JSON.stringify(trouble.map((n) => `${n.kind}: ${n.message}`))}\n`,
+      );
+    return r;
   } finally {
     rmSync(d, { recursive: true, force: true });
   }
@@ -1762,11 +1780,13 @@ create policy "board change" on public.board_notes for update to anon, authentic
         ["DATA-02"],
         JSON.stringify({ name: "x", dependencies: { "next-auth": "4.24.7", next: "14.2.25" } }),
       );
-      expect(sevOf(withLib, "DATA-02", '"board delete"')).not.toBe("low");
+      const notesOf = (r: ScanResult) =>
+        JSON.stringify(r.notes.map((n) => `${n.kind}: ${n.message}`));
+      expect(sevOf(withLib, "DATA-02", '"board delete"'), notesOf(withLib)).not.toBe("low");
       const noLogin = await project({ "supabase/migrations/20260101000000_app.sql": board }, [
         "DATA-02",
       ]);
-      expect(sevOf(noLogin, "DATA-02", '"board delete"')).toBe("medium");
+      expect(sevOf(noLogin, "DATA-02", '"board delete"'), notesOf(noLogin)).toBe("medium");
       const staff = await project(
         {
           "supabase/migrations/20260101000000_app.sql": `${SCHEMA}
