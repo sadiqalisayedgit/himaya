@@ -3,7 +3,7 @@
  * WebAssembly) and asking Postgres itself (ARCHITECTURE: Reading the database schema). Nothing
  * here touches the network or the host filesystem beyond reading the migration files.
  */
-import { SafeDb, StatementTimeout } from "./safe-db.js";
+import { DatabaseBroken, DbError, SafeDb, StatementTimeout } from "./safe-db.js";
 import { SUPABASE_SHIM_SQL } from "./supabase-shim.js";
 import { splitSql, type SqlStatement } from "./sql-split.js";
 import { oneLine } from "./text.js";
@@ -93,6 +93,8 @@ export type Schema = {
   skipped: SkippedStatement[];
   /** Catalog reads that failed (for example a migration dropped storage.buckets). */
   problems: string[];
+  /** Catalog reads Himaya couldn't get an answer to (time ran out twice, or a failed rebuild). */
+  incomplete: string[];
   /** Whether `role` may perform `privilege` on table (or a column of it). */
   tablePrivilege(role: string, table: string, privilege: string, schema?: string): Promise<boolean>;
   columnPrivilege(
@@ -144,6 +146,7 @@ async function applyMigration(
   statementMs: number,
 ): Promise<LocatedStatement[]> {
   const statements = splitSql(file.text).map((s) => ({ ...s, file: file.path }));
+  if (db.broken) return statements;
   try {
     await db.exec(file.text, { remember: true, timeoutMs: statementMs * 2 });
     return statements;
@@ -165,10 +168,57 @@ async function applyMigration(
       await db.exec(st.text, { remember: true, timeoutMs: statementMs });
     } catch (e) {
       skipped.push({ file: file.path, line: st.line, reason: reason(e) });
+      if (db.broken) break;
       await db.exec("rollback").catch(() => undefined);
     }
   }
   return statements;
+}
+
+/** The settings every catalog read runs with: plain settings, the owner's role, pg_catalog first. */
+const CATALOG_SETTINGS = "reset all; reset role; set search_path = pg_catalog, pg_temp;";
+
+/** What `catalogReader` needs from the database. */
+export type CatalogDb = Pick<SafeDb, "query" | "exec">;
+
+/**
+ * Catalog and privilege reads. A read that runs out of time on a busy machine is asked once more,
+ * after the catalog settings are put back (the database has been rebuilt by then). A read Postgres
+ * refuses (for example a migration dropped storage.buckets) is a `problem`; one Himaya couldn't get
+ * an answer to (time ran out twice, or the database couldn't be rebuilt) is `incomplete`, which
+ * blocks the CI gate. A privilege question that couldn't be answered throws, so the check stops
+ * with a note instead of reading it as "no".
+ */
+export function catalogReader(db: CatalogDb, problems: string[], incomplete: string[]) {
+  const onceMore = async <T>(run: () => Promise<T>): Promise<T> => {
+    try {
+      return await run();
+    } catch (e) {
+      if (!(e instanceof StatementTimeout)) throw e;
+      await db.exec(CATALOG_SETTINGS);
+      return run();
+    }
+  };
+  const rows = async (label: string, sql: string, params: unknown[] = []): Promise<Row[]> => {
+    try {
+      return await onceMore(() => db.query<Row>(sql, params));
+    } catch (e) {
+      (e instanceof DbError ? problems : incomplete).push(`Couldn't read ${label}: ${reason(e)}`);
+      return [];
+    }
+  };
+  const privilege = async (sql: string, params: unknown[]): Promise<boolean> => {
+    try {
+      const r = await onceMore(() => db.query<Row>(sql, params));
+      return bool(r[0]?.ok);
+    } catch (e) {
+      if (e instanceof DbError) return false;
+      throw new Error(`Himaya's database didn't answer a privilege question: ${reason(e)}`, {
+        cause: e,
+      });
+    }
+  };
+  return { rows, privilege };
 }
 
 export type LoadOptions = { timeLimitMs?: number; statementMs?: number };
@@ -186,22 +236,20 @@ export async function loadSchema(
   const statements: LocatedStatement[] = [];
   for (const m of migrations)
     statements.push(...(await applyMigration(db, m, skipped, deadline, statementMs)));
+  // A rebuild that failed leaves a database without the app's migrations: say so, read nothing.
+  if (db.broken) {
+    await db.close();
+    throw new DatabaseBroken(
+      "Himaya's database couldn't be rebuilt after a slow migration statement.",
+    );
+  }
 
   // Read the catalog with nothing from the app in the way: plain settings, the owner's role, and
   // pg_catalog first (temporary objects last), with every catalog name written in full.
-  await db
-    .exec("reset all; reset role; set search_path = pg_catalog, pg_temp;")
-    .catch(() => undefined);
+  await db.exec(CATALOG_SETTINGS).catch(() => undefined);
   const problems: string[] = [];
-  const rows = async (label: string, sql: string, params: unknown[] = []): Promise<Row[]> => {
-    try {
-      return await db.query<Row>(sql, params);
-    } catch (e) {
-      problems.push(`Couldn't read ${label}: ${reason(e)}`);
-      return [];
-    }
-  };
-
+  const incomplete: string[] = [];
+  const { rows, privilege } = catalogReader(db, problems, incomplete);
   const schemas = EXPOSED_SCHEMAS;
   const tableRows = await rows(
     "tables",
@@ -369,15 +417,6 @@ export async function loadSchema(
     definition: str(t.def),
   }));
 
-  const privilege = async (sql: string, params: unknown[]): Promise<boolean> => {
-    try {
-      const r = await db.query<Row>(sql, params);
-      return bool(r[0]?.ok);
-    } catch {
-      return false;
-    }
-  };
-
   return {
     db,
     tables,
@@ -390,6 +429,7 @@ export async function loadSchema(
     statements,
     skipped,
     problems,
+    incomplete,
     tablePrivilege: (role, table, priv, schema = "public") =>
       privilege(`select pg_catalog.has_table_privilege($1, $2, $3) as ok`, [
         role,

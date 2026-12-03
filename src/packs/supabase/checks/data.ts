@@ -823,7 +823,9 @@ async function onlyReadsOpenTables(
     const t = schema.tables.find((x) => x.schema === "public" && x.name === name);
     if (!t) return false;
     for (const role of roles) {
-      if (!(await schema.tablePrivilege(role, name, "SELECT"))) return false;
+      // Only a severity downgrade hangs on this: if it can't be answered, keep the stronger one.
+      const readable = await schema.tablePrivilege(role, name, "SELECT").catch(() => false);
+      if (!readable) return false;
       if (!t.rls) continue;
       const open = schema.policies.some(
         (p) =>

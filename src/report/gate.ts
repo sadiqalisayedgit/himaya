@@ -15,6 +15,7 @@ export const INCOMPLETE_KINDS: ReadonlySet<string> = new Set([
   "check-error",
   "time-limit",
   "schema-failed",
+  "schema-incomplete",
   "file-limit",
   "code-limit",
 ]);

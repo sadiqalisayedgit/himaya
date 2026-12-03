@@ -427,7 +427,9 @@ create policy "edit own profile" on public.staff_profiles for update to authenti
       },
       ["DATA-04"],
     );
-    expect(anchored(r, "DATA-04", "staff_profiles").length).toBe(1);
+    // On a miss, show the scan's own notes (a skipped migration, a check that couldn't finish).
+    const notes = JSON.stringify(r.notes.map((n) => `${n.kind}: ${n.message}`));
+    expect(anchored(r, "DATA-04", "staff_profiles").length, notes).toBe(1);
   }, 60_000);
 });
 
@@ -628,7 +630,9 @@ create policy "edit own via subquery" on public.staff_profiles for update to aut
       },
       ["DATA-04"],
     );
-    expect(anchored(r, "DATA-04", "staff_profiles").length).toBe(1);
+    // On a miss, show the scan's own notes (a skipped migration, a check that couldn't finish).
+    const notes = JSON.stringify(r.notes.map((n) => `${n.kind}: ${n.message}`));
+    expect(anchored(r, "DATA-04", "staff_profiles").length, notes).toBe(1);
   }, 60_000);
 
   it("DATA-07: a channel kept in a variable and used for presence is still a Presence channel", async () => {

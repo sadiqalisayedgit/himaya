@@ -187,7 +187,7 @@ export function fixtureResultTests(run: (name: string) => ScanResult): void {
         /1 finding is ignored only on this branch/,
       );
       // Anything that left part of the project unchecked blocks: the gate fails closed.
-      for (const kind of ["time-limit", "schema-failed", "file-limit"])
+      for (const kind of ["time-limit", "schema-failed", "schema-incomplete", "file-limit"])
         expect(gate(only({}, { notes: [{ kind, message: "x" }] }), "fix-now").blocked, kind).toBe(
           true,
         );

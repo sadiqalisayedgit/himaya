@@ -47,7 +47,7 @@ const WEB_PACKS = new Set(["nextjs", "vite"]);
 const LANGUAGE_NEUTRAL = /^(SEC-02|HARD-09|AGENT-\d{2}|DATA-\d{2})$/;
 
 /** Notes that mean part of the database schema wasn't read. */
-const SCHEMA_PARTLY_READ = new Set(["schema-problem", "migration-skipped"]);
+const SCHEMA_PARTLY_READ = new Set(["schema-problem", "schema-incomplete", "migration-skipped"]);
 
 function packsOf(checkId: string): string[] {
   return PACKS.filter((p) => p.checks.some((c) => c.id === checkId)).map((p) => p.id);

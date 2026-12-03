@@ -250,6 +250,7 @@ export function createContext(
             });
           }
           for (const p of schema.problems) notes.push({ kind: "schema-problem", message: p });
+          for (const p of schema.incomplete) notes.push({ kind: "schema-incomplete", message: p });
           return schema;
         } catch (e) {
           notes.push({

@@ -12,6 +12,12 @@ export class StatementTimeout extends Error {}
 /** Himaya's own database engine didn't start: no statement of the app's ran, and none is retried. */
 export class EngineStartFailed extends Error {}
 
+/**
+ * The database couldn't be rebuilt after a timeout: it would be missing the app's migrations, so
+ * every later statement refuses to run rather than read an incomplete database.
+ */
+export class DatabaseBroken extends Error {}
+
 /** A statement Postgres refused, with its SQLSTATE code when known (42501: permission, P0001: raised). */
 export class DbError extends Error {
   constructor(
@@ -70,6 +76,19 @@ export class SafeDb {
   private base: ArrayBuffer | null = null;
   /** A new worker's start, while it is loading (statements wait for it, untimed by their own limit). */
   private starting: Promise<void> | null = null;
+  /** Set when a rebuild failed; nothing runs on this database after that. */
+  private brokenAfterRebuild = false;
+  /** The limit for each replayed statement during a rebuild. */
+  private readonly replayMs: number;
+
+  constructor(opts: { replayMs?: number } = {}) {
+    this.replayMs = opts.replayMs ?? DEFAULT_STATEMENT_MS * 3;
+  }
+
+  /** True once a rebuild after a timeout has failed. */
+  get broken(): boolean {
+    return this.brokenAfterRebuild;
+  }
 
   private start(): Worker {
     const w =
@@ -150,6 +169,10 @@ export class SafeDb {
     params: unknown[] | undefined,
     timeoutMs: number,
   ): Promise<Reply> {
+    if (this.brokenAfterRebuild && kind !== "close")
+      throw new DatabaseBroken(
+        "Himaya's database couldn't be rebuilt after a slow statement, so this wasn't run.",
+      );
     return this.post(await this.ready(), kind, sql, params, timeoutMs);
   }
 
@@ -184,9 +207,20 @@ export class SafeDb {
 
   /** Rebuilds the database in a fresh thread from the journal. */
   private async restart(): Promise<void> {
-    for (const sql of this.journal) {
-      const r = await this.send("exec", sql, undefined, DEFAULT_STATEMENT_MS * 3);
-      if (!r.ok) throw new Error("Could not rebuild the database after a timeout.");
+    try {
+      for (const sql of this.journal) {
+        const r = await this.send("exec", sql, undefined, this.replayMs);
+        if (!r.ok) throw new Error("a replayed statement failed");
+      }
+    } catch (e) {
+      this.brokenAfterRebuild = true;
+      const w = this.worker;
+      this.worker = null;
+      if (w) void w.terminate();
+      throw new DatabaseBroken(
+        "Himaya's database couldn't be rebuilt after a slow statement, so the rest wasn't checked.",
+        { cause: e },
+      );
     }
   }
 

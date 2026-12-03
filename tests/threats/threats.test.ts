@@ -322,7 +322,7 @@ describe("track status", () => {
   });
 
   it("a partly read schema and a host-provided login are Not fully checked", () => {
-    for (const kind of ["schema-problem", "migration-skipped"]) {
+    for (const kind of ["schema-problem", "schema-incomplete", "migration-skipped"]) {
       const s = statuses(result({ notes: [{ kind, message: "x" }] }));
       expect([kind, s["TT-07"], s["TT-02"]]).toEqual([
         kind,
