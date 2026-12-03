@@ -357,13 +357,59 @@ Where a check feeds a promise kind or a Guard red line (ACCESS-02 → `admin-onl
 ## v0.1 engine freeze (3 Dec 2026)
 
 The engine and its rules are **frozen for v0.1**: no engine or rule change after the sealed-set
-scan unless Sadiq approves it. These move to v0.2:
+scan unless Sadiq approves it.
+
+### v0.2 batch 1 (held back until after the white paper, Sadiq's decision)
+
+The first v0.2 work, before guard recognition and every other v0.2 item below. Nothing here is
+built until after the white paper. Each new check follows the usual rules: three fixture cases (detects, does not detect, fixed), a proof suite, and broken twins. The crypto map is not a check and has nothing to fix: it gets listed and not-listed fixture cases instead.
+
+- **AI retrieval ignoring which user is asking (RAG cross-user leaks):** an AI feature that pulls
+  stored documents or embeddings into its answer without limiting them to the signed-in user's
+  own (or their team's), so one user's question can surface another user's data.
+- **Card data or CVV stored:** security codes (CVV) written anywhere in the app's own database, logs or files, which is never allowed; and full card numbers stored without protection, kept as a separate, quieter case because card numbers may be stored when properly protected.
+- **CORS misconfiguration:** credentialed cross-site access (`Access-Control-Allow-Credentials: true`) together with the requester's origin echoed back, the `null` origin, or a loose allow-list, so another website can read logged-in responses.
+- **Mass assignment:** a whole request body written into a record, so a visitor can set fields
+  they shouldn't (owner, role, price, status).
+- **Server-only values set from the request:** the price, the owner, the role, the "paid" flag or
+  the account ID taken from what the browser sends instead of decided by the server.
+- **Injection checks widened to ORMs and MongoDB:** INJ-01 follows visitor text into raw-query
+  escape hatches of common ORMs (Prisma, Drizzle, Sequelize, TypeORM, Knex) and into MongoDB
+  queries built from request objects (operator injection such as a `$ne` or `$where` arriving in a
+  body).
+- **Crypto inventory (post-quantum readiness):** list every place the project itself uses RSA or
+  elliptic-curve cryptography, which a large enough quantum computer could break (and the older DSA and finite-field Diffie-Hellman, which share the weakness): JWT signing with
+  `RS*`, `PS*`, `ES*` or `EdDSA`; RSA encryption; elliptic-curve key agreement (ECDH, X25519); RSA or elliptic-curve key generation;
+  wallet and signature libraries; and TLS or SSH configuration committed to the repo. Shown as an
+  information section, **"Your crypto map"**, with each place's file and line. **Never Fix now**,
+  never a finding, never counted toward a pass or fail. It says clearly that symmetric and hash-based cryptography (AES-256, SHA-256, HMAC) is not affected in practice and needs no change, and links to the
+  NIST post-quantum standards: [NIST Post-Quantum Cryptography](https://csrc.nist.gov/projects/post-quantum-cryptography)
+  ([FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) ML-KEM,
+  [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) ML-DSA,
+  [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final) SLH-DSA). It names where to look, not
+  what to switch to: no migration advice beyond the standards. *Reason (Sadiq): the 2 December
+  2026 NSA/CISA/ONCD statement and the industry joint statement urging faster post-quantum
+  migration.*
+- **Docs note:** Himaya works alongside other guardrails (code review, platform security
+  settings, dependency scanners, a professional audit), not instead of them. Stated in the README
+  and `docs/VISION.md`.
+- **Spec Kit extension (distribution):** offer Himaya as an extension for GitHub's Spec Kit, so
+  promises and checks fit the spec-driven workflow. Publishing it is a 🔒 gate (it becomes public).
+
+**Kept as it is:** double-spend races stay an **Unconfirmed lead** in universal mode
+(`docs/UNIVERSAL.md`): timing bugs can't be reproduced reliably, so they are reported with the
+safe-fix shape and never ranked Fix now. No double-spend check in batch 1.
+
+### Then, moved from v0.1
+
+These move to v0.2, after batch 1:
 - **Guard recognition in code traces**: more of the guard forms real apps use (password helpers,
   key lookups, limits written in unusual ways), so code findings can return to Fix now. A new
   false-alarm rule only when the same form appears in at least 2 apps, always with a broken twin.
 - **AI-01 and shared edge-function helpers**: follow an AI call into a helper imported from
   `supabase/functions/_shared/`.
-- **Test speed**: the full suite takes about 4.5 minutes, over the two-minute goal.
+- **Test speed**: the full suite takes about 3 minutes 40 seconds (Dec 2026), over the two-minute
+  goal; the rest of the time is the engine's own database starts and code reading.
 - Turning a "not intended" answer into a typed promise where a kind fits.
 
 ## After v0.1 (not built now)
