@@ -58,6 +58,18 @@ export function isSensitive(ctx: ScanContext, t: TableInfo): boolean {
  * r.id = auth.uid() …)`): a match on the caller inside one checks something about the caller (a
  * role), not that the row is theirs. `(SELECT auth.uid())` reads no table and is kept.
  */
+/**
+ * A subquery that checks the caller's role (role = 'admin', is_admin) and isn't tied to the outer
+ * row (no a.col = b.col between two tables).
+ */
+export function isRoleSubquery(inner: string): boolean {
+  return (
+    /\bFROM\b/i.test(inner) &&
+    /role\w*\s*=\s*'|'\w*admin\w*'|is_admin|is_super_admin/i.test(inner) &&
+    !/\b\w+\.\w+\s*=\s*\w+\.\w+\b/.test(inner.replace(/auth\.uid\(\)/gi, "x"))
+  );
+}
+
 export function withoutTableSubqueries(e: string): string {
   let out = e;
   for (let guard = 0; guard < 20; guard++) {
@@ -76,27 +88,58 @@ export function withoutTableSubqueries(e: string): string {
     const inner = out.slice(m.index, end + 1);
     // Only a check on the caller's role (role = 'admin', is_admin) that isn't tied to the outer
     // row (no a.col = b.col between two tables) is set aside; anything else stays and counts.
-    const roleCheck =
-      /\bFROM\b/i.test(inner) &&
-      /role\w*\s*=\s*'|'\w*admin\w*'|is_admin|is_super_admin/i.test(inner) &&
-      !/\b\w+\.\w+\s*=\s*\w+\.\w+\b/.test(inner.replace(/auth\.uid\(\)/gi, "x"));
-    out = roleCheck
+    out = isRoleSubquery(inner)
       ? out.slice(0, m.index) + "(subquery)" + out.slice(end + 1)
       : out.slice(0, m.index) + inner.replace(/^\(\s*SELECT\b/i, "(") + out.slice(end + 1);
   }
   return out;
 }
 
-export function pinsOwner(expr: string | null, owners: readonly string[]): boolean {
-  const e = withoutTableSubqueries(norm(expr))
+const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The policy text as pinsOwner reads it: role subqueries set aside, casts and brackets dropped. */
+function ownerText(expr: string | null): string {
+  return withoutTableSubqueries(norm(expr))
     .replace(/::(text|uuid|character varying)/g, "")
     .replace(/\(([a-z_.]+)\)/gi, "$1");
-  if (/\bOR\b/i.test(e)) return false;
-  return owners.some((o) =>
-    new RegExp(
-      `\\b(\\w+\\.)?${o}\\s*=\\s*auth\\.uid\\(\\)|auth\\.uid\\(\\)\\s*=\\s*(\\w+\\.)?${o}\\b`,
-    ).test(e),
-  );
+}
+
+/** `[alias.]owner = auth.uid()`, either way round, somewhere in the text. */
+function ownerMatch(owners: readonly string[], whole: boolean): RegExp[] {
+  return owners.map((o) => {
+    const col = `(\\w+\\.)?${escapeRe(o)}`;
+    return whole
+      ? new RegExp(`^${col}\\s*=\\s*auth\\.uid\\(\\)$|^auth\\.uid\\(\\)\\s*=\\s*${col}$`)
+      : new RegExp(`\\b${col}\\s*=\\s*auth\\.uid\\(\\)|auth\\.uid\\(\\)\\s*=\\s*${col}\\b`);
+  });
+}
+
+/**
+ * Only the signed-in owner's rows pass: one whole top-level AND part is `owner = auth.uid()`
+ * (ORs in the other parts don't matter: every row must still pass that part, and a visitor has no
+ * user ID). Otherwise an owner match anywhere counts only when nothing can turn it around or
+ * around it: no OR, NOT, CASE, IS (TRUE, NULL, DISTINCT …), COALESCE, NULLIF, not-equal or
+ * comparison with true or false.
+ */
+export function pinsOwner(expr: string | null, owners: readonly string[]): boolean {
+  const e = ownerText(expr);
+  const whole = ownerMatch(owners, true);
+  if (splitTop(stripOuter(e), "AND").some((part) => whole.some((re) => re.test(stripOuter(part)))))
+    return true;
+  if (/\bOR\b|\bCASE\b|\bNOT\b|\bIS\b|\bCOALESCE\b|\bNULLIF\b|<>|!=|=\s*(true|false)\b/i.test(e))
+    return false;
+  return ownerMatch(owners, false).some((re) => re.test(e));
+}
+
+/**
+ * The owner can get through (whether or not others can too): an owner match anywhere, not under
+ * NOT. For "the owner may update this row" (DATA-04, DATA-02 rule 4), where a wider rule must
+ * still count as the owner's.
+ */
+export function ownerCanPass(expr: string | null, owners: readonly string[]): boolean {
+  const e = ownerText(expr);
+  if (/\bNOT\b(?!\s+NULL\b)/i.test(e.replace(/\bIS\s+NOT\b/gi, "IS"))) return false;
+  return ownerMatch(owners, false).some((re) => re.test(e));
 }
 
 /**
@@ -112,11 +155,16 @@ export function stripOuter(t: string): string {
   for (;;) {
     if (!out.startsWith("(") || !out.endsWith(")")) return out;
     let depth = 0;
+    let quote = false;
     for (let i = 0; i < out.length - 1; i++) {
+      // Brackets inside a quoted string ('(' or ':(') are text, not structure.
+      if (out[i] === "'") quote = !quote;
+      if (quote) continue;
       if (out[i] === "(") depth++;
       else if (out[i] === ")") depth--;
-      if (depth === 0) return out;
+      if (depth <= 0) return out;
     }
+    if (quote) return out;
     out = out.slice(1, -1).trim();
   }
 }
@@ -138,7 +186,10 @@ export function splitTop(t: string, word: "AND" | "OR"): string[] {
       out.push(t.slice(start, i));
       start = i + word.length + 1;
     }
+    // Unbalanced brackets: the structure can't be read, so the text stays one part.
+    if (depth < 0) return [stripOuter(t.trim())];
   }
+  if (depth !== 0 || quote) return [stripOuter(t.trim())];
   out.push(t.slice(start));
   return out.map((p) => stripOuter(p.trim()));
 }
@@ -162,7 +213,16 @@ export function roleGated(expr: string | null): boolean {
   const adminCheck =
     /^([\w.]*\.)?(is|has)_?(super_?)?(admin|staff|moderator|manager)\w*\s*\(\s*\)$/i;
   const permissive = /not|ban|block|guest|anon|public|visitor|everyone|any/i;
-  return splitTop(e, "AND").some((p) => {
+  // `auth.uid() IN (SELECT …)`: a visitor has no user ID, so it is never in any list.
+  // Only when the list is a role check (staff, admins): any other list (every profile, every
+  // customer who ordered) can hold every signed-in user.
+  const callerInList = (p: string) => {
+    const m = /^auth\.uid\(\)\s+IN\s+(\(\s*SELECT\b[^]*\))$/i.exec(p);
+    return !!m && stripOuter(m[1] ?? "") !== (m[1] ?? "") && isRoleSubquery(m[1] ?? "");
+  };
+  return splitTop(e, "AND").some((part) => {
+    const p = stripOuter(part);
+    if (callerInList(p)) return true;
     const m = handedCaller.exec(p) ?? adminCheck.exec(p);
     const name = (p.split("(")[0] ?? "").split(".").pop() ?? "";
     return !!m && !permissive.test(name);

@@ -19,6 +19,7 @@ import {
   norm,
   ownerColumns,
   pinsOwner,
+  ownerCanPass,
   roleGated,
   staffOnlyGate,
   hasPersonalColumns,
@@ -246,7 +247,10 @@ function policyReasons(ctx: ScanContext, t: TableInfo, p: PolicyInfo): Reason[] 
   if (
     (p.cmd === "UPDATE" || p.cmd === "ALL") &&
     owners.length &&
-    pinsOwner(p.qual, owners) &&
+    // The owner can update the row (CASE and the like included); an OR in the row filter is left
+    // to the other rules, as before.
+    ownerCanPass(p.qual, owners) &&
+    !/\bOR\b/i.test(norm(p.qual)) &&
     !reasons.some((r) => r.rule === 1)
   ) {
     const effectiveCheck = p.withCheck ?? p.qual;
@@ -593,7 +597,7 @@ export const data04: Check = {
             p.table === t.name &&
             (p.cmd === "UPDATE" || p.cmd === "ALL") &&
             (p.roles.includes("authenticated") || p.roles.includes("public")) &&
-            (pinsOwner(p.qual, owners) || norm(p.qual) === "true"),
+            (ownerCanPass(p.qual, owners) || norm(p.qual) === "true"),
         );
       if (!ownerUpdates.length) continue;
       // Guard triggers: BEFORE … UPDATE triggers whose function compares NEW.col with OLD.col

@@ -62,7 +62,7 @@ export const DATA_SEVERITY = {
   noRoleButRole:
     "The rule names no role, but only lets signed-in users with a role through (an admin check), so visitors get nothing.",
   noRoleButOwner:
-    "The rule names no role, but only matches the signed-in owner's rows, so visitors get nothing.",
+    "The rule names no role, but only matches rows tied to the signed-in user, so visitors get nothing.",
   notReachable: "The table isn't reachable through the API (its privileges are revoked).",
 };
 

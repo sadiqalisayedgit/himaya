@@ -2231,6 +2231,72 @@ end; $$;
       expect(sevOf(r, "DATA-05", `function ${name}()`), name).not.toBe("low");
   }, 60_000);
 
+  it("DATA-02: a no-role rule whose top-level AND part is owner = auth.uid() is smaller (visitors get nothing), even with an OR elsewhere; an OR at the top or a NOT isn't", async () => {
+    const insertRule = (name: string, check: string) =>
+      `create policy "${name}" on public.profiles for insert with check (${check});\n`;
+    const r = await project(
+      {
+        "supabase/migrations/20260101000000_p.sql": `${PROFILES}
+${insertRule("own insert", "auth.uid() = id and (is_admin = false or auth.uid() in (select id from public.profiles where is_admin = true))")}
+${insertRule("own or plain", "auth.uid() = id or is_admin = false")}
+${insertRule("not owner", "not (auth.uid() = id) and is_admin = false")}
+create policy "admins update" on public.profiles for update using (auth.uid() in (select id from public.profiles where is_admin = true));
+create policy "admins or anyone" on public.profiles for delete using (auth.uid() in (select id from public.profiles where is_admin = true) or username is not null);
+create policy "not admins" on public.profiles for delete using (not (auth.uid() in (select id from public.profiles where is_admin = true)));
+`,
+      },
+      ["DATA-02"],
+    );
+    const sev = (rule: string) =>
+      all(r).find((f) => f.checkId === "DATA-02" && f.explanation.includes(`"${rule}"`))?.severity;
+    expect(sev("own insert")).toBe("medium");
+    expect(sev("admins update")).toBe("medium");
+    for (const rule of ["own or plain", "not owner", "admins or anyone", "not admins"]) {
+      expect(sev(rule), rule).toBeDefined();
+      expect(sev(rule), rule).not.toBe("medium");
+    }
+  }, 60_000);
+
+  it("owner and admin rules, broken twins from the second review: quoted brackets, any signed-in list, owner checks turned around, and CASE still counting as the owner's update", async () => {
+    const r = await project(
+      {
+        "supabase/migrations/20260101000000_p.sql": `${PROFILES}
+create policy "quoted bracket" on public.profiles for select using (username = ':(' or (is_admin and auth.uid() = id));
+create policy "any profile" on public.profiles for delete using (auth.uid() in (select p.id from public.profiles p));
+create policy "not true" on public.profiles for delete using ((auth.uid() = id) is not true);
+create policy "coalesced" on public.profiles for delete using (coalesce(auth.uid() = id, true));
+create table public.notes2 (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users (id), body text);
+alter table public.notes2 enable row level security;
+create policy "notes2 own update" on public.notes2 for update to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id and (body is null or body <> ''));
+`,
+      },
+      ["DATA-02"],
+    );
+    const sev = (rule: string) =>
+      all(r).find((f) => f.checkId === "DATA-02" && f.explanation.includes(`"${rule}"`))?.severity;
+    for (const rule of ["quoted bracket", "any profile", "not true", "coalesced"]) {
+      expect(sev(rule), rule).toBeDefined();
+      expect(sev(rule), rule).not.toBe("medium");
+      expect(sev(rule), rule).not.toBe("low");
+    }
+    // The write check keeps the owner as a top-level AND part: the row can't be handed away.
+    expect(
+      all(r).filter(
+        (f) => f.checkId === "DATA-02" && f.explanation.includes('"notes2 own update"'),
+      ),
+    ).toEqual([]);
+    // A row filter written with CASE still lets the owner update their row, so is_admin is open.
+    const caseRule = await project(
+      {
+        "supabase/migrations/20260101000000_p.sql": `${PROFILES}
+create policy "case update" on public.profiles for update to authenticated using (case when username is null then false else auth.uid() = id end) with check (username is not null);
+`,
+      },
+      ["DATA-04"],
+    );
+    expect(all(caseRule).filter((f) => f.checkId === "DATA-04").length).toBe(1);
+  }, 90_000);
+
   it("DATA-05 broken twins from review: unexamined or extra writes, own-row escalation, loose caller tests, reads behind a write, comma joins and restrictive rules", async () => {
     const fn = (name: string, returns: string, body: string, args = "p_id uuid") =>
       `create or replace function ${name}(${args}) returns ${returns} language plpgsql security definer set search_path = public as $$\nbegin\n${body}\nend; $$;\n`;
