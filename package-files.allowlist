@@ -4,6 +4,7 @@ CHANGELOG.md
 LICENSE
 README.md
 SECURITY.md
+PRIVACY.md
 agent/AGENTS.section.md
 agent/skill/SKILL.md
 dist/ci/codeowners.js
@@ -15,6 +16,7 @@ dist/cli/args.js
 dist/cli/ci.js
 dist/cli/diff.js
 dist/cli/explain.js
+dist/cli/feedback.js
 dist/cli/fix.js
 dist/cli/history.js
 dist/cli/hunt.js
@@ -29,6 +31,7 @@ dist/cli/watch.js
 dist/copy/checks.js
 dist/copy/ci.js
 dist/copy/data.js
+dist/copy/feedback.js
 dist/copy/fix-steps.js
 dist/copy/fixes.js
 dist/copy/guard.js

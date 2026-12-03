@@ -1,6 +1,6 @@
 {
   "name": "himaya",
-  "version": "0.1.0",
+  "version": "0.1.0-preview",
   "description": "A security chief for vibe-coded apps: checks your promises, finds the weaknesses that matter, and tests every fix against attack suites.",
   "license": "Apache-2.0",
   "repository": {
@@ -26,6 +26,7 @@
     "README.md",
     "LICENSE",
     "SECURITY.md",
+    "PRIVACY.md",
     "CHANGELOG.md"
   ],
   "scripts": {

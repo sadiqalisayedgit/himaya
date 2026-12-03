@@ -5,6 +5,48 @@ docs on 1 Dec 2026 (trusted publishers, last edited 6 Oct 2026; staged publishin
 two-factor authentication, 10 Sep 2026). npm changes its screens: if a label differs, follow npm's
 page.
 
+## v0.1.0-preview: the minimum steps (Sadiq)
+
+Everything else is ready: the package (`himaya` 0.1.0-preview, 195 files, about 500 kB), the
+workflow, and the checks. These are the only steps that need you. Each **bold** item is a click or
+a choice; nothing happens without your yes in chat first.
+
+**Order matters:** npm adds provenance only for packages built from a **public** repository, and
+GitHub's free plan offers the approval step (required reviewers) only on public repositories. So the
+repository goes public first, then the package is published a few minutes later.
+
+1. **GitHub passkey** (if not done): profile picture → **Settings** → **Password and
+   authentication** → **Passkeys** → **Add a passkey** → Touch ID.
+2. **npm account with two-factor login:** npmjs.com → **Sign Up** (username, email, password; npm
+   emails you a code) → profile picture → **Account** → **Enable 2FA** → **Security key** → Touch ID
+   → save the recovery codes somewhere other than this Mac.
+3. **Say yes in chat** to making the repository public. Claude Code then makes it public, turns on
+   private vulnerability reporting, and sets branch protection (section 3 below).
+4. **Release environment:** repository → **Settings** → **Environments** → **New environment** →
+   `npm-release` → tick **Required reviewers** → add yourself → **Save protection rules**.
+5. **One-day npm token, for the very first version only** (npm can't connect trusted publishing to
+   a name that has never been published): npmjs.com → profile picture → **Access Tokens** →
+   **Generate New Token** → **Granular Access Token** → name `himaya-first-publish` → **Expiration:
+   1 day** → **Packages and scopes: Read and write**, **All packages** → if npm shows **Bypass two-factor
+   authentication**, tick it (the workflow can't type a code) → **Generate token** → copy it. Then repository → **Settings** → **Environments** → `npm-release` → **Add environment
+   secret** → name `NPM_TOKEN` → paste → **Add secret**. Claude Code never sees or handles it.
+6. **Say yes in chat** to publishing. Claude Code opens the release pull request (removes
+   `"private": true`), and after it merges pushes the tag `v0.1.0-preview`.
+7. **Approve the release:** repository → **Actions** → the Release run → **Review deployments** →
+   tick `npm-release` → **Approve and deploy**.
+8. **Straight after it publishes:** npmjs.com → **Packages** → `himaya` → **Settings** → **Trusted
+   publishing** → **GitHub Actions** → `sadiqalisayedgit` / `himaya` / `release.yml` /
+   `npm-release` → **Save**. Then **Publishing access** → **Require two-factor authentication and
+   disallow tokens** → **Update Package Settings**. Then delete the token (**Access Tokens** → the
+   token → **Delete**) and the `NPM_TOKEN` secret (environment → the secret → **Remove**). Claude
+   Code then opens a pull request that removes the `NODE_AUTH_TOKEN` line from `release.yml`.
+
+After step 8 no npm token exists anywhere, and every later release goes through trusted publishing.
+
+**`--tag latest`:** the workflow publishes every version, pre-releases included, as `latest`, so
+`npx himaya` finds the preview. Once a stable version exists, a later pre-release must be published
+under another tag (`next`): change the workflow first.
+
 ## How a release works
 
 1. A pull request bumps the version in `package.json`, `package-lock.json` and `src/version.ts`, and
@@ -12,7 +54,7 @@ page.
    `package.json` (it stops any accidental publish until then), only after Sadiq says yes. CI runs the release guards: no install scripts, package contents
    exactly as `package-files.allowlist`, every workflow pinned with minimum permissions, no invisible
    characters.
-2. After it merges, a version tag (`v0.1.0`) is pushed on `main`.
+2. After it merges, a version tag (`v0.1.0-preview`) is pushed on `main`.
 3. `.github/workflows/release.yml` checks that the tag is on `main` and matches the version, runs
    every check again, then **waits** in the `npm-release` environment.
 4. Sadiq approves the waiting job in GitHub (Actions → the run → **Review deployments** → tick
@@ -87,10 +129,10 @@ keeps working; any stolen token can't publish.
 **The very first version.** npm's trusted-publishing page describes settings for a package that
 already exists and doesn't say whether one can be connected before its first version. If npm lets
 you open settings for `himaya` before it exists, follow step 4 as written. If it doesn't, the
-first version still goes out through this workflow, with provenance: you'd make a short-lived npm
-access token limited to publishing, Claude Code would add it to the `npm-release` environment only
-for that one run, and you'd delete the token straight after, then connect trusted publishing for
-every later release. Claude Code will ask before any of this; nothing is published without your
+first version still goes out through this workflow, with provenance: you make a one-day npm
+access token and add it to the `npm-release` environment yourself (steps 5 and 8 above; Claude Code
+never sees it), and delete it straight after, then connect trusted publishing for every later
+release. Claude Code will ask before any of this; nothing is published without your
 yes. Publishing from a laptop isn't an option, because that version would have no provenance.
 
 ## Checking a release

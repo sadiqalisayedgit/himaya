@@ -1,5 +1,8 @@
 # Himaya
 
+> [!IMPORTANT]
+> **Preview.** On 40 apps it had never seen, 8 of 10 Fix now items were real and 17 of 22 questions were useful. Missed problems were not measured. A clean scan does not mean your app is safe.
+
 **A security chief for any codebase, in any language: the control layer for the AI agents that write your code.** Say in plain English what your app must always or never do. Himaya checks those promises against every version of your code, stops your coding agent writing the worst mistakes, sets tripwires for attack bots, finds the weaknesses that matter for *your* app, writes the fixes, tests each one against a suite of attacks (including ones the fixer never saw), and opens a pull request for you to approve.
 
 > AI attack tools now let anyone attack in plain English. Himaya lets anyone defend in plain English.
@@ -8,7 +11,7 @@
 
 *Runs on your machine. Sends nothing anywhere unless you add `--online`. Needs no API key.*
 
-> **Status:** v0.1.0, the first release. Expect rough edges, and please report problems privately as [SECURITY.md](SECURITY.md) describes.
+> **Status:** v0.1.0-preview, a public preview. The numbers above come from sealed test sets judged by independent AI reviewers ([docs/PRECISION.md](docs/PRECISION.md) has every count, including the pass mark the last set failed). Only app owners can say whether a finding is really right, so please tell us: [Quick start](docs/preview-kit/QUICKSTART.md) · [Privacy](PRIVACY.md) · problems in Himaya itself go privately through [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -19,6 +22,16 @@ Apps built with Claude Code, Cursor, Lovable or Bolt ship fast, and often ship w
 In 2026, AI attack frameworks sweep apps for exactly these mistakes, turn security patches into working exploits within hours, and increasingly go after the developer's own coding agent. Scanners give you forty findings. You ignore all forty and ship. Himaya tells you the three that will actually hurt *this* app, fixes them, and tests each fix against attacks it was never shown.
 
 ## Quick start
+
+Scan your app (nothing is installed into it, and nothing leaves your machine):
+
+```bash
+npx himaya scan path/to/your-app
+```
+
+Then, if you like, tell us whether it was right: `npx himaya feedback path/to/your-app` prints a blank sheet with counts only, for the [issue forms](https://github.com/sadiqalisayedgit/himaya/issues/new/choose). Nothing is sent automatically.
+
+To set Himaya up for your coding agent:
 
 ```bash
 npx himaya init

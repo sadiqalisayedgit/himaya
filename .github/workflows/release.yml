@@ -1,12 +1,14 @@
 # Publishes Himaya to npm (SELF-DEFENCE §2). It runs only when a version tag (v1.2.3) is pushed,
 # checks everything again, then waits in the protected "npm-release" environment until Sadiq
-# approves. Publishing uses npm trusted publishing (OIDC): no npm token is stored anywhere, and
-# npm adds provenance so anyone can check the package was built from this repo.
+# approves. Publishing uses npm trusted publishing (OIDC), and npm adds provenance so anyone can
+# check the package was built from this repo. Only the very first version uses a one-day token
+# (docs/RELEASE.md); after it, no npm token is stored anywhere.
 name: Release
 
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    # A release (v1.2.3) or a pre-release (v0.1.0-preview).
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"]
 
 permissions:
   contents: read
@@ -51,7 +53,7 @@ jobs:
     environment: npm-release
     permissions:
       contents: read
-      id-token: write # lets npm confirm this workflow is who it says it is; no token is stored
+      id-token: write # lets npm confirm this workflow is who it says it is
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,4 +68,12 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: node dist/scripts/release-guards.js
-      - run: npm publish --provenance --access public --ignore-scripts
+      # --tag latest: a pre-release is otherwise published without the tag `npx himaya` looks for.
+      # Right while every version is a preview; change it before a later pre-release sits beside a
+      # stable version (docs/RELEASE.md).
+      # npm uses trusted publishing (OIDC) when it is connected. Only the very first version, before
+      # npm lets a package be connected, uses a one-day token Sadiq adds to this environment as
+      # NPM_TOKEN and deletes straight after (docs/RELEASE.md). Later releases have no token.
+      - run: npm publish --provenance --access public --ignore-scripts --tag latest
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
