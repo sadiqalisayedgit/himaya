@@ -28,4 +28,7 @@ jobs:
       - run: npm run build
       - name: Release guards (no install scripts, package allow-list, pinned workflows, no invisible characters)
         run: node dist/scripts/release-guards.js
-      - run: npm test
+      # npm test under a watchdog: a hang prints every process's stack and fails the step, instead of
+      # the job hitting its time limit and losing its log.
+      - name: npm test (with a hang watchdog)
+        run: node dist/scripts/test-watchdog.js

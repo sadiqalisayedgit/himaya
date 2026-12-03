@@ -266,7 +266,7 @@ Everything below was measured on the development machine, an Intel MacBook Air (
 
 ### 11.1 Automated tests
 
-- **805 tests in 61 files**, passing on the development machine and in GitHub CI on Node 22 and 24. They include the three fixture cases for every check (it fires on a weak app, stays silent on a safe look-alike, and stops firing after its fix), the attack suite of every fix (each shown to succeed before the fix and be blocked after it), weak-fix tests (fixes that look right but leave a variant open must be rejected), **broken twins** for every false-alarm rule (a look-alike that is really weak, which must still be caught), and abuse tests for Guard, the CI gate and the universal loop's safety rules.
+- **808 tests in 62 files**, passing on the development machine and in GitHub CI on Node 22 and 24. They include the three fixture cases for every check (it fires on a weak app, stays silent on a safe look-alike, and stops firing after its fix), the attack suite of every fix (each shown to succeed before the fix and be blocked after it), weak-fix tests (fixes that look right but leave a variant open must be rejected), **broken twins** for every false-alarm rule (a look-alike that is really weak, which must still be caught), and abuse tests for Guard, the CI gate and the universal loop's safety rules.
 - **12 fixture applications** with planted, tagged weaknesses, including a Python API and a plain Node API to show the core is language-independent. Planted agent configs are stored under inert names and become live only inside temporary test folders.
 
 ### 11.2 Recorded scenarios
