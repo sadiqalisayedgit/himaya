@@ -3,7 +3,14 @@
  * WebAssembly) and asking Postgres itself (ARCHITECTURE: Reading the database schema). Nothing
  * here touches the network or the host filesystem beyond reading the migration files.
  */
-import { DatabaseBroken, DbError, SafeDb, StatementTimeout } from "./safe-db.js";
+import {
+  DatabaseBroken,
+  DbError,
+  EngineStartFailed,
+  SafeDb,
+  StatementTimeout,
+  WorkerStopped,
+} from "./safe-db.js";
 import { SUPABASE_SHIM_SQL } from "./supabase-shim.js";
 import { splitSql, type SqlStatement } from "./sql-split.js";
 import { oneLine } from "./text.js";
@@ -78,7 +85,11 @@ export type TriggerInfo = {
   definition: string;
 };
 export type LocatedStatement = SqlStatement & { file: string };
-export type SkippedStatement = { file: string; line: number; reason: string };
+/** The reason given when the migrations' time ran out (the scan reports it as a time limit). */
+export const MIGRATION_TIME_LIMIT = "Time limit reached; the rest of the migrations were skipped.";
+
+/** `himaya` is set when Himaya's own database failed (not the app's SQL), so the gate must block. */
+export type SkippedStatement = { file: string; line: number; reason: string; himaya?: boolean };
 
 export type Schema = {
   db: SafeDb;
@@ -132,7 +143,16 @@ const strArr = (v: unknown): string[] =>
 const TRANSACTION_CONTROL =
   /^(begin|commit|end|rollback|abort|start\s+transaction|savepoint|release)\b/i;
 
+/** Himaya's own database failing, as opposed to the app's SQL failing or running too long. */
+function himayaFailed(e: unknown): boolean {
+  return (
+    e instanceof WorkerStopped || e instanceof DatabaseBroken || e instanceof EngineStartFailed
+  );
+}
+
 function reason(e: unknown): string {
+  if (himayaFailed(e))
+    return `Himaya's own database stopped, so this statement wasn't applied (${oneLine(e instanceof Error ? e.message : "", 100)})`;
   if (e instanceof StatementTimeout) return `took too long and was stopped (${e.message})`;
   return oneLine(e instanceof Error ? e.message : "could not run", 140);
 }
@@ -142,32 +162,49 @@ async function applyMigration(
   db: SafeDb,
   file: MigrationFile,
   skipped: SkippedStatement[],
-  deadline: number,
+  budget: MigrationBudget,
   statementMs: number,
 ): Promise<LocatedStatement[]> {
   const statements = splitSql(file.text).map((s) => ({ ...s, file: file.path }));
   if (db.broken) return statements;
+  // No migration starts once the time is up, so a run of slow files can't run on unbounded.
+  const first = statements.find((st) => !TRANSACTION_CONTROL.test(st.text));
+  if (Date.now() > budget.deadline) {
+    if (first) skipped.push({ file: file.path, line: first.line, reason: MIGRATION_TIME_LIMIT });
+    return statements;
+  }
   try {
     await db.exec(file.text, { remember: true, timeoutMs: statementMs * 2 });
     return statements;
-  } catch {
+  } catch (e) {
     // The file ran as one implicit transaction and was rolled back (or was stopped).
     await db.exec("rollback").catch(() => undefined);
+    // A whole file that ran out of time on a busy machine mustn't use up the time left for
+    // applying it statement by statement: once per load, that gets at least one statement's limit.
+    if (e instanceof StatementTimeout && !budget.extended) {
+      budget.extended = true;
+      budget.deadline = Math.max(budget.deadline, Date.now() + statementMs);
+    }
   }
   for (const st of statements) {
     if (TRANSACTION_CONTROL.test(st.text)) continue;
-    if (Date.now() > deadline) {
+    if (Date.now() > budget.deadline) {
       skipped.push({
         file: file.path,
         line: st.line,
-        reason: "Time limit reached; the rest of the migrations were skipped.",
+        reason: MIGRATION_TIME_LIMIT,
       });
       break;
     }
     try {
       await db.exec(st.text, { remember: true, timeoutMs: statementMs });
     } catch (e) {
-      skipped.push({ file: file.path, line: st.line, reason: reason(e) });
+      skipped.push({
+        file: file.path,
+        line: st.line,
+        reason: reason(e),
+        ...(himayaFailed(e) ? { himaya: true } : {}),
+      });
       if (db.broken) break;
       await db.exec("rollback").catch(() => undefined);
     }
@@ -221,6 +258,9 @@ export function catalogReader(db: CatalogDb, problems: string[], incomplete: str
   return { rows, privilege };
 }
 
+/** When applying migrations must stop, and whether a slow whole file has already extended it. */
+type MigrationBudget = { deadline: number; extended: boolean };
+
 export type LoadOptions = { timeLimitMs?: number; statementMs?: number };
 
 export async function loadSchema(
@@ -231,11 +271,13 @@ export async function loadSchema(
   const statementMs = opts.statementMs ?? 10_000;
   const db = new SafeDb();
   await db.useBase(SUPABASE_SHIM_SQL);
-  const deadline = Date.now() + timeLimitMs;
+  // Loading the engine is Himaya's own start-up, not the app's: the migrations' time starts after.
+  await db.open();
+  const budget: MigrationBudget = { deadline: Date.now() + timeLimitMs, extended: false };
   const skipped: SkippedStatement[] = [];
   const statements: LocatedStatement[] = [];
   for (const m of migrations)
-    statements.push(...(await applyMigration(db, m, skipped, deadline, statementMs)));
+    statements.push(...(await applyMigration(db, m, skipped, budget, statementMs)));
   // A rebuild that failed leaves a database without the app's migrations: say so, read nothing.
   if (db.broken) {
     await db.close();

@@ -20,6 +20,12 @@ setFlagsFromString("--no-wasm-code-gc");
 
 export class StatementTimeout extends Error {}
 
+/**
+ * The database thread stopped without answering (it crashed or was stopped by the system). Handled
+ * like a timeout: the database is rebuilt from its journal before anything else runs.
+ */
+export class WorkerStopped extends StatementTimeout {}
+
 /** Himaya's own database engine didn't start: no statement of the app's ran, and none is retried. */
 export class EngineStartFailed extends Error {}
 
@@ -87,6 +93,8 @@ export class SafeDb {
   private base: ArrayBuffer | null = null;
   /** A new worker's start, while it is loading (statements wait for it, untimed by their own limit). */
   private starting: Promise<void> | null = null;
+  /** The rebuild in progress after a timeout, if any. */
+  private restarting: Promise<void> | null = null;
   /** Set when a rebuild failed; nothing runs on this database after that. */
   private brokenAfterRebuild = false;
   /** The limit for each replayed statement during a rebuild. */
@@ -102,9 +110,13 @@ export class SafeDb {
   }
 
   private start(): Worker {
+    let reused = idle.pop();
+    // An idle thread that has stopped since is dropped (its exit listener normally removes it).
+    while (reused && reused.threadId === -1) reused = idle.pop();
     const w =
-      idle.pop() ??
+      reused ??
       new Worker(workerUrl(), emptySnapshot ? { workerData: { snapshot: emptySnapshot } } : {});
+    w.removeAllListeners("exit");
     w.on("message", (r: Reply) => {
       if (r.id === 0) {
         if (r.snapshot instanceof ArrayBuffer) emptySnapshot ??= r.snapshot;
@@ -116,9 +128,22 @@ export class SafeDb {
         p.resolve(r);
       }
     });
+    // A thread that crashes (an uncaught error, out of memory) is handled like one that stops:
+    // its statements fail as WorkerStopped, so the database is rebuilt before anything else runs.
     w.on("error", (e) => {
       if (this.worker === w) this.worker = null;
-      for (const p of this.pending.values()) p.reject(e);
+      void w.terminate();
+      for (const p of this.pending.values())
+        p.reject(new WorkerStopped("Himaya's database thread stopped unexpectedly.", { cause: e }));
+      this.pending.clear();
+    });
+    // A thread that stops while statements wait would otherwise leave them waiting out their
+    // whole time limit; they fail at once instead, and the database is rebuilt.
+    w.on("exit", () => {
+      if (this.worker !== w) return;
+      this.worker = null;
+      for (const p of this.pending.values())
+        p.reject(new WorkerStopped("Himaya's database thread stopped unexpectedly."));
       this.pending.clear();
     });
     w.unref();
@@ -144,6 +169,16 @@ export class SafeDb {
     const r = await this.send("dump", "", undefined, timeoutMs);
     if (r.ok && r.snapshot instanceof ArrayBuffer && !baseSnapshots.has(setupSql))
       baseSnapshots.set(setupSql, r.snapshot);
+  }
+
+  /**
+   * Starts the database engine and opens the database now (statements otherwise start it on first
+   * use), so that a caller's own time budget doesn't include loading the engine.
+   */
+  async open(): Promise<void> {
+    if (this.brokenAfterRebuild)
+      throw new DatabaseBroken("Himaya's database couldn't be rebuilt, so this wasn't run.");
+    await this.ready();
   }
 
   /** A worker that has loaded the database engine and opened its database. */
@@ -217,7 +252,15 @@ export class SafeDb {
   }
 
   /** Rebuilds the database in a fresh thread from the journal. */
-  private async restart(): Promise<void> {
+  private restart(): Promise<void> {
+    // One rebuild at a time: statements that fail together all wait for the same one.
+    this.restarting ??= this.rebuild().finally(() => {
+      this.restarting = null;
+    });
+    return this.restarting;
+  }
+
+  private async rebuild(): Promise<void> {
     try {
       for (const sql of this.journal) {
         const r = await this.send("exec", sql, undefined, this.replayMs);
@@ -277,7 +320,13 @@ export class SafeDb {
     this.worker = null;
     w.removeAllListeners("message");
     w.removeAllListeners("error");
-    if (closed && idle.length < MAX_IDLE) idle.push(w);
-    else await w.terminate();
+    w.removeAllListeners("exit");
+    if (closed && idle.length < MAX_IDLE) {
+      idle.push(w);
+      w.once("exit", () => {
+        const i = idle.indexOf(w);
+        if (i !== -1) idle.splice(i, 1);
+      });
+    } else await w.terminate();
   }
 }

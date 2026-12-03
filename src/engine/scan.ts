@@ -3,11 +3,11 @@ import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "nod
 import { join, relative, resolve, isAbsolute } from "node:path";
 import { isRecord, parseJsonc } from "./configs.js";
 import { hasGuard } from "../guard/install.js";
-import { createTextReader, walkProject, type ProjectFile } from "./files.js";
+import { createTextReader, walkProject, type ProjectFile, type ScanNote } from "./files.js";
 import { discover, describeStack } from "./discover.js";
 import { loadProfile } from "./profile.js";
 import { buildCodeModel, type CodeModel } from "./project.js";
-import { loadSchema, type Schema } from "./schema.js";
+import { loadSchema, MIGRATION_TIME_LIMIT, type Schema } from "./schema.js";
 import type { ScanContext, ScanOptions } from "./context.js";
 import type { Finding } from "./finding.js";
 import type { PackRun } from "./packs.js";
@@ -242,15 +242,7 @@ export function createContext(
         if (migrations.length === 0) return null;
         try {
           const schema = await loadSchema(migrations);
-          for (const s of schema.skipped) {
-            notes.push({
-              kind: "migration-skipped",
-              message: `A migration statement was skipped: ${s.reason}`,
-              file: `${s.file}:${s.line}`,
-            });
-          }
-          for (const p of schema.problems) notes.push({ kind: "schema-problem", message: p });
-          for (const p of schema.incomplete) notes.push({ kind: "schema-incomplete", message: p });
+          notes.push(...schemaNotes(schema));
           return schema;
         } catch (e) {
           notes.push({
@@ -273,6 +265,34 @@ export function createContext(
       }
     },
   };
+}
+
+/**
+ * The notes a loaded schema adds to the scan. Migrations cut short by their time limit also add a
+ * "time-limit" note: the database checks saw only part of the app, so the CI gate must not pass.
+ */
+export function schemaNotes(
+  schema: Pick<Schema, "skipped" | "problems" | "incomplete">,
+): ScanNote[] {
+  const out: ScanNote[] = schema.skipped.map((s) => ({
+    kind: "migration-skipped",
+    message: `A migration statement was skipped: ${s.reason}`,
+    file: `${s.file}:${s.line}`,
+  }));
+  if (schema.skipped.some((s) => s.reason === MIGRATION_TIME_LIMIT))
+    out.push({
+      kind: "time-limit",
+      message: "Migration time limit reached; the database checks saw only part of the schema.",
+    });
+  if (schema.skipped.some((s) => s.himaya))
+    out.push({
+      kind: "schema-incomplete",
+      message:
+        "Himaya's own database stopped while applying migrations; the database checks saw only part of the schema.",
+    });
+  for (const p of schema.problems) out.push({ kind: "schema-problem", message: p });
+  for (const p of schema.incomplete) out.push({ kind: "schema-incomplete", message: p });
+  return out;
 }
 
 function openForFixNow(root: string, items: readonly RankedItem[]): Record<string, OpenFor> {
