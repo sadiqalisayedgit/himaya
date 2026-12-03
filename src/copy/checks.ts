@@ -503,6 +503,8 @@ export const AGENT_TEXT = {
     `The MCP server "${name}" is pinned but not listed in himaya.md (allowed_extensions) or the README, so nobody can tell why it's there.`,
   skillOrigin: (name: string) =>
     `The skill "${name}" doesn't say where it came from (no source in its SKILL.md, not in allowed_extensions or the README).`,
+  escapeOnly:
+    "each one is a single zero-width space breaking a markdown code fence or a comment end, a common way to stop it ending early; check the lines after it are what they look like",
   invisible: (count: number, codes: string) =>
     `This file holds ${count} invisible character${count === 1 ? "" : "s"} (${codes}) that AI tools read but people can't see.`,
   plantedSuppress: (file: string) => `${file} asks AI tools to stay quiet about security problems.`,

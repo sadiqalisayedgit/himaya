@@ -8,8 +8,10 @@ seen (80 apps, each scanned once against pass marks set beforehand):
 - **Questions:** 24 of 33 good; 9 pointless or can't tell.
 - **Worth a look:** 32 of 74 real.
 
-The last set, #3, failed its Fix now mark: 2 false items, both from one app. The questions passed
-their mark. v0.1 is not proposed for release; see "Sealed set #3 results".
+The last set, #3, failed its Fix now mark: 2 false items, both from one app. It met the 20% rate
+exactly but broke the count of at most 1 false item. The questions passed their mark. Sets #1–#3
+are now all tuning data. There is no public release; the next step is a private preview with app
+owners judging their own results (see "After set #3: marks and the private preview").
 
 ## What was done
 
@@ -388,6 +390,37 @@ The 8 real items were:
 beforehand, there is no set #4 on strangers' apps. The report's "about half turned out to be
 real" line for Worth a look now measures a little under half: 35 of 80 on apps not used for
 tuning (held-out 3 of 6, sealed sets 32 of 74). Sadiq decides what happens next.
+
+## After set #3: marks and the private preview (Sadiq, 3 December 2026)
+
+- **Set #3 stays failed.** It passed the rate mark exactly (2 of 10 false is 20%, and the mark was
+  "never more than 20%") but failed the count mark (at most 1 false item in total).
+- **The count mark was Sadiq's error.** It was written for sets of about 20 apps. When set #3 was
+  doubled to 40 apps, the count of 1 was kept, so a bigger set had to be better than the rate the
+  same mark allowed. A rate with a fixed count on top punishes a larger sample.
+- **Future marks are rates with a minimum sample size, both set in advance.** A set that shows too
+  few items to judge the rate is reported as "too few to tell", never as a pass.
+- **Sets #1, #2 and #3 are now all tuning data.** No number from them is a held-out measurement
+  any more. False-alarm fixes may now use patterns from all of them, under the existing rule: the
+  pattern appears in at least 2 apps across all data, ships with broken twins, and passes an
+  independent review.
+- **No set #4 on strangers' apps and no public release.** The next measurement is a private
+  preview: app owners run Himaya on their own machines and judge their own results. Its pass marks
+  are in `docs/preview-kit/PASS-MARKS.md`, committed before any preview starts.
+
+## False-alarm fixes under the all-data rule (3 December 2026)
+
+Sadiq allowed fixes only for a pattern that appears in at least 2 apps across all data, with
+broken twins and an independent review. To count honestly, every earlier app that could still be
+cloned (112 of 113: one is gone) was swept once more, read-only, with only the two checks in
+question. The sweep printed features (file kind, lengths, character variety, which invisible
+characters and where), never a value or a line of code. Every clone was deleted; one showed the
+known symbolic-link difference straight after checkout.
+
+| Candidate | Apps across all data | Result |
+|---|---|---|
+| A fake key with repeated or low-variety characters in a test file (set #3's 2nd false Fix now) | **1** | Not changed: below the rule |
+| A lone zero-width space breaking a code fence or comment end (set #3's 1st false Fix now) | **2** (a markdown template; a comment end in a code comment) | Now Worth a look, with the reason; broken twins stay Fix now |
 
 ## The two sealed-set #1 patterns, fixed as general rules (3 December 2026)
 

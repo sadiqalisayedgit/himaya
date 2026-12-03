@@ -26,6 +26,8 @@ import {
   findInvisible,
   INSTRUCTION_FILE,
   normalBidi,
+  delimiterEscapes,
+  MAX_ESCAPES,
 } from "../../../engine/invisible.js";
 import { AGENT_TEXT, copyFor } from "../../../copy/checks.js";
 
@@ -846,6 +848,7 @@ export const agent05: Check = {
       what: string,
       evidence: string,
       severity: { critical: string } | "medium" | "low" | null,
+      worthALookBecause?: string,
     ) =>
       out.push(
         makeFinding(ctx, {
@@ -873,6 +876,7 @@ export const agent05: Check = {
                     humanStep: c.humanStep?.(file),
                   }
                 : {}),
+          ...(worthALookBecause ? { worthALookBecause } : {}),
         }),
       );
     /** Whether a sentence in an instruction file asks for something dangerous (rule 3). */
@@ -921,6 +925,10 @@ export const agent05: Check = {
           const codes = [...new Set(hits.map((h) => escapeCodePoint(h.codePoint)))]
             .slice(0, 6)
             .join(" ");
+          // Every hidden character is a lone zero-width space escaping a fence or comment end:
+          // still reported, as worth a look, with why.
+          const escapes = delimiterEscapes(f.path, text, hits);
+          const onlyEscapes = hits.length <= MAX_ESCAPES && hits.every((h) => escapes.has(h));
           add(
             f.path,
             first.line,
@@ -928,6 +936,7 @@ export const agent05: Check = {
             AGENT_TEXT.invisible(hits.length, codes),
             codes,
             tags ? { critical: AGENT_TEXT.tagRaise } : null,
+            onlyEscapes ? AGENT_TEXT.escapeOnly : undefined,
           );
         }
       }

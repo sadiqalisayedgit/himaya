@@ -66,6 +66,95 @@ export function findInvisible(text: string): InvisibleHit[] {
   return hits;
 }
 
+/** Files with C-style block comments, where a zero-width space inside a comment end keeps it open. */
+// Languages whose block comments nest (Rust, Swift, Kotlin, SQL) are left out: there the first
+// comment end may close only an inner comment.
+const C_STYLE = /\.(m?[jt]sx?|c[jt]s|java|go|cs|php|c|h|cc|cpp|hpp|scss|css)$/i;
+const MARKDOWN = /\.(md|mdx|markdown)$/i;
+const ODD_LINE_BREAK = /\r(?!\n)|[\u2028\u2029\u0085\v\f]/;
+/** What text kept inside a comment may contain: words, spaces and prose punctuation, no brackets. */
+const COMMENT_TEXT = /^[\p{L}\p{N} \t\r.,:'"`/*!?#@%&|<>~^[\]\-_\u2013\u2014]*$/u;
+/** Words that start a statement in C-style languages (`_` is a word character, so `require_once` is listed). */
+const STATEMENT_WORD =
+  /\b(return|throw|await|delete|yield|break|continue|import|export|require|require_once|include|include_once|use|using|print|assert|lock|unsafe|new|if|else|for|while|do|switch|case|var|let|const|function|class|async|void|typeof|goto|true|false|null|undefined|this|super|echo|exit|die|panic|defer|go)\b/;
+/** More escapes than this in one file stays a finding: their places could carry data. */
+export const MAX_ESCAPES = 4;
+
+/**
+ * Zero-width spaces used as an escape, the way authors stop a markdown code fence or a comment from
+ * ending early. A lone U+200B carries no text. Excused only when:
+ * - both neighbours are printable ASCII (or the line ends), so no other invisible or look-alike
+ *   character rides along with it;
+ * - fence: in a markdown file, inside or right next to a run of three or more backticks;
+ * - comment: in a code file whose block comments don't nest, between `*` and `/`, and the text the
+ *   escape keeps inside the comment, up to the real comment end, is words, spaces and prose
+ *   punctuation only (no brackets, `;`, `=` or `+`). If the real end is on the same line, that text
+ *   also has no statement word, `--` or backtick; otherwise the escape's line and every later line
+ *   up to the real end start with `*` (a doc-comment block). (An escaped comment end in front of live
+ *   code would turn that code into a comment while it still looks live.)
+ * - the file has no other kind of line break (lone carriage return, U+2028, U+2029, U+0085, vertical
+ *   tab, form feed);
+ * - at most MAX_ESCAPES in the file, and every hidden character in it is one of them (the caller).
+ * (Precision, Dec 2026: seen in 2 apps, a markdown template and a code comment.)
+ */
+export function delimiterEscapes(
+  path: string,
+  text: string,
+  hits: readonly InvisibleHit[],
+): Set<InvisibleHit> {
+  const ok = new Set<InvisibleHit>();
+  const markdown = MARKDOWN.test(path);
+  const cStyle = C_STYLE.test(path);
+  if (!markdown && !cStyle) return ok;
+  // Other line breaks (a lone carriage return, U+2028, U+2029, U+0085, vertical tab, form feed)
+  // show as new lines in some editors but not in this line count: excuse nothing in such a file.
+  if (ODD_LINE_BREAK.test(text)) return ok;
+  const lines = text.split("\n");
+  const printable = (c: string) => c === "" || c === "\r" || /^[\x20-\x7e]$/.test(c);
+  for (const h of hits) {
+    if (h.codePoint !== 0x200b) continue;
+    const chars = Array.from(lines[h.line - 1] ?? "");
+    const at = h.column - 1;
+    if (chars[at] !== "\u200b") continue;
+    const prev = chars[at - 1] ?? "";
+    const next = chars[at + 1] ?? "";
+    if (!printable(prev) || !printable(next)) continue;
+    if (markdown) {
+      let ticks = 0;
+      for (let i = at - 1; chars[i] === "`"; i--) ticks++;
+      for (let i = at + 1; chars[i] === "`"; i++) ticks++;
+      if (ticks >= 3 && (prev === "`" || next === "`")) ok.add(h);
+      continue;
+    }
+    if (prev !== "*" || next !== "/") continue;
+    // What the escape keeps inside the comment, up to the real comment end.
+    const rest = [chars.slice(at + 2).join(""), ...lines.slice(h.line)].join("\n");
+    const end = rest.indexOf("*/");
+    if (end === -1) continue;
+    const kept = rest.slice(0, end).split("\n");
+    if (!kept.every((l) => COMMENT_TEXT.test(l))) continue;
+    // On the escape's own line, an annotation or attribute (`@DenyAll`, `[Authorize]`, `#[...]`)
+    // would look live while commented out.
+    if (/[@#[\]]/.test(kept[0] ?? "")) continue;
+    if (kept.length === 1) {
+      // One-line comment: the kept text sits where a reader expects live code, so it must read as
+      // words only: no word that starts a statement, no `--`, no backtick (a tagged template is a
+      // call).
+      const one = kept[0] ?? "";
+      if (STATEMENT_WORD.test(one) || one.includes("--") || one.includes("`")) continue;
+      ok.add(h);
+      continue;
+    }
+    // Inside a block comment: the escape's own line is a `*` continuation line, and every later
+    // line up to the real comment end starts with `*` (the last piece may be blank indentation).
+    if (!/^\s*\*/.test(lines[h.line - 1] ?? "")) continue;
+    const later = kept.slice(1);
+    if (later.some((l, i) => !/^\s*\*/.test(l) && !(i === later.length - 1 && !l.trim()))) continue;
+    ok.add(h);
+  }
+  return ok;
+}
+
 /** Files AI tools read as instructions (CHECKS.md AGENT-05 rule 1). */
 export const INSTRUCTION_FILE =
   /(^|\/)(AGENTS\.md|CLAUDE\.md|GEMINI\.md|SKILL\.md|\.cursorrules|\.windsurfrules)$|^\.cursor\/rules\/|^\.github\/copilot-instructions\.md$|^\.github\/instructions\/|^\.windsurf\/|^\.gemini\/|^\.claude\/(skills|commands|agents)\//;
