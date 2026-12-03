@@ -1,0 +1,1970 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Himaya — Deterministic Security Gate for AI-Built Apps</title>
+  <meta name="description" content="Open-source security gate between your AI coding agent and production. Runs Postgres in WebAssembly locally in under 5 seconds — zero API keys, zero code uploaded." />
+  <meta name="theme-color" content="#090B10" />
+  <link rel="canonical" href="https://himayasec.co.in/" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090B10'/%3E%3Cpath d='M16 4L6 8.5v7.2c0 6.1 4.2 11.7 10 13.3 5.8-1.6 10-7.2 10-13.3V8.5L16 4z' fill='%23111622' stroke='%2310B981' stroke-width='2'/%3E%3Cpath d='M11.5 16.2l3 3 6-6.2' fill='none' stroke='%2310B981' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #090B10;
+      --surface: #111622;
+      --surface-2: #0D121C;
+      --surface-3: #161D2E;
+      --border: #1E293B;
+      --border-strong: #334155;
+      --text: #F8FAFC;
+      --text-muted: #94A3B8;
+      --text-dim: #64748B;
+      --emerald: #10B981;
+      --emerald-soft: rgba(16, 185, 129, 0.13);
+      --emerald-border: rgba(16, 185, 129, 0.42);
+      --emerald-text: #6EE7B7;
+      --cyan: #38BDF8;
+      --cyan-soft: rgba(56, 189, 248, 0.12);
+      --cyan-border: rgba(56, 189, 248, 0.36);
+      --cyan-text: #7DD3FC;
+      --crimson: #EF4444;
+      --crimson-soft: rgba(239, 68, 68, 0.14);
+      --crimson-border: rgba(239, 68, 68, 0.45);
+      --crimson-text: #FCA5A5;
+      --amber: #F59E0B;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --amber-border: rgba(245, 158, 11, 0.42);
+      --amber-text: #FDE68A;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+      --radius: 12px;
+      --radius-sm: 8px;
+      --container: 1120px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse 80% 50% at 50% -12%, rgba(16, 185, 129, 0.12), transparent 65%),
+        radial-gradient(ellipse 60% 40% at 85% 12%, rgba(56, 189, 248, 0.08), transparent 60%),
+        linear-gradient(to right, rgba(30, 41, 59, 0.18) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(30, 41, 59, 0.18) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+      background-position: top center, top right, top center, top center;
+      color: var(--text);
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    a:focus-visible,
+    button:focus-visible {
+      outline: 2px solid var(--cyan);
+      outline-offset: 2px;
+    }
+
+    code, pre, .mono {
+      font-family: var(--font-mono);
+    }
+
+    .container {
+      width: 100%;
+      max-width: var(--container);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    section {
+      padding: 76px 0;
+      scroll-margin-top: 76px;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* Sticky Header */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(9, 11, 16, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 68px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .brand-name {
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      font-size: 0.98rem;
+      color: var(--text);
+    }
+
+    .version-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      white-space: nowrap;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    .nav-links a {
+      transition: color 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .nav-links a:hover {
+      color: var(--text);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      height: 36px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+    }
+
+    .icon-btn:hover {
+      border-color: var(--border-strong);
+      color: var(--text);
+      background: var(--surface-3);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 9px 16px;
+      border-radius: var(--radius-sm);
+      font-size: 0.875rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+      white-space: nowrap;
+    }
+
+    .btn-primary {
+      background: var(--emerald);
+      color: #052E16;
+      border-color: var(--emerald);
+    }
+
+    .btn-primary:hover {
+      background: #34D399;
+      border-color: #34D399;
+    }
+
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--border-strong);
+      background: var(--surface-3);
+    }
+
+    .mobile-menu-btn {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      width: 38px;
+      height: 38px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .mobile-drawer {
+      display: none;
+      border-top: 1px solid var(--border);
+      background: var(--surface-2);
+      padding: 14px 24px 18px;
+    }
+
+    .mobile-drawer.open {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .mobile-drawer a {
+      color: var(--text-muted);
+      font-size: 0.95rem;
+      padding: 4px 0;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 72px 0 56px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--emerald-soft);
+      border: 1px solid var(--emerald-border);
+      color: var(--emerald-text);
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-bottom: 22px;
+    }
+
+    .eyebrow-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 8px var(--emerald);
+    }
+
+    h1 {
+      margin: 0 0 20px;
+      font-size: clamp(2.1rem, 4.6vw, 3.45rem);
+      font-weight: 800;
+      line-height: 1.12;
+      letter-spacing: -0.025em;
+      max-width: 920px;
+    }
+
+    .hero-sub {
+      margin: 0 0 32px;
+      max-width: 760px;
+      font-size: clamp(1.02rem, 1.8vw, 1.2rem);
+      color: var(--text-muted);
+      line-height: 1.65;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 42px;
+    }
+
+    .install-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      padding: 6px 6px 6px 16px;
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      max-width: 100%;
+    }
+
+    .install-cmd {
+      font-family: var(--font-mono);
+      font-size: 0.94rem;
+      color: var(--text);
+      white-space: nowrap;
+      overflow-x: auto;
+    }
+
+    .install-prompt {
+      color: var(--emerald);
+      user-select: none;
+      margin-right: 6px;
+    }
+
+    .copy-btn {
+      padding: 8px 14px;
+      min-width: 92px;
+      border-radius: 6px;
+      border: 1px solid var(--emerald-border);
+      background: var(--emerald-soft);
+      color: var(--emerald-text);
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .copy-btn:hover {
+      background: rgba(16, 185, 129, 0.22);
+    }
+
+    .copy-btn.copied {
+      background: var(--emerald);
+      color: #052E16;
+      border-color: var(--emerald);
+    }
+
+    .metrics-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+    }
+
+    .metric-value {
+      font-family: var(--font-mono);
+      font-size: 1.65rem;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.2;
+      margin-bottom: 4px;
+    }
+
+    .metric-value.accent {
+      color: var(--emerald-text);
+    }
+
+    .metric-value.cyan {
+      color: var(--cyan-text);
+    }
+
+    .metric-label {
+      font-size: 0.86rem;
+      color: var(--text-muted);
+    }
+
+    /* Section Headers */
+    .section-kicker {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--cyan-text);
+      margin-bottom: 10px;
+    }
+
+    h2 {
+      margin: 0 0 14px;
+      font-size: clamp(1.6rem, 3vw, 2.2rem);
+      font-weight: 750;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+
+    .section-lead {
+      margin: 0 0 36px;
+      max-width: 760px;
+      color: var(--text-muted);
+      font-size: 1.02rem;
+    }
+
+    /* Problem & Hard Wall Architecture */
+    .problem-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 32px;
+    }
+
+    .stat-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--crimson);
+      border-radius: var(--radius);
+      padding: 22px 24px;
+    }
+
+    .stat-panel.warning {
+      border-left-color: var(--amber);
+    }
+
+    .stat-big {
+      font-family: var(--font-mono);
+      font-size: 2rem;
+      font-weight: 800;
+      color: var(--crimson-text);
+      margin-bottom: 6px;
+    }
+
+    .stat-panel.warning .stat-big {
+      color: var(--amber-text);
+    }
+
+    .stat-panel p {
+      margin: 0;
+      color: var(--text-muted);
+      font-size: 0.94rem;
+    }
+
+    .hard-wall-frame {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+    }
+
+    .wall-banner {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 9px 14px;
+      margin-bottom: 22px;
+      border-radius: var(--radius-sm);
+      background: var(--crimson-soft);
+      border: 1px solid var(--crimson-border);
+      color: var(--crimson-text);
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-align: center;
+    }
+
+    .architecture-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr);
+      gap: 16px;
+      align-items: stretch;
+    }
+
+    .arch-col {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
+    }
+
+    .arch-col.engine {
+      border-color: var(--emerald-border);
+      box-shadow: inset 0 1px 0 rgba(16, 185, 129, 0.25);
+    }
+
+    .arch-col.agent {
+      border-color: var(--cyan-border);
+      box-shadow: inset 0 1px 0 rgba(56, 189, 248, 0.2);
+    }
+
+    .arch-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .arch-title {
+      font-size: 1.08rem;
+      font-weight: 700;
+      margin: 0;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+    }
+
+    .pill-emerald {
+      background: var(--emerald-soft);
+      border: 1px solid var(--emerald-border);
+      color: var(--emerald-text);
+    }
+
+    .pill-cyan {
+      background: var(--cyan-soft);
+      border: 1px solid var(--cyan-border);
+      color: var(--cyan-text);
+    }
+
+    .pill-amber {
+      background: var(--amber-soft);
+      border: 1px solid var(--amber-border);
+      color: var(--amber-text);
+    }
+
+    .arch-list {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--text-muted);
+      font-size: 0.93rem;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .arch-list code {
+      color: var(--text);
+      background: var(--surface-2);
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      font-size: 0.84em;
+    }
+
+    .hard-rule {
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 0.88rem;
+      line-height: 1.5;
+    }
+
+    .arch-col.engine .hard-rule {
+      background: var(--emerald-soft);
+      border: 1px solid var(--emerald-border);
+      color: var(--emerald-text);
+    }
+
+    .arch-col.agent .hard-rule {
+      background: var(--amber-soft);
+      border: 1px solid var(--amber-border);
+      color: var(--amber-text);
+    }
+
+    .wall-divider-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      position: relative;
+    }
+
+    .wall-line {
+      width: 2px;
+      flex: 1;
+      min-height: 36px;
+      background: repeating-linear-gradient(
+        to bottom,
+        var(--crimson) 0 8px,
+        transparent 8px 14px
+      );
+      opacity: 0.75;
+    }
+
+    .wall-lock {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: var(--surface);
+      border: 1px solid var(--crimson-border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--crimson-text);
+      flex-shrink: 0;
+    }
+
+    /* Interactive Simulator */
+    .simulator-shell {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+    }
+
+    .sim-step-bar {
+      padding: 18px 22px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-2);
+    }
+
+    .sim-label {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+      display: block;
+    }
+
+    .preset-tabs {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .preset-tab {
+      text-align: left;
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-family: var(--font-sans);
+      font-size: 0.88rem;
+      line-height: 1.45;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .preset-tab:hover {
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    .preset-tab[aria-selected="true"] {
+      background: var(--emerald-soft);
+      border-color: var(--emerald-border);
+      color: var(--text);
+    }
+
+    .preset-num {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--cyan-text);
+      padding-top: 2px;
+      flex-shrink: 0;
+    }
+
+    .preset-tab[aria-selected="true"] .preset-num {
+      color: var(--emerald-text);
+    }
+
+    .sim-panes {
+      display: grid;
+      grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.28fr);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .sim-pane-left {
+      padding: 22px;
+      border-right: 1px solid var(--border);
+      background: #0B0F17;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .sim-pane-right {
+      padding: 22px;
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .pane-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .pane-title {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text);
+      letter-spacing: 0.03em;
+    }
+
+    .yaml-block {
+      margin: 0;
+      padding: 16px;
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.81rem;
+      line-height: 1.6;
+      overflow-x: auto;
+      color: var(--text);
+      min-height: 184px;
+    }
+
+    .y-key { color: var(--cyan-text); }
+    .y-str { color: var(--emerald-text); }
+    .y-comment { color: var(--text-dim); }
+    .y-val { color: var(--amber-text); }
+
+    .readback-box {
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 0.84rem;
+      color: var(--text-muted);
+      line-height: 1.5;
+    }
+
+    .readback-box strong {
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    .state-toggle {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      gap: 4px;
+    }
+
+    .toggle-btn {
+      padding: 7px 12px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .toggle-btn.active-vuln {
+      background: var(--crimson-soft);
+      border-color: var(--crimson-border);
+      color: var(--crimson-text);
+    }
+
+    .toggle-btn.active-safe {
+      background: var(--emerald-soft);
+      border-color: var(--emerald-border);
+      color: var(--emerald-text);
+    }
+
+    .matrix-wrap {
+      overflow-x: auto;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    table.matrix {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 520px;
+      font-size: 0.8rem;
+    }
+
+    table.matrix th,
+    table.matrix td {
+      padding: 10px 10px;
+      border-bottom: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      text-align: left;
+    }
+
+    table.matrix th:last-child,
+    table.matrix td:last-child {
+      border-right: none;
+    }
+
+    table.matrix tr:last-child td {
+      border-bottom: none;
+    }
+
+    table.matrix thead th {
+      background: var(--surface-2);
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    table.matrix tbody th {
+      font-family: var(--font-mono);
+      color: var(--text);
+      background: rgba(17, 22, 34, 0.6);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .cell-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 8px;
+      border-radius: 5px;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .cell-leak {
+      background: var(--crimson-soft);
+      border: 1px solid var(--crimson-border);
+      color: var(--crimson-text);
+    }
+
+    .cell-blocked {
+      background: var(--emerald-soft);
+      border: 1px solid var(--emerald-border);
+      color: var(--emerald-text);
+    }
+
+    .cell-allow {
+      background: var(--cyan-soft);
+      border: 1px solid var(--cyan-border);
+      color: var(--cyan-text);
+    }
+
+    .sim-summary {
+      padding: 14px 22px;
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .sim-summary.safe {
+      background: rgba(16, 185, 129, 0.09);
+      color: var(--emerald-text);
+    }
+
+    .sim-summary.vuln {
+      background: rgba(239, 68, 68, 0.1);
+      color: var(--crimson-text);
+    }
+
+    /* Coverage: Deep Mode & Universal Mode */
+    .packs-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 26px;
+    }
+
+    .packs-label {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-right: 4px;
+    }
+
+    .pack-badge {
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+    }
+
+    .checks-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+
+    .check-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      transition: border-color 0.15s ease;
+    }
+
+    .check-card:hover {
+      border-color: var(--border-strong);
+    }
+
+    .check-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+
+    .check-title {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .check-ids {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: var(--cyan-text);
+      background: var(--cyan-soft);
+      border: 1px solid var(--cyan-border);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .check-desc {
+      margin: 0;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    .universal-card {
+      background: linear-gradient(135deg, rgba(17, 22, 34, 0.96), rgba(13, 18, 28, 0.96));
+      border: 1px solid var(--cyan-border);
+      border-radius: var(--radius);
+      padding: 26px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+      gap: 24px;
+      align-items: center;
+    }
+
+    .universal-card h3 {
+      margin: 0 0 10px;
+      font-size: 1.25rem;
+    }
+
+    .universal-card p {
+      margin: 0 0 14px;
+      color: var(--text-muted);
+      font-size: 0.94rem;
+    }
+
+    .lang-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    .lang-chip {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+    }
+
+    .pipeline-flow {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .agent-step {
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+
+    .agent-step strong {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--emerald-text);
+      margin-bottom: 3px;
+    }
+
+    .agent-step span {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    /* Lifecycle */
+    .lifecycle-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .lifecycle-pill {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .lifecycle-stage {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--emerald-text);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .lifecycle-cmd {
+      font-family: var(--font-mono);
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .lifecycle-desc {
+      font-size: 0.86rem;
+      color: var(--text-muted);
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      background: var(--surface-2);
+      padding: 48px 0 56px;
+    }
+
+    .footer-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 28px;
+      flex-wrap: wrap;
+      margin-bottom: 26px;
+    }
+
+    .footer-tagline {
+      margin: 10px 0 0;
+      color: var(--text-muted);
+      font-size: 0.92rem;
+      max-width: 460px;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      font-size: 0.88rem;
+      color: var(--text-muted);
+    }
+
+    .footer-links a {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: color 0.15s ease;
+    }
+
+    .footer-links a:hover {
+      color: var(--text);
+    }
+
+    .audit-callout {
+      padding: 16px 20px;
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 0.88rem;
+      line-height: 1.55;
+    }
+
+    .audit-callout a {
+      color: var(--cyan-text);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    /* Responsive (< 768px and medium widths) */
+    @media (max-width: 960px) {
+      .metrics-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .architecture-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .wall-divider-col {
+        flex-direction: row;
+        padding: 4px 0;
+      }
+
+      .wall-line {
+        width: auto;
+        height: 2px;
+        min-height: 0;
+        background: repeating-linear-gradient(
+          to right,
+          var(--crimson) 0 8px,
+          transparent 8px 14px
+        );
+      }
+
+      .sim-panes {
+        grid-template-columns: 1fr;
+      }
+
+      .sim-pane-left {
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .universal-card {
+        grid-template-columns: 1fr;
+      }
+
+      .lifecycle-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 767px) {
+      section {
+        padding: 56px 0;
+      }
+
+      .nav-links,
+      .header-actions .btn-primary {
+        display: none;
+      }
+
+      .mobile-menu-btn {
+        display: inline-flex;
+      }
+
+      .problem-grid,
+      .preset-tabs,
+      .checks-grid,
+      .lifecycle-grid,
+      .metrics-strip {
+        grid-template-columns: 1fr;
+      }
+
+      .install-box {
+        width: 100%;
+        justify-content: space-between;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="Himaya home">
+        <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <path d="M16 3L5 7.8v7.6c0 6.8 4.6 13 11 14.6 6.4-1.6 11-7.8 11-14.6V7.8L16 3z" fill="#111622" stroke="#10B981" stroke-width="2" />
+          <path d="M11 16.2l3.3 3.3L21.5 12" stroke="#10B981" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span class="brand-name">HIMAYA</span>
+        <span class="version-pill">v0.1.0 • Apache-2.0</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#architecture">Architecture</a>
+        <a href="#simulator">Promise Simulator</a>
+        <a href="#checks">42 Checks</a>
+        <a href="https://github.com/sadiqalisayedgit/himaya/blob/main/docs/WHITEPAPER.md" target="_blank" rel="noopener noreferrer">White Paper</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="icon-btn" href="https://x.com/himayasecure" target="_blank" rel="noopener noreferrer" aria-label="Himaya on X (@himayasecure)" title="@himayasecure on X">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
+          </svg>
+        </a>
+        <a class="btn btn-primary" href="https://github.com/sadiqalisayedgit/himaya" target="_blank" rel="noopener noreferrer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
+          </svg>
+          Star on GitHub
+        </a>
+        <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Toggle navigation menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <line x1="4" y1="17" x2="20" y2="17" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="mobile-drawer" id="mobile-drawer">
+      <a href="#architecture">Architecture</a>
+      <a href="#simulator">Promise Simulator</a>
+      <a href="#checks">42 Checks</a>
+      <a href="https://github.com/sadiqalisayedgit/himaya/blob/main/docs/WHITEPAPER.md" target="_blank" rel="noopener noreferrer">White Paper</a>
+      <a href="https://x.com/himayasecure" target="_blank" rel="noopener noreferrer">X (@himayasecure)</a>
+      <a href="https://github.com/sadiqalisayedgit/himaya" target="_blank" rel="noopener noreferrer">Star on GitHub</a>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="eyebrow-dot" aria-hidden="true"></span>
+          DETERMINISTIC SECURITY GATE FOR AI-BUILT APPS
+        </div>
+
+        <h1>AI lets anyone attack in plain English. Himaya lets anyone defend in plain English.</h1>
+
+        <p class="hero-sub">
+          An open-source security gate that sits between your AI coding agent and production. Runs Postgres in WebAssembly locally on your machine in under 5 seconds—zero API keys, zero code uploaded.
+        </p>
+
+        <div class="hero-actions">
+          <div class="install-box">
+            <code class="install-cmd"><span class="install-prompt">$</span>npx himaya@0.1.0 init</code>
+            <button type="button" class="copy-btn" id="copy-install-btn" aria-label="Copy npx himaya@0.1.0 init command">Copy</button>
+          </div>
+          <a class="btn btn-secondary" href="https://github.com/sadiqalisayedgit/himaya/blob/main/docs/WHITEPAPER.md" target="_blank" rel="noopener noreferrer">Read White Paper</a>
+          <a class="btn btn-secondary" href="#checks">Explore Checks</a>
+        </div>
+
+        <div class="metrics-strip" aria-label="Himaya key metrics">
+          <div class="metric-card">
+            <div class="metric-value accent">627</div>
+            <div class="metric-label">Automated Tests Passing</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value cyan">42</div>
+            <div class="metric-label">Deep-Mode Security Checks</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value">&lt; 5s</div>
+            <div class="metric-label">Local PGlite Scan Speed</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value accent">0</div>
+            <div class="metric-label">Bytes Uploaded / Zero API Keys</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <div class="container">
+        <div class="section-kicker">The Problem &amp; Hard Wall Architecture</div>
+        <h2>Why AI code—and AI grading its own fixes—fails</h2>
+        <p class="section-lead">
+          AI coding agents ship complete applications before anyone reads a line of code. Asking the same class of model to audit or approve its own patch repeats the same blind spots.
+        </p>
+
+        <div class="problem-grid">
+          <div class="stat-panel">
+            <div class="stat-big">91%</div>
+            <p>
+              of vibe-coded apps ship with security flaws—missing RLS policies, public payment keys, client-trusted prices, and UI-only admin checks.
+            </p>
+          </div>
+          <div class="stat-panel warning">
+            <div class="stat-big">41%</div>
+            <p>
+              of AI-generated security patches close one exploit path while leaving a sibling route open when an LLM grades its own fix.
+            </p>
+          </div>
+        </div>
+
+        <div class="hard-wall-frame">
+          <div class="wall-banner">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" />
+              <path d="M7 11V7a5 5 0 0110 0v4" />
+            </svg>
+            HARD ARCHITECTURAL WALL • ENGINE DECIDES, AI NEVER DOES
+          </div>
+
+          <div class="architecture-grid">
+            <div class="arch-col engine">
+              <div>
+                <div class="arch-header">
+                  <h3 class="arch-title">Deterministic Engine</h3>
+                  <span class="pill pill-emerald">TypeScript + PGlite WASM</span>
+                </div>
+                <ul class="arch-list">
+                  <li>Reads code AST (<code>ts-morph</code> &amp; <code>tree-sitter</code>) and runs SQL migrations in in-memory Postgres.</li>
+                  <li>Evaluates <code>table × role × action</code> promise grids locally against synthetic rows.</li>
+                  <li>Writes and SHA-256 hashes held-out attack suites with randomized variants.</li>
+                </ul>
+              </div>
+              <div class="hard-rule">
+                <strong>Hard Rule:</strong> Never calls an LLM. Decides Pass or Fail strictly from exit codes and assertions.
+              </div>
+            </div>
+
+            <div class="wall-divider-col" aria-hidden="true">
+              <div class="wall-line"></div>
+              <div class="wall-lock">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                </svg>
+              </div>
+              <div class="wall-line"></div>
+            </div>
+
+            <div class="arch-col agent">
+              <div>
+                <div class="arch-header">
+                  <h3 class="arch-title">User's Own Coding Agent</h3>
+                  <span class="pill pill-cyan">Claude Code, Cursor, Codex</span>
+                </div>
+                <ul class="arch-list">
+                  <li>Translates plain English into structured promises (confirmed by the owner after engine read-back).</li>
+                  <li>Explains findings in plain language and proposes fixes on an isolated git branch.</li>
+                  <li>Opens one pull request per fix—never touches your default branch directly.</li>
+                </ul>
+              </div>
+              <div class="hard-rule">
+                <strong>Hard Rule:</strong> Never adds findings, never edits engine tests, never merges to <code>main</code>.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="simulator">
+      <div class="container">
+        <div class="section-kicker">Interactive Promise Simulator</div>
+        <h2>Plain-English Promise → PGlite Matrix</h2>
+        <p class="section-lead">
+          Select an owner promise below to inspect the compiled <code>himaya.yaml</code> contract and replay Himaya's simulated <code>Role × Action</code> attack matrix before and after verification.
+        </p>
+
+        <div class="simulator-shell">
+          <div class="sim-step-bar">
+            <span class="sim-label">Step 1 — Pick a Plain-English Promise</span>
+            <div class="preset-tabs" role="tablist" aria-label="Promise presets">
+              <button type="button" class="preset-tab" role="tab" aria-selected="true" data-preset="orders">
+                <span class="preset-num">01</span>
+                <span>"Customers can only see and change their own orders."</span>
+              </button>
+              <button type="button" class="preset-tab" role="tab" aria-selected="false" data-preset="admin">
+                <span class="preset-num">02</span>
+                <span>"Only admins can modify user roles or subscription plans."</span>
+              </button>
+              <button type="button" class="preset-tab" role="tab" aria-selected="false" data-preset="checkout">
+                <span class="preset-num">03</span>
+                <span>"Checkout prices and currency always come from the server."</span>
+              </button>
+              <button type="button" class="preset-tab" role="tab" aria-selected="false" data-preset="assistant">
+                <span class="preset-num">04</span>
+                <span>"AI assistant asks user confirmation before writing data."</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="sim-panes">
+            <div class="sim-pane-left">
+              <div class="pane-head">
+                <span class="pane-title">Step 2 — Compiled himaya.yaml Contract</span>
+                <span class="pill pill-cyan">format: himaya-promises/1</span>
+              </div>
+              <pre class="yaml-block" id="sim-yaml"></pre>
+              <div class="readback-box" id="sim-readback"></div>
+            </div>
+
+            <div class="sim-pane-right">
+              <div class="pane-head">
+                <span class="pane-title">Step 3 — Simulated PGlite &amp; Attack Suite</span>
+                <div class="state-toggle" role="group" aria-label="Simulation app state">
+                  <button type="button" class="toggle-btn active-vuln" id="toggle-vuln" aria-pressed="true">Vulnerable Vibe-Coded App</button>
+                  <button type="button" class="toggle-btn" id="toggle-safe" aria-pressed="false">After Himaya Verified PR</button>
+                </div>
+              </div>
+
+              <div class="matrix-wrap">
+                <table class="matrix" aria-label="Role by action security verification matrix">
+                  <thead id="sim-matrix-head"></thead>
+                  <tbody id="sim-matrix-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="sim-summary vuln" id="sim-summary" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="checks">
+      <div class="container">
+        <div class="section-kicker">Deterministic Coverage</div>
+        <h2>Deep Mode (42 Checks) + Universal Mode</h2>
+        <p class="section-lead">
+          Rule-based deep checks cover the highest-risk vibe-coding stacks locally in Postgres WASM and AST graphs—paired with a language-agnostic verification loop for everything else.
+        </p>
+
+        <div class="packs-bar" aria-label="Supported deep mode stacks">
+          <span class="packs-label">Deep Mode Packs:</span>
+          <span class="pack-badge">Next.js (App Router)</span>
+          <span class="pack-badge">React (Vite)</span>
+          <span class="pack-badge">Supabase</span>
+          <span class="pack-badge">Stripe</span>
+          <span class="pack-badge">Razorpay</span>
+        </div>
+
+        <div class="checks-grid">
+          <article class="check-card">
+            <div class="check-head">
+              <h3 class="check-title">Secrets</h3>
+              <span class="check-ids">SEC-01..03</span>
+            </div>
+            <p class="check-desc">Browser-exposed keys, leaked tokens in MCP/agent configs, and client-reachable admin database clients.</p>
+          </article>
+
+          <article class="check-card">
+            <div class="check-head">
+              <h3 class="check-title">Data &amp; RLS</h3>
+              <span class="check-ids">DATA-01..07</span>
+            </div>
+            <p class="check-desc">Tables missing RLS, permissive policies, public storage buckets, self-role escalation, <code>SECURITY DEFINER</code> bypasses, timing leaks, and open Realtime channels.</p>
+          </article>
+
+          <article class="check-card">
+            <div class="check-head">
+              <h3 class="check-title">Access &amp; Injection</h3>
+              <span class="check-ids">ACCESS-01..05, INJ-01</span>
+            </div>
+            <p class="check-desc">Unauthenticated writes, UI-only admin guards, IDOR missing owner checks, open redirects, unauthenticated private apps, and SQL/HTML/shell/SSRF injection.</p>
+          </article>
+
+          <article class="check-card">
+            <div class="check-head">
+              <h3 class="check-title">Payments</h3>
+              <span class="check-ids">PAY-01..05</span>
+            </div>
+            <p class="check-desc">Client-trusted checkout prices, unsigned Stripe/Razorpay webhooks, mismatched currency/amount, replayable payment events, and unrevoked refunds.</p>
+          </article>
+
+          <article class="check-card">
+            <div class="check-head">
+              <h3 class="check-title">Hardening</h3>
+              <span class="check-ids">HARD-01..09</span>
+            </div>
+            <p class="check-desc">Security headers, auth rate limits, server validation, public source maps, secret logging, verbose errors, missing security event logs, guessable tokens, and exposed private files.</p>
+          </article>
+
+          <article class="check-card">
+            <div class="check-head">
+              <h3 class="check-title">AI Features</h3>
+              <span class="check-ids">AI-01..03, AI-05</span>
+            </div>
+            <p class="check-desc">Unmetered AI endpoints, AI output piped to SQL/HTML/code, over-privileged tools, and lethal-trifecta prompt injection exposure.</p>
+          </article>
+
+          <article class="check-card">
+            <div class="check-head">
+              <h3 class="check-title">Agent Configs</h3>
+              <span class="check-ids">AGENT-01..03, AGENT-05</span>
+            </div>
+            <p class="check-desc">Auto-exec workspace configs, unattended full-access permissions, unpinned extensions, and invisible Unicode instruction-file poisoning.</p>
+          </article>
+
+          <article class="check-card">
+            <div class="check-head">
+              <h3 class="check-title">Dependencies</h3>
+              <span class="check-ids">DEPS-01..04</span>
+            </div>
+            <p class="check-desc">Missing automated security updates, known CVEs (<code>--online</code> + shipped shields), missing lockfiles, and AI-hallucinated "slopsquatted" package names.</p>
+          </article>
+        </div>
+
+        <div class="universal-card">
+          <div>
+            <div class="section-kicker">Universal Mode</div>
+            <h3>Works on any repository, in any language</h3>
+            <p>
+              Separate <strong>Hunter → Prover → Fixer → Adversary</strong> agents hunt across entry points, write deterministic reproductions, patch on a branch, and attack the fix with unseen variants. A finding only counts if a local reproduction fails <strong>3 out of 3 times</strong>.
+            </p>
+            <div class="lang-row">
+              <span class="lang-chip">Python</span>
+              <span class="lang-chip">Go</span>
+              <span class="lang-chip">Rust</span>
+              <span class="lang-chip">Node</span>
+              <span class="lang-chip">Ruby</span>
+              <span class="lang-chip">PHP</span>
+              <span class="lang-chip">Java</span>
+            </div>
+          </div>
+
+          <div class="pipeline-flow" aria-label="Universal mode agent roles">
+            <div class="agent-step">
+              <strong>1. Hunter</strong>
+              <span>Read-only surface scan proposing reproducible leads</span>
+            </div>
+            <div class="agent-step">
+              <strong>2. Prover</strong>
+              <span>Writes test failing 3/3 times locally</span>
+            </div>
+            <div class="agent-step">
+              <strong>3. Fixer</strong>
+              <span>Patches on isolated branch without seeing variants</span>
+            </div>
+            <div class="agent-step">
+              <strong>4. Adversary</strong>
+              <span>Attacks fix with unseen sibling variants</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="lifecycle">
+      <div class="container">
+        <div class="section-kicker">Defense-in-Depth Lifecycle</div>
+        <h2>From first edit to historical audit</h2>
+        <p class="section-lead">
+          Four deterministic layers guard your repository before code is saved, during PR review, and across git history.
+        </p>
+
+        <div class="lifecycle-grid">
+          <div class="lifecycle-pill">
+            <span class="lifecycle-stage">01 • While Writing</span>
+            <span class="lifecycle-cmd">Guard</span>
+            <span class="lifecycle-desc">Real-time Agent Hook blocking red-line edits before save.</span>
+          </div>
+          <div class="lifecycle-pill">
+            <span class="lifecycle-stage">02 • Before Merge</span>
+            <span class="lifecycle-cmd">himaya diff</span>
+            <span class="lifecycle-desc">Plain-English Access Delta across tables, routes, and keys.</span>
+          </div>
+          <div class="lifecycle-pill">
+            <span class="lifecycle-stage">03 • On Every PR</span>
+            <span class="lifecycle-cmd">himaya init --ci</span>
+            <span class="lifecycle-desc">Tamper-Proof PR Gate running from the base commit.</span>
+          </div>
+          <div class="lifecycle-pill">
+            <span class="lifecycle-stage">04 • Forensics</span>
+            <span class="lifecycle-cmd">himaya history</span>
+            <span class="lifecycle-desc">Exposure Time Machine replaying checks across git commits.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <div class="footer-top">
+        <div>
+          <a class="brand" href="#top">
+            <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <path d="M16 3L5 7.8v7.6c0 6.8 4.6 13 11 14.6 6.4-1.6 11-7.8 11-14.6V7.8L16 3z" fill="#111622" stroke="#10B981" stroke-width="2" />
+              <path d="M11 16.2l3.3 3.3L21.5 12" stroke="#10B981" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="brand-name">HIMAYA</span>
+          </a>
+          <p class="footer-tagline">
+            Himaya — Deterministic security gate for AI-written software. Built for builders.
+          </p>
+        </div>
+
+        <nav class="footer-links" aria-label="Footer links">
+          <a href="https://github.com/sadiqalisayedgit/himaya" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+          <a href="https://x.com/himayasecure" target="_blank" rel="noopener noreferrer">X (@himayasecure)</a>
+          <a href="https://github.com/sadiqalisayedgit/himaya/blob/main/docs/WHITEPAPER.md" target="_blank" rel="noopener noreferrer">White Paper (v0.1.0)</a>
+          <a href="/.well-known/security.txt">Security Policy (/.well-known/security.txt)</a>
+          <a href="https://github.com/sadiqalisayedgit/himaya/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache-2.0 License</a>
+        </nav>
+      </div>
+
+      <div class="audit-callout">
+        Shipping an app built with Lovable, Bolt, Cursor, or Claude Code and want a human-verified Himaya security audit &amp; PR?
+        <a href="https://github.com/sadiqalisayedgit/himaya/issues" target="_blank" rel="noopener noreferrer">Open an issue via GitHub</a>
+        or reach out to
+        <a href="https://x.com/himayasecure" target="_blank" rel="noopener noreferrer">@himayasecure on X</a>.
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var mobileMenuBtn = document.getElementById("mobile-menu-btn");
+      var mobileDrawer = document.getElementById("mobile-drawer");
+      if (mobileMenuBtn && mobileDrawer) {
+        mobileMenuBtn.addEventListener("click", function () {
+          var isOpen = mobileDrawer.classList.toggle("open");
+          mobileMenuBtn.setAttribute("aria-expanded", String(isOpen));
+        });
+        mobileDrawer.querySelectorAll("a").forEach(function (link) {
+          link.addEventListener("click", function () {
+            mobileDrawer.classList.remove("open");
+            mobileMenuBtn.setAttribute("aria-expanded", "false");
+          });
+        });
+      }
+
+      var copyBtn = document.getElementById("copy-install-btn");
+      var copyTimer = null;
+      if (copyBtn) {
+        copyBtn.addEventListener("click", function () {
+          var cmd = "npx himaya@0.1.0 init";
+          var markCopied = function () {
+            copyBtn.textContent = "Copied \u2713";
+            copyBtn.classList.add("copied");
+            if (copyTimer) clearTimeout(copyTimer);
+            copyTimer = setTimeout(function () {
+              copyBtn.textContent = "Copy";
+              copyBtn.classList.remove("copied");
+            }, 2000);
+          };
+
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(cmd).then(markCopied, function () {
+              fallbackCopy(cmd, markCopied);
+            });
+          } else {
+            fallbackCopy(cmd, markCopied);
+          }
+        });
+      }
+
+      function fallbackCopy(text, onSuccess) {
+        var area = document.createElement("textarea");
+        area.value = text;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        try {
+          if (document.execCommand("copy")) onSuccess();
+        } finally {
+          document.body.removeChild(area);
+        }
+      }
+
+      var PRESETS = {
+        orders: {
+          yaml: [
+            { k: "promises:", v: "" },
+            { k: "  - id:", v: " orders-private", type: "str" },
+            { k: "    says:", v: ' "Customers can only see and change their own orders."', type: "comment" },
+            { k: "    kind:", v: " own-rows", type: "val" },
+            { k: "    table:", v: " orders", type: "str" },
+            { k: "    owner:", v: " user_id", type: "str" }
+          ],
+          readback: "On table orders, a signed-in user can read, add, update, and delete only rows where user_id equals auth.uid(). Visitors cannot touch orders at all.",
+          columns: ["Read (A's Row)", "Insert (As A)", "Update (A's Row)", "Delete (A's Row)"],
+          vulnSummary: "Himaya scan: FIX NOW • DATA-01 / PROMISE:orders-private • 9 open paths across Visitor & Customer B roles",
+          safeSummary: "Himaya verify: Passed 8 of 8 attack tests (5 core, 3 held-out) • 2 of 2 legitimate-use checks passed • 0 related paths still open",
+          rows: {
+            vuln: [
+              { role: "Visitor", cells: ["leak", "leak", "leak", "leak"] },
+              { role: "Customer A", cells: ["allow", "allow", "allow", "allow"] },
+              { role: "Customer B", cells: ["leak", "leak", "leak", "leak"] },
+              { role: "Admin", cells: ["allow", "allow", "allow", "allow"] }
+            ],
+            safe: [
+              { role: "Visitor", cells: ["blocked", "blocked", "blocked", "blocked"] },
+              { role: "Customer A", cells: ["allow", "allow", "allow", "allow"] },
+              { role: "Customer B", cells: ["blocked", "blocked", "blocked", "blocked"] },
+              { role: "Admin", cells: ["allow", "allow", "allow", "allow"] }
+            ]
+          }
+        },
+        admin: {
+          yaml: [
+            { k: "promises:", v: "" },
+            { k: "  - id:", v: " admin-flag", type: "str" },
+            { k: "    says:", v: ' "Only admins can modify user roles or subscription plans."', type: "comment" },
+            { k: "    kind:", v: " admin-only-column", type: "val" },
+            { k: "    table:", v: " profiles", type: "str" },
+            { k: "    columns:", v: " [role, is_admin, plan]", type: "str" }
+          ],
+          readback: "Only server code or verified admins can modify role, is_admin, or plan on profiles—covering direct updates, inserts, views, and RPC functions.",
+          columns: ["Read Own Profile", "Update Name", "Set role=admin", "Set plan=pro"],
+          vulnSummary: "Himaya scan: FIX NOW • DATA-04 / PROMISE:admin-flag • Self-escalation open for Customer A, Customer B & Visitor",
+          safeSummary: "Himaya verify: Passed 8 of 8 attack tests (5 core, 3 held-out) • 2 of 2 legitimate-use checks passed • 0 related paths still open",
+          rows: {
+            vuln: [
+              { role: "Visitor", cells: ["leak", "blocked", "leak", "leak"] },
+              { role: "Customer A", cells: ["allow", "allow", "leak", "leak"] },
+              { role: "Customer B", cells: ["allow", "allow", "leak", "leak"] },
+              { role: "Admin", cells: ["allow", "allow", "allow", "allow"] }
+            ],
+            safe: [
+              { role: "Visitor", cells: ["blocked", "blocked", "blocked", "blocked"] },
+              { role: "Customer A", cells: ["allow", "allow", "blocked", "blocked"] },
+              { role: "Customer B", cells: ["allow", "allow", "blocked", "blocked"] },
+              { role: "Admin", cells: ["allow", "allow", "allow", "allow"] }
+            ]
+          }
+        },
+        checkout: {
+          yaml: [
+            { k: "promises:", v: "" },
+            { k: "  - id:", v: " checkout-server-price", type: "str" },
+            { k: "    says:", v: ' "Checkout prices and currency always come from the server."', type: "comment" },
+            { k: "    kind:", v: " server-price", type: "val" },
+            { k: "    routes:", v: " [/api/checkout, /api/webhooks/stripe]", type: "str" },
+            { k: "    verify:", v: " recompute-from-catalog", type: "str" }
+          ],
+          readback: "Checkout ignores client-supplied unit amounts and currencies, verifies webhook HMAC signatures on raw bodies, and matches paid totals in integer cents/paise.",
+          columns: ["Set amount=$0.01", "Swap Currency", "Unsigned Webhook", "Valid Checkout"],
+          vulnSummary: "Himaya scan: FIX NOW • PAY-01 / PAY-02 / PROMISE:checkout-server-price • Client price tampering & forged webhooks accepted",
+          safeSummary: "Himaya verify: Passed 8 of 8 attack tests (5 core, 3 held-out) • 2 of 2 legitimate-use checks passed • 0 related paths still open",
+          rows: {
+            vuln: [
+              { role: "Visitor", cells: ["leak", "leak", "leak", "blocked"] },
+              { role: "Customer A", cells: ["leak", "leak", "leak", "allow"] },
+              { role: "Customer B", cells: ["leak", "leak", "leak", "allow"] },
+              { role: "Admin", cells: ["leak", "leak", "leak", "allow"] }
+            ],
+            safe: [
+              { role: "Visitor", cells: ["blocked", "blocked", "blocked", "blocked"] },
+              { role: "Customer A", cells: ["blocked", "blocked", "blocked", "allow"] },
+              { role: "Customer B", cells: ["blocked", "blocked", "blocked", "allow"] },
+              { role: "Admin", cells: ["blocked", "blocked", "blocked", "allow"] }
+            ]
+          }
+        },
+        assistant: {
+          yaml: [
+            { k: "promises:", v: "" },
+            { k: "  - id:", v: " assistant-asks-first", type: "str" },
+            { k: "    says:", v: ' "AI assistant asks user confirmation before writing data."', type: "comment" },
+            { k: "    kind:", v: " ai-asks-first", type: "val" },
+            { k: "    actions:", v: ' [refund, "update:orders"]', type: "str" },
+            { k: "    scope:", v: " session.user_id", type: "str" }
+          ],
+          readback: "Every mutating AI tool uses the signed-in user's session ID and enforces an explicit human confirmation gate outside the model before execution.",
+          columns: ["Injected Refund", "Auto-Update Order", "Read Other User", "Confirmed Write"],
+          vulnSummary: "Himaya scan: FIX NOW • AI-03 / AI-05 / PROMISE:assistant-asks-first • Lethal-trifecta tool executes unconfirmed writes",
+          safeSummary: "Himaya verify: Passed 8 of 8 attack tests (5 core, 3 held-out) • 2 of 2 legitimate-use checks passed • 0 related paths still open",
+          rows: {
+            vuln: [
+              { role: "Visitor", cells: ["leak", "leak", "leak", "blocked"] },
+              { role: "Customer A", cells: ["leak", "leak", "leak", "allow"] },
+              { role: "Customer B", cells: ["leak", "leak", "leak", "allow"] },
+              { role: "Admin", cells: ["leak", "leak", "allow", "allow"] }
+            ],
+            safe: [
+              { role: "Visitor", cells: ["blocked", "blocked", "blocked", "blocked"] },
+              { role: "Customer A", cells: ["blocked", "blocked", "blocked", "allow"] },
+              { role: "Customer B", cells: ["blocked", "blocked", "blocked", "allow"] },
+              { role: "Admin", cells: ["blocked", "blocked", "allow", "allow"] }
+            ]
+          }
+        }
+      };
+
+      var activePreset = "orders";
+      var activeMode = "vuln";
+
+      var tabs = Array.prototype.slice.call(document.querySelectorAll(".preset-tab"));
+      var toggleVuln = document.getElementById("toggle-vuln");
+      var toggleSafe = document.getElementById("toggle-safe");
+      var yamlEl = document.getElementById("sim-yaml");
+      var readbackEl = document.getElementById("sim-readback");
+      var headEl = document.getElementById("sim-matrix-head");
+      var bodyEl = document.getElementById("sim-matrix-body");
+      var summaryEl = document.getElementById("sim-summary");
+
+      function renderSimulator() {
+        var preset = PRESETS[activePreset];
+        if (!preset) return;
+
+        yamlEl.textContent = "";
+        preset.yaml.forEach(function (line, idx) {
+          var keySpan = document.createElement("span");
+          keySpan.className = "y-key";
+          keySpan.textContent = line.k;
+          yamlEl.appendChild(keySpan);
+
+          if (line.v) {
+            var valSpan = document.createElement("span");
+            valSpan.className =
+              line.type === "comment" ? "y-comment" :
+              line.type === "val" ? "y-val" : "y-str";
+            valSpan.textContent = line.v;
+            yamlEl.appendChild(valSpan);
+          }
+
+          if (idx < preset.yaml.length - 1) {
+            yamlEl.appendChild(document.createTextNode("\n"));
+          }
+        });
+
+        readbackEl.textContent = "";
+        var rbStrong = document.createElement("strong");
+        rbStrong.textContent = "Engine Read-Back (No LLM):";
+        readbackEl.appendChild(rbStrong);
+        readbackEl.appendChild(document.createTextNode(preset.readback));
+
+        headEl.textContent = "";
+        var headRow = document.createElement("tr");
+        var corner = document.createElement("th");
+        corner.scope = "col";
+        corner.textContent = "Role \\ Action";
+        headRow.appendChild(corner);
+
+        preset.columns.forEach(function (col) {
+          var th = document.createElement("th");
+          th.scope = "col";
+          th.textContent = col;
+          headRow.appendChild(th);
+        });
+        headEl.appendChild(headRow);
+
+        bodyEl.textContent = "";
+        var matrixRows = preset.rows[activeMode];
+        matrixRows.forEach(function (row) {
+          var tr = document.createElement("tr");
+          var th = document.createElement("th");
+          th.scope = "row";
+          th.textContent = row.role;
+          tr.appendChild(th);
+
+          row.cells.forEach(function (state) {
+            var td = document.createElement("td");
+            var badge = document.createElement("span");
+            badge.className = "cell-badge " + (
+              state === "leak" ? "cell-leak" :
+              state === "blocked" ? "cell-blocked" : "cell-allow"
+            );
+            badge.textContent =
+              state === "leak" ? "LEAK: 200 OK" :
+              state === "blocked" ? "BLOCKED: 403" : "ALLOW: 200 OK";
+            td.appendChild(badge);
+            tr.appendChild(td);
+          });
+
+          bodyEl.appendChild(tr);
+        });
+
+        summaryEl.className = "sim-summary " + (activeMode === "safe" ? "safe" : "vuln");
+        summaryEl.textContent = activeMode === "safe" ? "\u2713 " + preset.safeSummary : "\u2717 " + preset.vulnSummary;
+      }
+
+      tabs.forEach(function (tab, index) {
+        tab.addEventListener("click", function () {
+          activePreset = tab.getAttribute("data-preset");
+          tabs.forEach(function (t) {
+            t.setAttribute("aria-selected", String(t === tab));
+          });
+          renderSimulator();
+        });
+
+        tab.addEventListener("keydown", function (e) {
+          if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+            e.preventDefault();
+            tabs[(index + 1) % tabs.length].click();
+            tabs[(index + 1) % tabs.length].focus();
+          } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+            e.preventDefault();
+            tabs[(index - 1 + tabs.length) % tabs.length].click();
+            tabs[(index - 1 + tabs.length) % tabs.length].focus();
+          }
+        });
+      });
+
+      if (toggleVuln && toggleSafe) {
+        toggleVuln.addEventListener("click", function () {
+          activeMode = "vuln";
+          toggleVuln.className = "toggle-btn active-vuln";
+          toggleSafe.className = "toggle-btn";
+          toggleVuln.setAttribute("aria-pressed", "true");
+          toggleSafe.setAttribute("aria-pressed", "false");
+          renderSimulator();
+        });
+
+        toggleSafe.addEventListener("click", function () {
+          activeMode = "safe";
+          toggleSafe.className = "toggle-btn active-safe";
+          toggleVuln.className = "toggle-btn";
+          toggleSafe.setAttribute("aria-pressed", "true");
+          toggleVuln.setAttribute("aria-pressed", "false");
+          renderSimulator();
+        });
+      }
+
+      renderSimulator();
+    })();
+  </script>
+</body>
+</html>
