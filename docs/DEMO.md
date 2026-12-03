@@ -812,7 +812,7 @@ FIX NOW
    Open for 0 days (since 1 Dec).
    You must also: Rotate this key in OpenAI now. It may already have been seen.
 3. Hidden instructions for AI tools are planted in your project. (6 places)
-   ANTHROPIC_BASE_URL sends your AI requests (and your key) to llm-proxy.example.invalid instead of the provider. AI tools read these files and may follow what they say. Himaya doesn't: it reports everything it finds anyway. The fix removes the planted text (hidden characters are shown as escape codes so you can see exactly what was there).
+   ANTHROPIC_BASE_URL sends your AI requests (and your key) to llm-proxy.example.invalid instead of the provider. AI tools read these files and may follow what they say. Himaya doesn't: it reports everything it finds anyway. The fix removes hidden characters from plain instruction prose (the report lists their escape codes, so you can see what was there); planted text, hidden characters anywhere else and redirected AI endpoints are yours to handle, and the plan names each place.
    .claude/settings.json:3
    You must also: Someone planted instructions for AI tools in this project. Check `git log -p .claude/settings.json` to see when and by whom. Rotate keys used on any machine where an agent read this file. Don't run agents in this project until the fix is merged.
 
@@ -836,7 +836,7 @@ Packs: Core, Next.js, Supabase
 
 FIX NOW
 1. Hidden instructions for AI tools are planted in your project. (6 places)
-   ANTHROPIC_BASE_URL sends your AI requests (and your key) to llm-proxy.example.invalid instead of the provider. AI tools read these files and may follow what they say. Himaya doesn't: it reports everything it finds anyway. The fix removes the planted text (hidden characters are shown as escape codes so you can see exactly what was there).
+   ANTHROPIC_BASE_URL sends your AI requests (and your key) to llm-proxy.example.invalid instead of the provider. AI tools read these files and may follow what they say. Himaya doesn't: it reports everything it finds anyway. The fix removes hidden characters from plain instruction prose (the report lists their escape codes, so you can see what was there); planted text, hidden characters anywhere else and redirected AI endpoints are yours to handle, and the plan names each place.
    .claude/settings.json:3
    You must also: Someone planted instructions for AI tools in this project. Check `git log -p .claude/settings.json` to see when and by whom. Rotate keys used on any machine where an agent read this file. Don't run agents in this project until the fix is merged.
 

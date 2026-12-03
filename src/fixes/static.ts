@@ -9,7 +9,8 @@ import { Node, Project, SyntaxKind, type ObjectLiteralExpression } from "ts-morp
 import type { Finding } from "../engine/finding.js";
 import { findingId } from "../engine/finding.js";
 import { isRecord, parseJsonc } from "../engine/configs.js";
-import { findInvisible, normalBidi } from "../engine/invisible.js";
+import { createHash } from "node:crypto";
+import { mayBePlanted, reportedInvisible } from "../packs/core/checks/agent.js";
 import { shippedShields } from "../data/shields.js";
 import { installedPackages } from "../engine/lockfile.js";
 import { satisfies } from "../engine/versions.js";
@@ -825,38 +826,355 @@ const agent03 = staticSpec("AGENT-03", STATIC_FIX.agent03, (findings, tree) => {
 
 // ---------- AGENT-05 ----------
 
-const agent05 = staticSpec("AGENT-05", STATIC_FIX.agent05, (findings, tree) => {
-  const edits: (FileEdit | null)[] = [];
-  for (const file of [...new Set(findings.map((f) => f.location.file))]) {
-    const lines = new Set(
-      findings.filter((f) => f.location.file === file).map((f) => f.location.line),
-    );
-    edits.push(
-      edit(tree, file, (text) => {
-        const hidden = findInvisible(text);
-        const keep = normalBidi(text, hidden);
-        const drop = new Set(
-          hidden.filter((h) => !keep.has(h)).map((h) => `${h.line}:${h.column}`),
-        );
-        const out: string[] = [];
-        text.split("\n").forEach((line, i) => {
-          const n = i + 1;
-          const hasHidden = [...drop].some((k) => k.startsWith(`${n}:`));
-          if (lines.has(n) && !hasHidden) return; // planted text: the whole line goes
-          out.push(
-            hasHidden
-              ? [...line]
-                  .filter((_, col) => !drop.has(`${n}:${col + 1}`) && !drop.has(`${n}:${col}`))
-                  .join("")
-              : line,
-          );
-        });
-        return out.join("\n");
-      }),
-    );
+/**
+ * Files where Himaya's patch may remove hidden characters: markdown and plain-text instructions.
+ * In code and settings files it removes nothing: taking a hidden character out of a comment or
+ * string can switch something on (an encoding line, a `\u` escape, a compiler or linter directive).
+ */
+const PROSE_FILE = /\.(md|mdx|mdc|markdown|txt)$|(^|\/)\.(cursorrules|windsurfrules)$/i;
+/** Code whose lines the legitimate-use check also guards (settings and data files are left out). */
+const PROBE_CODE =
+  /\.(m?[jt]sx?|c[jt]s|py|rb|go|rs|java|kt|php|cs|swift|sql|sh|vue|svelte|astro)$/i;
+/**
+ * A hidden character is removed only when each of its nearest visible neighbours is a letter, digit,
+ * combining mark, emoji or other symbol, a space or tab, or the edge of its line. Next to any
+ * punctuation (a heading, list, quote, fence, table, link or `@` import mark, a comment end, a
+ * lone carriage return) it stays: there it may be holding something apart.
+ */
+const SAFE_NEIGHBOUR =
+  /^[\p{L}\p{N}\p{M}\p{So}\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Cf} \t]$/u;
+/** Format characters and selectors of every kind, reported or not (for reading structure). */
+const INVISIBLE_ANY = /[\p{Cf}\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu;
+/** Joiners and selectors: whether one is stray depends on its neighbours, so one beside another
+ * reported character waits for the next pass (in "क्<space><joiner>ष" the joiner is spelling). */
+const CONTEXTUAL = (cp: number) =>
+  cp === 0x200c ||
+  cp === 0x200d ||
+  (cp >= 0xfe00 && cp <= 0xfe0f) ||
+  (cp >= 0xe0100 && cp <= 0xe01ef);
+const PASSES = 8;
+
+/**
+ * Lines of a markdown or text instruction file that are plain prose. Frontmatter (agent settings
+ * such as permission modes and allowed tools), code blocks (fenced or indented) and any line with a
+ * backtick (inline code, a `!` command) are not: there a hidden character is the owner's to remove.
+ */
+function proseLines(raw: readonly string[]): boolean[] {
+  // Openers are read from the visible text too, so a hidden character can't disguise one (and then
+  // be removed by the owner, switching it on). Closers count only as the plain line itself, with no
+  // hidden character: a disguised closer must never end a region early.
+  const seen = raw.map((l) => l.replace(INVISIBLE_ANY, ""));
+  const prose = raw.map(() => true);
+  let i = 0;
+  if (/^\s*---/.test(seen[0] ?? "")) {
+    // Frontmatter runs to the next `---` line at the start of a line; with none, nothing in the
+    // file counts as prose.
+    for (; i < raw.length; i++) {
+      prose[i] = false;
+      if (i > 0 && /^---[ \t]*\r?$/.test(raw[i] ?? "")) {
+        i++;
+        break;
+      }
+    }
   }
-  return done({ edits: merge(edits), humanSteps: [STATIC_FIX.reviewInstructions] });
-});
+  let fence: { ch: string; len: number } | null = null;
+  for (; i < raw.length; i++) {
+    const line = seen[i] ?? "";
+    if (fence) {
+      prose[i] = false;
+      const close = /^(?: {0,3}>)* {0,3}(`{3,}|~{3,})[ \t]*\r?$/.exec(raw[i] ?? "")?.[1];
+      if (close?.[0] === fence.ch && close.length >= fence.len) fence = null;
+      continue;
+    }
+    const open = /^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?(`{3,}|~{3,})/.exec(line)?.[1];
+    if (open) {
+      fence = { ch: open[0] ?? "`", len: open.length };
+      prose[i] = false;
+      continue;
+    }
+    if (line.includes("`") || /^( {4}|\t)/.test(line)) prose[i] = false;
+  }
+  return prose;
+}
+
+/** Which of a line's reported columns may go: `cols` are 1-based code-point columns. */
+function removable(
+  chars: readonly string[],
+  cols: ReadonlySet<number>,
+  checkNeighbours: boolean,
+): Set<number> {
+  // A trailing carriage return (a Windows line ending) is the edge of the line.
+  const end = chars[chars.length - 1] === "\r" ? chars.length - 1 : chars.length;
+  const prev: string[] = [];
+  const next: string[] = [];
+  const atStart: boolean[] = [];
+  let seen = "";
+  let start = true;
+  for (let k = 0; k < end; k++) {
+    prev.push(seen);
+    atStart.push(start);
+    if (!cols.has(k + 1)) {
+      seen = chars[k] ?? "";
+      if (!/^[ \t]$/.test(seen)) start = false;
+    }
+  }
+  seen = "";
+  for (let k = end - 1; k >= 0; k--) {
+    next[k] = seen;
+    if (!cols.has(k + 1)) seen = chars[k] ?? "";
+  }
+  const out = new Set<number>();
+  for (const c of cols) {
+    const k = c - 1;
+    if (k >= end) continue;
+    const cp = chars[k]?.codePointAt(0) ?? 0;
+    if (CONTEXTUAL(cp) && (cols.has(c - 1) || cols.has(c + 1))) {
+      const beside = [chars[k - 1], chars[k + 1]].some(
+        (x, j) => cols.has(c + (j ? 1 : -1)) && !CONTEXTUAL(x?.codePointAt(0) ?? 0),
+      );
+      if (beside) continue;
+    }
+    if (checkNeighbours) {
+      const ok = (x: string) => x === "" || SAFE_NEIGHBOUR.test(x);
+      if (!ok(prev[k] ?? "") || !ok(next[k] ?? "")) continue;
+      // At the start of a line (after indentation at most), a space after it would become
+      // indentation in front of whatever follows (a heading, quote, list, fence or comment mark).
+      if (atStart[k] && /^[ \t]$/.test(next[k] ?? "")) continue;
+    }
+    out.add(k);
+  }
+  return out;
+}
+
+/** Removes, line by line, the reported characters `pick` allows. */
+function removePass(
+  file: string,
+  text: string,
+  pick: (lineIndex: number, chars: string[], cols: Set<number>) => Set<number>,
+): string {
+  const reported = reportedInvisible(file, text);
+  if (!reported.length) return text;
+  const lines = text.split("\n");
+  const byLine = new Map<number, Set<number>>();
+  for (const h of reported) {
+    const cols = byLine.get(h.line) ?? new Set<number>();
+    cols.add(h.column);
+    byLine.set(h.line, cols);
+  }
+  for (const [n, cols] of byLine) {
+    const chars = Array.from(lines[n - 1] ?? "");
+    const drop = pick(n - 1, chars, cols);
+    if (drop.size) lines[n - 1] = chars.filter((_, k) => !drop.has(k)).join("");
+  }
+  return lines.join("\n");
+}
+
+/**
+ * The AGENT-05 fix for one file: removes reported hidden characters on the plain prose lines of a
+ * markdown or text instruction file whose neighbours are safe, and nothing else; repeated a few
+ * times, because a removal can leave two selectors side by side (a run the check reports).
+ * `leftAlone` lists the places still holding a reported hidden character, for the owner.
+ */
+export function agent05Fix(file: string, text: string): { text: string; leftAlone: number[] } {
+  let result = text;
+  if (PROSE_FILE.test(file)) {
+    const prose = proseLines(text.split("\n"));
+    for (let pass = 0; pass < PASSES; pass++) {
+      const next = removePass(file, result, (i, chars, cols) =>
+        prose[i] ? removable(chars, cols, true) : new Set(),
+      );
+      if (next === result) break;
+      result = next;
+    }
+  }
+  return {
+    text: result,
+    leftAlone: [...new Set(reportedInvisible(file, result).map((h) => h.line))],
+  };
+}
+
+/** The fixed text only (tests). */
+export function agent05Clean(file: string, text: string): string {
+  return agent05Fix(file, text).text;
+}
+
+/**
+ * The text with every reported hidden character removed, wherever it is, with the same care for
+ * joiners and selectors as the fix: what the file looks like once the owner has done their part.
+ */
+export function agent05Stripped(file: string, text: string, everyReported = false): string {
+  let t = text;
+  for (let pass = 0; pass < PASSES; pass++) {
+    const next = removePass(file, t, (_, chars, cols) =>
+      everyReported ? new Set([...cols].map((c) => c - 1)) : removable(chars, cols, false),
+    );
+    if (next === t) break;
+    t = next;
+  }
+  return t;
+}
+
+const lineHash = (l: string) => createHash("sha256").update(l).digest("hex").slice(0, 16);
+/** Lines guarded in one file, at most (the first ones). */
+const MAX_GUARDED_LINES = 5000;
+/** Places named per file in the owner's step, at most. */
+const MAX_PLACES = 8;
+
+/**
+ * Lines the owner may edit or delete while doing their part, so the legitimate-use check leaves them
+ * out: text that may be planted (hidden characters can split a planted sentence, so before and
+ * after) and the rest of its block, up to the nearest blank line (a wrapped sentence, an HTML or
+ * block comment around it), at most 10 lines either way, plus the blank lines around it.
+ */
+function ownersLines(
+  before: readonly string[],
+  after: readonly string[],
+  code: boolean,
+): Set<number> {
+  const out = new Set<number>();
+  const blank = (i: number) => (before[i] ?? "").trim() === "";
+  for (let i = 0; i < before.length; i++) {
+    if (!mayBePlanted(before, i) && !mayBePlanted(after, i)) continue;
+    out.add(i);
+    // An HTML comment (or, in code, a block comment) around it, blank lines and all: the owner may
+    // delete it whole. Only a line that starts with the opener counts, and only with a closer.
+    const opener = code ? /^\s*(<!--|\/\*)/ : /^\s*<!--/;
+    const closer = code ? /-->|\*\// : /-->/;
+    for (let k = i; k >= Math.max(0, i - 40); k--) {
+      const l = before[k] ?? "";
+      if (k < i && closer.test(l)) break;
+      if (opener.test(l)) {
+        let e = i;
+        const last = Math.min(before.length - 1, i + 40);
+        while (e < last && !closer.test(before[e] ?? "")) e++;
+        if (closer.test(before[e] ?? "")) for (let m = k; m <= e; m++) out.add(m);
+        break;
+      }
+    }
+    for (let k = i - 1; k >= Math.max(0, i - 10); k--) {
+      out.add(k);
+      if (blank(k)) break;
+    }
+    for (let k = i + 1; k <= Math.min(before.length - 1, i + 10); k++) {
+      out.add(k);
+      if (blank(k)) break;
+    }
+  }
+  return out;
+}
+
+const agent05 = staticSpec(
+  "AGENT-05",
+  STATIC_FIX.agent05,
+  (findings, tree) => {
+    const edits: (FileEdit | null)[] = [];
+    const left: string[] = [];
+    for (const file of [...new Set(findings.map((f) => f.location.file))]) {
+      edits.push(
+        edit(tree, file, (text) => {
+          const r = agent05Fix(file, text);
+          if (r.leftAlone.length) {
+            const shown = r.leftAlone.slice(0, MAX_PLACES).map((n) => `${file}:${n}`);
+            const more = r.leftAlone.length - shown.length;
+            left.push(more > 0 ? `${shown.join(", ")} (and ${more} more lines)` : shown.join(", "));
+          }
+          return r.text;
+        }),
+      );
+    }
+    const at = (f: Finding) => `${f.location.file}:${f.location.line}`;
+    const planted = findings.filter((f) => f.basis === "pattern").map(at);
+    const endpoints = findings
+      .filter(
+        (f) =>
+          f.basis !== "pattern" && f.id !== findingId("AGENT-05", f.location.file, "invisible"),
+      )
+      .map(at);
+    const merged = merge(edits);
+    return done({
+      edits: merged,
+      humanSteps: [
+        ...(merged.length ? [STATIC_FIX.reviewInstructions] : []),
+        ...(left.length ? [STATIC_FIX.agent05Left(left)] : []),
+        ...(planted.length ? [STATIC_FIX.agent05Planted(planted)] : []),
+        ...(endpoints.length ? [STATIC_FIX.agent05Endpoint(endpoints)] : []),
+        ...new Set(findings.flatMap((f) => (f.fix.humanStep ? [f.fix.humanStep] : []))),
+      ],
+    });
+  },
+  // Legitimate use: once every reported hidden character is gone, each guarded line is still there
+  // exactly (visible text, unreported joiners and selectors, line ending), wherever it now sits; a
+  // file that ended with a line break still does; a JSON settings file still parses. Deleting a file
+  // is the owner's visible choice and counts as kept.
+  (tree, params) =>
+    Promise.resolve(
+      arr(obj(params).guarded)
+        .map(obj)
+        .map((f) => {
+          const file = str(f.file);
+          const text = tree.text(file);
+          const name = `${file} keeps its genuine content`;
+          if (text === null) return { name, legit: true, held: true };
+          if (f.json === true) {
+            let parses = true;
+            try {
+              JSON.parse(text);
+            } catch {
+              parses = false;
+            }
+            return { name, legit: true, held: parses };
+          }
+          const now = new Map<string, number>();
+          for (const l of agent05Stripped(file, text).split("\n"))
+            now.set(lineHash(l), (now.get(lineHash(l)) ?? 0) + 1);
+          // Each guarded line may come back in either form: with a joiner or selector the check
+          // reported only for its neighbour kept (as the fix leaves it) or removed too (as the
+          // report invites the owner to do).
+          let missing = 0;
+          for (const pair of arr(f.lines)) {
+            const forms = arr(pair).map(str);
+            const found = forms.find((h) => (now.get(h) ?? 0) > 0);
+            if (found === undefined) missing++;
+            else now.set(found, (now.get(found) ?? 0) - 1);
+          }
+          const ending = f.endsWithNewline !== true || text.endsWith("\n");
+          const detail = [
+            ...(missing ? [STATIC_FIX.agent05LinesMissing(missing)] : []),
+            ...(ending ? [] : [STATIC_FIX.agent05NoFinalBreak]),
+          ].join("; ");
+          return { name, legit: true, held: !missing && ending, ...(detail ? { detail } : {}) };
+        }),
+    ),
+  // The guarded lines, worked out from the original file alone (never from the patch): every line
+  // of an instruction or code file with all reported hidden characters removed, except those the
+  // owner may edit. Himaya scans committed files only, so a hash says nothing the repository
+  // doesn't hold.
+  (findings, tree) => ({
+    guarded: [...new Set(findings.map((f) => f.location.file))].flatMap((file): Json[] => {
+      const text = tree.text(file);
+      if (text === null) return [];
+      if (!PROSE_FILE.test(file) && !PROBE_CODE.test(file)) {
+        if (!/\.json$/i.test(file)) return [];
+        try {
+          JSON.parse(text);
+        } catch {
+          return [];
+        }
+        return [{ file, json: true }];
+      }
+      const before = text.split("\n");
+      const stripped = agent05Stripped(file, text).split("\n");
+      const every = agent05Stripped(file, text, true).split("\n");
+      const skip = ownersLines(before, stripped, PROBE_CODE.test(file));
+      const lines = stripped
+        .map((l, i) => ({ l, i }))
+        .filter(({ l, i }) => l.trim() !== "" && !skip.has(i))
+        .slice(0, MAX_GUARDED_LINES)
+        .map(({ l, i }) => [...new Set([lineHash(l), lineHash(every[i] ?? l)])]);
+      return [{ file, lines, endsWithNewline: text.endsWith("\n") }];
+    }),
+  }),
+);
 
 // ---------- DEPS ----------
 

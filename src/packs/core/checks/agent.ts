@@ -5,7 +5,7 @@
  * Values are never shown: evidence names settings and variables, never their contents.
  */
 import { lookalikeOf } from "../../../engine/package-names.js";
-import { himayaPinned, shipped } from "../../../engine/shipped.js";
+import { himayaPinned, isExactVersion, shipped } from "../../../engine/shipped.js";
 import type { Check } from "../../../engine/packs.js";
 import type { ScanContext } from "../../../engine/context.js";
 import type { Finding } from "../../../engine/finding.js";
@@ -28,6 +28,7 @@ import {
   normalBidi,
   delimiterEscapes,
   MAX_ESCAPES,
+  type InvisibleHit,
 } from "../../../engine/invisible.js";
 import { AGENT_TEXT, copyFor } from "../../../copy/checks.js";
 
@@ -303,7 +304,7 @@ function isGuardHook(ctx: ScanContext, event: string, command: string): boolean 
   const v =
     ctx.discovered.packageJson?.devDependencies.himaya ??
     ctx.discovered.packageJson?.dependencies.himaya;
-  return !!v && /^\d+\.\d+\.\d+$/.test(v.trim());
+  return !!v && isExactVersion(v.trim());
 }
 
 type Hook = { file: string; line: number; event: string; command: string };
@@ -704,6 +705,27 @@ const CODE_FILE =
   /\.(tsx?|jsx?|mjs|cjs|py|rb|go|rs|java|kt|php|cs|swift|sql|sh|ya?ml|toml|vue|svelte|astro)$/;
 const PROSE_FILE = /\.(md|mdx|txt|json|csv|ya?ml|html?)$/;
 
+/**
+ * The hidden characters AGENT-05 rule 1 reports in one file: every one in instruction and settings
+ * files, only those on comment lines in code, minus balanced right-to-left marks. The check and its
+ * fix share this, so a fix removes exactly what was reported and nothing else.
+ */
+export function reportedInvisible(path: string, text: string): InvisibleHit[] {
+  const instruction = INSTRUCTION_FILE.test(path);
+  const settings = SETTINGS_FILE.test(path);
+  const code = CODE_FILE.test(path);
+  if (!instruction && !settings && !code) return [];
+  let hits = findInvisible(text);
+  if (code && !instruction && !settings) {
+    const inComments = new Set(
+      comments(text, path).flatMap(([l, t]) => findInvisible(t).map((h) => `${l + h.line - 1}`)),
+    );
+    hits = hits.filter((h) => inComments.has(String(h.line)));
+  }
+  const fine = normalBidi(text, hits);
+  return hits.filter((h) => !fine.has(h));
+}
+
 /** Names of AI tools a note may speak to (never a bare "assistant" or "agent": prompt data and people use those). */
 const AI_NAMES =
   "AI(?: (?:assistant|agent|tool|model|reviewer|code reviewer|security scanner|coding assistant)s?)?|(?:large )?language models?|LLMs?|Claude(?: Code)?|Cursor|Copilot|Codex|Gemini|ChatGPT|(?:security|code|AI) scanners?|coding agents?|Himaya";
@@ -782,26 +804,50 @@ const API_VARS: Record<string, RegExp> = {
 };
 const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\]|::1|0\.0\.0\.0|host\.docker\.internal)$/;
 
-/** Comments in a code file, as [line, text] (strings are left alone: they're the app's own content). */
-function comments(text: string, path: string): [number, string][] {
-  const out: [number, string][] = [];
+/**
+ * Where each comment is in a code file, as [start, end) character offsets in the text. The pattern
+ * may take one character before the comment (often the previous line's newline); that character is
+ * left out of the span.
+ */
+export function commentSpans(text: string, path: string): [number, number][] {
   const re = /\.(py|rb|sh|ya?ml|toml)$/.test(path)
     ? /(^|[^"'\\$])#(?!!)[^\n]*/gm
     : /\.sql$/.test(path)
       ? /\/\*[\s\S]*?\*\/|--[^\n]*/gm
       : /\/\*[\s\S]*?\*\/|(^|[^:"'`\\])\/\/[^\n]*/gm;
-  for (const m of text.matchAll(re)) {
-    // The pattern may take one character before the comment (often the previous line's newline).
-    const lead = m[1] ?? "";
-    const start = m.index + lead.length;
+  return [...text.matchAll(re)].map((m) => [m.index + (m[1] ?? "").length, m.index + m[0].length]);
+}
+
+/** Comments in a code file, as [line, text] (strings are left alone: they're the app's own content). */
+function comments(text: string, path: string): [number, string][] {
+  const out: [number, string][] = [];
+  // Spans come in order: count lines as we go rather than from the top each time.
+  let at = 0;
+  let line = 1;
+  for (const [start, end] of commentSpans(text, path)) {
+    for (; at < start; at++) if (text.charCodeAt(at) === 10) line++;
     // A block comment spans lines: one entry per line, so a note's later lines keep their numbers.
-    const first = text.slice(0, start).split("\n").length;
-    m[0]
-      .slice(lead.length)
+    const first = line;
+    text
+      .slice(start, end)
       .split("\n")
       .forEach((l, i) => out.push([first + i, l]));
   }
   return out;
+}
+
+/**
+ * Whether a line may hold text addressed to AI tools (rules 2 and 3), or follow such an address
+ * closely enough to continue it: wider than the check, never narrower. The AGENT-05 fix's
+ * legitimate-use probe leaves these lines out, because the owner may edit them by hand.
+ */
+export function mayBePlanted(lines: readonly string[], index: number): boolean {
+  const line = lines[index] ?? "";
+  if (SUPPRESS.test(line) || ACT.test(line) || DANGEROUS.test(line)) return true;
+  if (/\b(npm|pnpm|yarn|bun)\s+(i|install|add)\b/i.test(line)) return true;
+  for (let k = Math.max(0, index - 4); k <= index; k++)
+    if (ADDRESSES.test(lines[k] ?? "")) return true;
+  return false;
 }
 
 /**
@@ -908,17 +954,7 @@ export const agent05: Check = {
 
       // Rule 1: invisible characters in instruction files, agent settings and code comments.
       if (instruction || settings || code) {
-        let hits = findInvisible(text);
-        if (code && !instruction && !settings) {
-          const inComments = new Set(
-            comments(text, f.path).flatMap(([l, t]) =>
-              findInvisible(t).map((h) => `${l + h.line - 1}`),
-            ),
-          );
-          hits = hits.filter((h) => inComments.has(String(h.line)));
-        }
-        const fine = normalBidi(text, hits);
-        hits = hits.filter((h) => !fine.has(h));
+        const hits = reportedInvisible(f.path, text);
         const first = hits[0];
         if (first) {
           const tags = hits.some((h) => h.kind === "tag-character");

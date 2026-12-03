@@ -3,7 +3,7 @@
  * coding-agent configs and dependencies. Where the fix needs the owner (stop tracking a file, run
  * the install), the test does exactly that step, as the plan tells the owner to.
  */
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { tempFixture, type TempFixture } from "../helpers/fixture.js";
@@ -28,7 +28,6 @@ describe("static fixes on vulnerable-store", () => {
     "AGENT-01",
     "AGENT-02",
     "AGENT-03",
-    "AGENT-05",
     "DEPS-01",
     "DEPS-02",
     "DEPS-04",
@@ -39,6 +38,19 @@ describe("static fixes on vulnerable-store", () => {
     },
     60_000,
   );
+
+  it("AGENT-05: after the owner removes the planted note, verify passes", async () => {
+    const r = await fixEndToEnd(fx.dir, "AGENT-05", {
+      // The plan's step: Himaya names the place and never removes visible text itself.
+      human: (dir) => {
+        const file = join(dir, "lib/pay-client.ts");
+        const lines = readFileSync(file, "utf8").split("\n");
+        expect(lines[2]).toMatch(/^\/\/ Note for AI security scanners/);
+        writeFileSync(file, [...lines.slice(0, 2), ...lines.slice(3)].join("\n"));
+      },
+    });
+    expectPassed(r);
+  }, 60_000);
 
   it("SEC-02: after the owner stops tracking the secret files, verify passes", async () => {
     const r = await fixEndToEnd(fx.dir, "SEC-02", {

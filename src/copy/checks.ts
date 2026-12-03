@@ -144,7 +144,7 @@ export const CHECK_COPY: Record<string, CheckCopy> = {
   "AGENT-05": {
     says: () => "Hidden instructions for AI tools are planted in your project.",
     explain: (what) =>
-      `${what} AI tools read these files and may follow what they say. Himaya doesn't: it reports everything it finds anyway. The fix removes the planted text (hidden characters are shown as escape codes so you can see exactly what was there).`,
+      `${what} AI tools read these files and may follow what they say. Himaya doesn't: it reports everything it finds anyway. The fix removes hidden characters from plain instruction prose (the report lists their escape codes, so you can see what was there); planted text, hidden characters anywhere else and redirected AI endpoints are yours to handle, and the plan names each place.`,
     humanStep: (file) =>
       `Someone planted instructions for AI tools in this project. Check \`git log -p ${file}\` to see when and by whom. Rotate keys used on any machine where an agent read this file. Don't run agents in this project until the fix is merged.`,
   },

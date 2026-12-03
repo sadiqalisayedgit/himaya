@@ -78,7 +78,16 @@ export const STATIC_FIX = {
   readmeSection: (pkgs: readonly string[]) =>
     `## Agent extensions\n\nMCP servers this project's committed config starts (pinned; added by Himaya, review the purposes):\n\n${pkgs.map((p) => `- ${p}: official package; purpose: describe why the project needs it.`).join("\n")}\n`,
   reviewInstructions:
-    "Review the change: the pull request shows the removed hidden characters as escape codes, so you can see exactly what was there.",
+    "Review the change: the diff removes characters you can't see, so compare it with the report, which lists their escape codes.",
+  agent05Left: (places: readonly string[]) =>
+    `Himaya left hidden characters for you at ${places.join("; ")}. It removes them only from plain prose in markdown and text instruction files, and only between letters, digits, emoji or spaces: in code, settings, frontmatter, code blocks and commands, or next to punctuation, taking one out can switch something on (an encoding line, an escape, a directive, an agent setting, a command, a heading or an import). Check each place (the report lists the characters as escape codes), remove them by hand, then run verify again.`,
+  agent05LinesMissing: (n: number) =>
+    `${n} ${n === 1 ? "line" : "lines"} that should have stayed (apart from hidden characters) changed or went missing; line endings count, so keep the file's Windows or Unix line endings as they were`,
+  agent05NoFinalBreak: "the file no longer ends with a line break",
+  agent05Planted: (places: readonly string[]) =>
+    `Remove the text addressed to AI tools at ${places.join(", ")}, and any more like it in the same file, by hand. Himaya never removes visible text: only you can tell a planted note from your own.`,
+  agent05Endpoint: (places: readonly string[]) =>
+    `Check the AI endpoint settings at ${places.join(", ")}: if you didn't set them on purpose, remove them so your AI requests and keys go straight to the provider; if you did, list the address under \`approved_proxies\` in himaya.md on your main branch; then this needs no fix.`,
   dependabot: `# Automatic security updates (Himaya DEPS-01).
 version: 2
 updates:
@@ -140,7 +149,8 @@ updates:
     "Write down each pinned extension and why it's there in the README.",
   ],
   agent05: [
-    "Remove hidden characters and text that tells AI tools what to report or skip.",
+    "Remove the hidden characters (Himaya's patch does this in plain instruction prose; the rest is named for you).",
+    "Remove text that tells AI tools what to report or skip, by hand: Himaya never removes visible text.",
     "Put genuine guidance for agents in the proper instruction file.",
   ],
   deps01: ["Add .github/dependabot.yml with daily npm security updates."],
