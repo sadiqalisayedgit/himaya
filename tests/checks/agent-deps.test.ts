@@ -166,6 +166,25 @@ describe.concurrent("guard rules (Not a finding when)", () => {
       ["AGENT-01", "AGENT-03"],
     );
     expect(found(ok)).toEqual([]);
+    // A pre-release pinned exactly (what `himaya init` writes for the preview) is pinned too.
+    const preview = await project(
+      {
+        "package.json": PKG({ next: "14.2.25" }, { devDependencies: { himaya: "0.1.0-preview" } }),
+        ".claude/settings.json": guard,
+      },
+      ["AGENT-01"],
+    );
+    expect(found(preview)).toEqual([]);
+    for (const loosePin of ["^0.1.0-preview", "0.1.0-preview || 1", "latest", "0.1.0-"]) {
+      const r = await project(
+        {
+          "package.json": PKG({ next: "14.2.25" }, { devDependencies: { himaya: loosePin } }),
+          ".claude/settings.json": guard,
+        },
+        ["AGENT-01"],
+      );
+      expect(found(r).length, loosePin).toBeGreaterThan(0);
+    }
     // An unpinned Himaya, or anything else in a Himaya-looking entry, is still a finding.
     const loose = await project(
       {

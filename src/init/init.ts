@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { stringify } from "yaml";
 import { isRecord, parseJson, parseJsonc } from "../engine/configs.js";
 import { noLinks } from "../engine/links.js";
-import { shipped } from "../engine/shipped.js";
+import { isExactVersion, shipped } from "../engine/shipped.js";
 
 export { shipped };
 import { PROFILE_FILE, parseProfile, type Profile } from "../engine/profile.js";
@@ -90,7 +90,7 @@ export function pinned(folder: string): boolean {
   const parsed = parseJson(readFileSync(path, "utf8"));
   const dev = parsed.ok && isRecord(parsed.value) ? parsed.value.devDependencies : undefined;
   const v = isRecord(dev) ? dev.himaya : undefined;
-  return typeof v === "string" && /^\d+\.\d+\.\d+$/.test(v);
+  return typeof v === "string" && isExactVersion(v);
 }
 
 class Refused extends Error {}
