@@ -15,6 +15,3 @@ tests/hunt/live-run-*/
 # Vendored standards file (SARIF 2.1.0 schema), kept byte for byte as published.
 tests/data/sarif/
 
-# The website and its deploy config: not part of the package, kept as their author wrote them.
-website/
-wrangler.jsonc

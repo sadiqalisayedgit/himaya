@@ -1,3 +1,0 @@
-User-agent: *
-Allow: /
-Sitemap: https://himayasec.co.in/sitemap.xml
