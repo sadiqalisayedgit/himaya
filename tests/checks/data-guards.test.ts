@@ -48,7 +48,7 @@ const T =
   "create table public.notes (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id), body text, status text);\nalter table public.notes enable row level security;\n";
 const SENS = "sensitive_tables: [notes]";
 
-describe("DATA-01 guards", () => {
+describe.concurrent("DATA-01 guards", () => {
   it("is low for a listed public table with no user columns, and points at a later disable", async () => {
     const f = await run(
       [
@@ -70,7 +70,7 @@ describe("DATA-01 guards", () => {
   });
 });
 
-describe("DATA-02 guards", () => {
+describe.concurrent("DATA-02 guards", () => {
   it("ignores restrictive policies", async () => {
     expect(
       await run(
@@ -148,7 +148,7 @@ describe("DATA-02 guards", () => {
   });
 });
 
-describe("DATA-03, DATA-04, DATA-05 guards", () => {
+describe.concurrent("DATA-03, DATA-04, DATA-05 guards", () => {
   it("DATA-03: a public bucket that code fills with per-user uploads; avatar buckets are fine", async () => {
     const f = await run(
       "insert into storage.buckets (id, name, public) values ('files', 'files', true), ('avatars', 'avatars', true);",
@@ -190,7 +190,7 @@ describe("DATA-03, DATA-04, DATA-05 guards", () => {
   });
 });
 
-describe("DATA-06 and DATA-07 guards", () => {
+describe.concurrent("DATA-06 and DATA-07 guards", () => {
   const TEAM =
     "create table public.members (team_id uuid, user_id uuid references auth.users(id), primary key (team_id, user_id));\nalter table public.members enable row level security;\ncreate table public.docs (id uuid primary key default gen_random_uuid(), team_id uuid not null, title text);\nalter table public.docs enable row level security;\n";
   const SEARCH = {

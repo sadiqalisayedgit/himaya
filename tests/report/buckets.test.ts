@@ -226,32 +226,50 @@ describe("answers can't take anything else out of the gate", () => {
 });
 
 describe("the most important checks run first under the time limit", () => {
-  it("orders database rules first, then secrets and the harm order, hardening last", async () => {
+  it("orders repository facts first (keys first), then database rules, then the rest, hardening last", async () => {
     const { checkPriority } = await import("../../src/engine/scan.js");
-    const ids = ["HARD-01", "AI-01", "SEC-02", "DATA-05", "DATA-01", "INJ-01", "HARD-07", "SEC-01"];
+    const ids = [
+      "HARD-01",
+      "AI-01",
+      "SEC-02",
+      "DATA-05",
+      "DATA-01",
+      "INJ-01",
+      "HARD-07",
+      "SEC-01",
+      "DEPS-01",
+      "AGENT-01",
+    ];
     expect([...ids].sort((a, b) => checkPriority(a) - checkPriority(b))).toEqual([
+      "SEC-02",
+      "AGENT-01",
+      "HARD-01",
+      "DEPS-01",
       "DATA-01",
       "DATA-05",
-      "SEC-02",
       "SEC-01",
       "AI-01",
       "INJ-01",
-      "HARD-01",
       "HARD-07",
     ]);
   });
 
-  it("a real scan runs its database checks before anything else", async () => {
+  it("a real scan runs repository facts, then database checks, before anything else", async () => {
+    const { isFactCheck } = await import("../../src/engine/scan.js");
     const p = project({ "supabase/migrations/20260101000000_orders.sql": MIGRATION });
     try {
       const r = await scan(p.dir, { online: false });
-      const firstNonData = r.checksRun.findIndex((id) => !id.startsWith("DATA-"));
+      expect(r.checksRun[0]).toBe("SEC-02");
+      const facts = r.checksRun.filter((id) => isFactCheck(id));
+      expect(r.checksRun.slice(0, facts.length)).toEqual(facts);
+      const rest = r.checksRun.slice(facts.length);
+      const firstNonData = rest.findIndex((id) => !id.startsWith("DATA-"));
+      expect(firstNonData).toBeGreaterThan(0);
       // DATA-06 (a low-severity timing leak) deliberately runs last with the hardening checks.
       expect(
-        r.checksRun.slice(firstNonData).filter((id) => id.startsWith("DATA-") && id !== "DATA-06"),
+        rest.slice(firstNonData).filter((id) => id.startsWith("DATA-") && id !== "DATA-06"),
       ).toEqual([]);
       expect(r.checksRun.indexOf("DATA-06")).toBeGreaterThan(r.checksRun.indexOf("INJ-01"));
-      expect(r.checksRun.indexOf("SEC-02")).toBeLessThan(r.checksRun.indexOf("HARD-01"));
     } finally {
       p.done();
     }
@@ -268,7 +286,7 @@ describe("the most important checks run first under the time limit", () => {
           .filter((n) => n.kind === "time-limit")
           .map((n) => /; ([A-Z]+-\d+) was skipped/.exec(n.message)?.[1] ?? "?");
         if (skipped.length && r.checksRun.length) cutShort++;
-        const lastRun = Math.max(-1, ...r.checksRun.map(checkPriority));
+        const lastRun = Math.max(-1, ...r.checksRun.map((id) => checkPriority(id)));
         for (const id of skipped) expect(checkPriority(id), id).toBeGreaterThan(lastRun);
       }
       // At least one of the limits stops the scan part-way, so the rule above was really tested.

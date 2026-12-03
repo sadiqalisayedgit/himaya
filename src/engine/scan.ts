@@ -13,6 +13,7 @@ import type { Finding } from "./finding.js";
 import type { PackRun } from "./packs.js";
 import { HARM_ORDER, rank, type Ranked } from "./rank.js";
 import { CHECK_IDS } from "./checks-list.js";
+import { basisOf } from "./basis.js";
 import { PACKS } from "../packs/index.js";
 import { checkPromises, promiseSummary, type PromiseResult } from "../promises/check.js";
 import {
@@ -100,19 +101,45 @@ export type ScanResult = {
 export class ScanError extends Error {}
 
 /** Checks that run last, so the time limit takes them first: hardening and housekeeping. */
-const RUN_LAST = /^(HARD-0[1-7]|DEPS-01|DEPS-03|DATA-06|AGENT-03)$/;
+const RUN_LAST = /^(HARD-0[235-7]|DATA-06)$/;
 
 /**
- * The order checks run in: database rules first (the data people can read or change), then
- * secrets, then the harm order (src/engine/rank.ts), then everything else, hardening last.
+ * Repository facts (src/engine/basis.ts): a committed key, a pinned version, a config file. They
+ * read only the project's files (and `git ls-files`, itself time-limited), never the code model or
+ * the database, so they take milliseconds. They run first and the time limit never skips them: a
+ * slow database load can't drop the key check.
+ *
+ * With --online, DEPS-02 and DEPS-04 also call the registry (up to 15 s a call, and DEPS-04 may
+ * make many), so then they are not instant: they keep the limit and their place after the
+ * database checks, and a slow registry can't push the database checks out.
  */
-export function checkPriority(id: string): number {
+const NETWORK_CHECKS = new Set(["DEPS-02", "DEPS-04"]);
+export function isFactCheck(id: string, online = false): boolean {
+  return basisOf(id) === "repository" && !(online && NETWORK_CHECKS.has(id));
+}
+
+/** Whether the time limit may skip a check. */
+export function timeLimitApplies(id: string, online: boolean): boolean {
+  return !isFactCheck(id, online);
+}
+
+/**
+ * The order checks run in: repository facts first (keys first, then the harm order), then
+ * database rules (the data people can read or change), then the other secret checks, then the
+ * harm order (src/engine/rank.ts), then everything else, hardening last.
+ */
+export function checkPriority(id: string, online = false): number {
+  if (isFactCheck(id, online)) {
+    if (id === "SEC-02") return 0;
+    const harm = HARM_ORDER.indexOf(id);
+    return harm !== -1 ? 1 + harm : 50 + CHECK_IDS.indexOf(id);
+  }
   if (RUN_LAST.test(id)) return 1000 + CHECK_IDS.indexOf(id);
-  if (id.startsWith("DATA-")) return Number(id.slice(5));
-  const secrets = ["SEC-02", "SEC-01", "SEC-03"].indexOf(id);
-  if (secrets !== -1) return 20 + secrets;
+  if (id.startsWith("DATA-")) return 100 + Number(id.slice(5));
+  const secrets = ["SEC-01", "SEC-03"].indexOf(id);
+  if (secrets !== -1) return 200 + secrets;
   const harm = HARM_ORDER.indexOf(id);
-  if (harm !== -1) return 100 + harm;
+  if (harm !== -1) return 300 + harm;
   return 500 + CHECK_IDS.indexOf(id);
 }
 
@@ -284,9 +311,10 @@ export async function scan(
     const attempted = new Set<string>();
     const wanted = options.checks ? new Set(options.checks) : null;
 
-    // Every applicable check, then run in order of importance (database rules first, then
-    // secrets, then the harm order; hardening last), so a slow app that hits the time limit
-    // loses its least important checks, not its most important ones.
+    // Every applicable check, then run in order of importance (repository facts first, then
+    // database rules, then the other secret checks, then the harm order; hardening last), so a
+    // slow app that hits the time limit loses its least important checks, not its most important
+    // ones. Repository facts are never skipped (see timeLimitApplies).
     const queue: {
       pack: (typeof PACKS)[number];
       run: PackRun;
@@ -313,9 +341,15 @@ export async function scan(
         queue.push({ pack, run, check });
       }
     }
-    queue.sort((a, b) => checkPriority(a.check.id) - checkPriority(b.check.id));
+    queue.sort(
+      (a, b) =>
+        checkPriority(a.check.id, options.online) - checkPriority(b.check.id, options.online),
+    );
     for (const { pack, run, check } of queue) {
-      if (Date.now() - started > (options.timeLimitMs ?? SCAN_TIME_LIMIT_MS)) {
+      if (
+        timeLimitApplies(check.id, options.online) &&
+        Date.now() - started > (options.timeLimitMs ?? SCAN_TIME_LIMIT_MS)
+      ) {
         ctx.notes.push({
           kind: "time-limit",
           message: `Scan time limit reached; ${check.id} was skipped.`,

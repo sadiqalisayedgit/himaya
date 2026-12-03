@@ -172,7 +172,7 @@ The proof files stay in the user's project after the PR merges, so a regression 
 ### Scanner hardening
 - `scan` never executes project code: parse only, plus SQL migrations inside PGlite (in memory, no network, no host filesystem).
 - Strip control characters and ANSI escape sequences from all excerpts before any output.
-- Skip files over 1 MB (with a note); overall scan time limit (60 seconds), with checks run by importance (database rules first, then secrets, then the harm order, hardening last), so a cut-short scan drops its least important checks and says which; per-statement timeout for migrations.
+- Skip files over 1 MB (with a note); overall scan time limit (60 seconds), with checks run by importance (repository facts such as keys, versions and configs first, never skipped by the limit because they read only files; then database rules, then the other secret checks, then the harm order, hardening last), so a cut-short scan drops its least important checks and says which; per-statement timeout for migrations.
 - Never follow symlinks outside the project root.
 - YAML parsed without custom tags; JSON size limits; no `eval` or `new Function` anywhere in Himaya.
 

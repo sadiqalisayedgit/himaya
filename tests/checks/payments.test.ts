@@ -52,7 +52,7 @@ const profile = (yaml: string) => `# App\n\n\`\`\`yaml\n${yaml}\n\`\`\`\n`;
 const ADMIN = `import { createClient } from "@supabase/supabase-js";\nexport const supabaseAdmin = createClient("u", process.env.SUPABASE_SERVICE_ROLE_KEY ?? "");\n`;
 const RZP = `import Razorpay from "razorpay";\nexport const razorpay = new Razorpay({ key_id: "k", key_secret: process.env.RAZORPAY_KEY_SECRET ?? "" });\n`;
 
-describe("M6 detects the planted cases and stays quiet elsewhere", () => {
+describe.concurrent("M6 detects the planted cases and stays quiet elsewhere", () => {
   it("vulnerable-store: PAY-01 to PAY-05 at the planted places, in the plain sentences", async () => {
     const f = await fixture("vulnerable-store");
     expect(f.map((x) => [x.checkId, x.location.file, x.severity]).sort()).toEqual([
@@ -73,7 +73,7 @@ describe("M6 detects the planted cases and stays quiet elsewhere", () => {
   }, 300_000);
 });
 
-describe("guard rules (Not a finding when)", () => {
+describe.concurrent("guard rules (Not a finding when)", () => {
   it("PAY-01: a price the server computes is fine; an amount from the request or a server action's argument isn't", async () => {
     const r = await project({
       "lib/razorpay.ts": RZP,
@@ -121,7 +121,7 @@ describe("guard rules (Not a finding when)", () => {
   }, 240_000);
 });
 
-describe("server-price promises (fed by PAY-01)", () => {
+describe.concurrent("server-price promises (fed by PAY-01)", () => {
   it("the shop's fair-price promise is broken in vulnerable-store and kept in secure-store", async () => {
     const status = async (name: string) => {
       const fx = tempFixture(name, { git: false });
@@ -158,7 +158,7 @@ describe("server-price promises (fed by PAY-01)", () => {
   }, 240_000);
 });
 
-describe("Guard's PAY-02 red line (text only)", () => {
+describe.concurrent("Guard's PAY-02 red line (text only)", () => {
   const unsigned = `export async function POST(req: Request) {\n  const event = await req.json();\n  if (event.type === "checkout.session.completed") await markPaid(event);\n  return Response.json({});\n}\n`;
   it("flags a payment webhook route with no signature check, and nothing else", () => {
     expect(unsignedPaymentWebhook("app/api/stripe/events/route.ts", unsigned)).toBe(true);
@@ -187,7 +187,7 @@ describe("Guard's PAY-02 red line (text only)", () => {
   });
 });
 
-describe("cases from the M6 independent review", () => {
+describe.concurrent("cases from the M6 independent review", () => {
   const route = (body: string, imports = "") =>
     `${imports}import { razorpay } from "@/lib/razorpay";\nexport async function POST(req: Request) {\n  const body = await req.json();\n${body}}\n`;
 
@@ -337,7 +337,7 @@ describe("cases from the M6 independent review", () => {
   }, 240_000);
 });
 
-describe("Guard's PAY-02 red line can be switched off by the owner", () => {
+describe.concurrent("Guard's PAY-02 red line can be switched off by the owner", () => {
   it("blocks a new unsigned webhook, and lets it through with a guard_ignore and a reason", async () => {
     const { guardCheck } = await import("../../src/guard/index.js");
     const d = mkdtempSync(join(tmpdir(), "himaya-m6-guard-"));

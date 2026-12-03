@@ -53,7 +53,7 @@ const ADMIN = `import { createClient } from "@supabase/supabase-js";\nexport con
 const OPENAI = `import OpenAI from "openai";\nexport const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });\n`;
 const LIMIT = `const hits = new Map<string, number>();\nexport function rateLimit(k: string) { const n = (hits.get(k) ?? 0) + 1; hits.set(k, n); return n <= 5; }\nexport async function useDailyBudget(k: string) { return k.length > 0; }\n`;
 
-describe("M7b detects the planted cases and stays quiet elsewhere", () => {
+describe.concurrent("M7b detects the planted cases and stays quiet elsewhere", () => {
   it("vulnerable-store: the open assistant, the raw-HTML summary, two risky tools and the three powers together", async () => {
     const f = await fixture("vulnerable-store");
     expect(found(f)).toEqual([
@@ -96,7 +96,7 @@ describe("M7b detects the planted cases and stays quiet elsewhere", () => {
   }, 400_000);
 });
 
-describe("guard rules (Not a finding when)", () => {
+describe.concurrent("guard rules (Not a finding when)", () => {
   const route = (pre: string, imports = "") =>
     `${imports}import { openai } from "@/lib/openai";\nexport async function POST(req: Request) {\n${pre}  const { q } = await req.json();\n  const r = await openai.chat.completions.create({ model: "m", max_tokens: 100, messages: [{ role: "user", content: String(q) }] });\n  return Response.json({ a: r.choices[0]?.message.content });\n}\n`;
 
@@ -205,7 +205,7 @@ describe("guard rules (Not a finding when)", () => {
   }, 180_000);
 });
 
-describe("ai-asks-first promises (fed by AI-03 and AI-05)", () => {
+describe.concurrent("ai-asks-first promises (fed by AI-03 and AI-05)", () => {
   const promise = (actions: string) =>
     `\n\`\`\`yaml\npromises:\n  - id: asks-first\n    says: "The assistant never refunds without asking."\n    kind: ai-asks-first\n    actions: [${actions}]\n\`\`\`\n`;
 
@@ -263,7 +263,7 @@ describe("ai-asks-first promises (fed by AI-03 and AI-05)", () => {
   }, 120_000);
 });
 
-describe("cases from the M7b independent review", () => {
+describe.concurrent("cases from the M7b independent review", () => {
   const withAi = (body: string, imports = "") =>
     `${imports}import { openai } from "@/lib/openai";\nexport async function handle() {\n  const r = await openai.chat.completions.create({ model: "m", max_tokens: 50, messages: [] });\n  const out = r.choices[0]?.message.content ?? "";\n${body}}\n`;
 
@@ -379,7 +379,7 @@ describe("cases from the M7b independent review", () => {
   }, 120_000);
 });
 
-describe("cases from the second M7b review", () => {
+describe.concurrent("cases from the second M7b review", () => {
   const tools = (body: string, imports = "") =>
     `import { tool } from "ai";\nimport { z } from "zod";\nimport { createClient } from "@/lib/server";\n${imports}export function toolsFor(userId: string) {\n  const s = createClient();\n  return {\n${body}  };\n}\n`;
   const STRIPE = `import Stripe from "stripe";\nconst stripe = new Stripe("k");\nexport async function refundPayment(id: string) {\n  return stripe.refunds.create({ payment_intent: id });\n}\n`;

@@ -4,6 +4,7 @@
  */
 import { execFileSync } from "node:child_process";
 import {
+  constants,
   copyFileSync,
   cpSync,
   existsSync,
@@ -67,7 +68,8 @@ function copyTree(from: string, to: string): void {
     else if (e.isSymbolicLink()) symlinkSync(readlinkSync(a), b);
     else if (e.isFile()) {
       try {
-        copyFileSync(a, b);
+        // A copy-on-write clone where the file system supports it (APFS), else a plain copy.
+        copyFileSync(a, b, constants.COPYFILE_FICLONE);
       } catch (err) {
         if (!(err instanceof Error && "code" in err && err.code === "ENOENT")) throw err;
       }

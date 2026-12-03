@@ -72,7 +72,7 @@ function registry(advisories: Record<string, unknown[]>, docs: Record<string, un
   return { transport, sent };
 }
 
-describe("M7c detects the planted cases and stays quiet elsewhere", () => {
+describe.concurrent("M7c detects the planted cases and stays quiet elsewhere", () => {
   it("vulnerable-store: agent configs, the planted comment and the dependency problems", async () => {
     const f = await fixtureFor("vulnerable-store", ALL);
     expect(found(f)).toEqual([
@@ -141,7 +141,7 @@ describe("M7c detects the planted cases and stays quiet elsewhere", () => {
   }, 240_000);
 });
 
-describe("guard rules (Not a finding when)", () => {
+describe.concurrent("guard rules (Not a finding when)", () => {
   it("AGENT-01: Himaya Guard as init writes it, remote servers without secrets, and a listed read-only database server are fine", async () => {
     const guard = JSON.stringify({
       hooks: {
@@ -300,7 +300,7 @@ describe("guard rules (Not a finding when)", () => {
   }, 120_000);
 });
 
-describe("DEPS-02 and DEPS-04 with a mocked registry", () => {
+describe.concurrent("DEPS-02 and DEPS-04 with a mocked registry", () => {
   it("vulnerable-store's next 14.2.3 is a known hole, raised for a server-side package; only names and versions are sent", async () => {
     const fx = tempFixture("vulnerable-store", { git: false });
     try {
@@ -452,7 +452,7 @@ describe("DEPS-02 and DEPS-04 with a mocked registry", () => {
   }, 120_000);
 });
 
-describe("version ranges", () => {
+describe.concurrent("version ranges", () => {
   it("reads comparators, ||, hyphen ranges, ^, ~ and wildcards; never matches what it can't read", () => {
     expect(satisfies("14.2.3", ">=14.0.0 <14.2.25")).toBe(true);
     expect(satisfies("14.2.25", ">=14.0.0 <14.2.25")).toBe(false);
@@ -475,7 +475,7 @@ describe("version ranges", () => {
   });
 });
 
-describe("cases from the M7c independent review", () => {
+describe.concurrent("cases from the M7c independent review", () => {
   const FAKE_KEY = ["ab12", "cd34", "ef56", "gh78", "ij90", "kl12", "mn34"].join("");
 
   it("AGENT-05: an ordinary AGENTS.md is quiet; dangerous requests in it are critical", async () => {

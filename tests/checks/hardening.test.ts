@@ -58,7 +58,7 @@ const found = (r: ScanResult | Finding[]) =>
 const profile = (yaml: string) => `# App\n\n\`\`\`yaml\n${yaml}\n\`\`\`\n`;
 const SERVER = `import { createClient as make } from "@supabase/supabase-js";\nexport function createClient() { return make("u", "k"); }\n`;
 
-describe("M7 detects the planted cases and stays quiet elsewhere", () => {
+describe.concurrent("M7 detects the planted cases and stays quiet elsewhere", () => {
   it("vulnerable-store: every planted HARD case, in the plain sentences", async () => {
     const f = await fixture("vulnerable-store");
     const at = (id: string) => f.filter((x) => x.checkId === id).map((x) => x.location.file);
@@ -138,7 +138,7 @@ describe("M7 detects the planted cases and stays quiet elsewhere", () => {
   }, 400_000);
 });
 
-describe("guard rules (Not a finding when)", () => {
+describe.concurrent("guard rules (Not a finding when)", () => {
   it("HARD-01 and HARD-04: host config counts, only the missing headers are named, maps off are fine", async () => {
     const host = await project(
       {
@@ -384,7 +384,7 @@ describe("guard rules (Not a finding when)", () => {
   }, 180_000);
 });
 
-describe("cases from the M7 independent review", () => {
+describe.concurrent("cases from the M7 independent review", () => {
   it("HARD-01 and HARD-04 ignore comments", async () => {
     const r = await project(
       {
@@ -514,7 +514,7 @@ describe("cases from the M7 independent review", () => {
   }, 120_000);
 });
 
-describe("HARD-09 reads code, not comments (M12 self-audit)", () => {
+describe.concurrent("HARD-09 reads code, not comments (M12 self-audit)", () => {
   it("a comment naming express.static('.') doesn't make the project root a served folder", async () => {
     const r = await project(
       {
@@ -527,7 +527,7 @@ describe("HARD-09 reads code, not comments (M12 self-audit)", () => {
   });
 });
 
-describe("HARD-09 comment stripping keeps strings (M12 review)", () => {
+describe.concurrent("HARD-09 comment stripping keeps strings (M12 review)", () => {
   it("a /* inside a string isn't a comment, so the code after it still counts", async () => {
     const { withoutComments } = await import("../../src/packs/core/checks/hard09.js");
     expect(withoutComments('const p = "api/*"; app.use(express.static(".")); // x */')).toBe(
