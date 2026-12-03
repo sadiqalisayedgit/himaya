@@ -6,6 +6,17 @@
 import { Worker } from "node:worker_threads";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { setFlagsFromString } from "node:v8";
+
+/*
+ * Node 24's V8 can abort the whole process (SIGTRAP, "Check failed: jit_page.has_value()") when a
+ * worker thread running WebAssembly is terminated while wasm code is being garbage-collected
+ * (nodejs/node#66366; the V8 fix isn't in a Node 24 release yet). Himaya terminates database
+ * workers on purpose when a statement runs too long, so a scan could be killed outright. Turning
+ * wasm code GC off before any worker starts avoids it; it is process-wide and harmless elsewhere
+ * (the database engine's code is compiled once and kept).
+ */
+setFlagsFromString("--no-wasm-code-gc");
 
 export class StatementTimeout extends Error {}
 
