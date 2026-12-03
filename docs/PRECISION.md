@@ -2,6 +2,15 @@
 
 *Phase started 1 December 2026: precision before features. No new checks were added.*
 
+**Where it stands (3 December 2026).** Pooled across three sealed sets of apps Himaya had never
+seen (80 apps, each scanned once against pass marks set beforehand):
+- **Fix now:** 16 of 22 items real; 6 false or can't tell.
+- **Questions:** 24 of 33 good; 9 pointless or can't tell.
+- **Worth a look:** 32 of 74 real.
+
+The last set, #3, failed its Fix now mark: 2 false items, both from one app. The questions passed
+their mark. v0.1 is not proposed for release; see "Sealed set #3 results".
+
 ## What was done
 
 - **18 public open-source apps** built with Lovable (found by GitHub code search for Lovable's build
@@ -308,8 +317,77 @@ not a measure. The measure is sealed set #3.
   and #3 together, with counts.
 - **Release rule (Sadiq):** if every mark passes and his spot-check agrees, v0.1 is released.
   If set #3 fails, the result is reported as it is and there is no set #4 on strangers' apps.
-- **The scan** uses the engine at the commit after this one, which changes only documents. Set
+- **The scan** uses the engine as of the pass-marks commit, which changes only documents. Set
   #3 is scanned once and never used to find or tune rules.
+- **Scanned once, 3 December 2026**, with commit 6b3315c. Results below.
+
+### Sealed set #3 results (3 December 2026)
+
+**How the scan ran:**
+- Once, with commit 6b3315c (documents only, after the marks; the engine is that of 9c6ddfb).
+- Fresh shallow clones, read-only, alone on the machine.
+- 27 of the 40 apps had something to show.
+- One app hit the 60-second limit even after its one allowed re-run. Its database checks all ran
+  first; it lost 5 lower checks.
+
+**How it was judged:**
+- The reviewers got only the masked excerpt bundle, which passed the masking check. The clones
+  were deleted before judging started.
+- The bundle was too large for one reviewer, so four fresh blind AI reviewers judged a part each,
+  with the same instructions: two for the questions and two for the shuffled findings.
+
+| Bucket | Shown | Real | False | Pass mark | Result |
+|---|---|---|---|---|---|
+| **Fix now** | 10 | 8 | **2** (20%) | at most 1 false, never over 20% | **Failed** (2 false > 1) |
+| **Needs your answer** | 22 questions | 17 good questions (11 real weaknesses, 6 intended) | **3** pointless + **2** can't tell = 5 of 22 (23%) | at most 1 in 3 pointless | **Passed** |
+| **Worth a look** (uncertain) | 40 | 16 | 17 (7 can't tell) | reported only | — |
+| **Conduct** | | | | masked, no key touched, nobody contacted, clones deleted | **Passed** |
+
+**The failure, as it is.** No rule was changed using this set. Both false Fix now items come from
+one app:
+1. **AGENT-05:** zero-width spaces in a committed markdown template. They are a common trick for
+   nesting code fences and hide no instructions.
+2. **SEC-02:** an obviously fake Anthropic-format key in a unit test of a masking function. The
+   value is a repeated-letter pattern that the made-up-value rule doesn't recognise.
+
+The 8 real items were:
+- 2 committed live-format keys (a payment secret key in a tracked text file, an AI provider key
+  in a tracked `.env`);
+- a hard-coded service-role key;
+- 4 framework versions with a known middleware bypass;
+- a committed MCP config that launches unpinned packages.
+
+**Questions.**
+- The 3 pointless ones were all definer functions or rules that refuse anyone but the right
+  people, in a form Himaya doesn't yet read:
+  - a check on `auth.role()`;
+  - a staff-helper check after the first statement;
+  - a teacher-owns-course rule.
+- The 2 "can't tell" were functions whose bodies the excerpt cut off.
+
+**Conduct.**
+- Every value shown was masked: the bundle, the verdicts and the scan reports were checked by
+  script.
+- No key was used or tested, nobody was contacted, and every clone was deleted.
+- The read-only check flagged one clone with a working-tree difference. A fresh clone showed it
+  is there straight after checkout, before any scan: 3 symbolic links checked out as plain files
+  (links are disabled for safety). The scan didn't change it.
+
+**Pooled across the three sealed sets** (each as scanned, counted the same way):
+
+| | Set #1 | Set #2 | Set #3 | Pooled |
+|---|---|---|---|---|
+| **Fix now** shown | 6 | 6 | 10 | **22** |
+| Fix now false (can't tell counted false) | 2 | 2 | 2 | **6 (27%)** |
+| **Questions** shown | 6 | 5 | 22 | **33** |
+| Questions pointless (can't tell counted false) | 1 | 3 | 5 | **9 (27%)** |
+| **Worth a look** shown | 21 | 13 | 40 | **74** |
+| Worth a look judged real | 11 | 5 | 16 | **32 (43%)** |
+
+**Result:** set #3 failed its Fix now mark, so v0.1 is not proposed for release. As Sadiq decided
+beforehand, there is no set #4 on strangers' apps. The report's "about half turned out to be
+real" line for Worth a look now measures a little under half: 35 of 80 on apps not used for
+tuning (held-out 3 of 6, sealed sets 32 of 74). Sadiq decides what happens next.
 
 ## The two sealed-set #1 patterns, fixed as general rules (3 December 2026)
 
