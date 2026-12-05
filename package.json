@@ -8,7 +8,6 @@
     "url": "git+https://github.com/sadiqalisayedgit/himaya.git"
   },
   "type": "module",
-  "private": true,
   "bin": {
     "himaya": "dist/cli/index.js"
   },
