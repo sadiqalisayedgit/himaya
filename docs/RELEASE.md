@@ -56,6 +56,13 @@ repository goes public first, then the package is published a few minutes later.
 
 After step 8 no npm token exists anywhere, and every later release goes through trusted publishing.
 
+**Done, 6 December 2026.** 0.1.0 was published by this workflow with provenance. Because `himaya`
+was a new package, npm put it in the staged queue first (with a `0.0.0-stage` placeholder) and
+Sadiq approved it on npmjs.com with two-factor. Trusted publishing is connected for `release.yml`
+in `npm-release` with **Allow `npm publish`** only (no dist-tag changes); publishing access requires
+two-factor and disallows bypass tokens; the one-day token and the `NPM_TOKEN` secret are deleted,
+and the workflow no longer reads a token.
+
 **`--tag latest`:** the workflow publishes as `latest`, which is right for stable versions such as
 0.1.0. Before any pre-release, change the workflow to another tag (`next`), so a pre-release never
 replaces the stable version `npx himaya` installs.

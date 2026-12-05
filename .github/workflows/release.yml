@@ -1,8 +1,8 @@
 # Publishes Himaya to npm (SELF-DEFENCE §2). It runs only when a version tag (v1.2.3) is pushed,
 # checks everything again, then waits in the protected "npm-release" environment until Sadiq
 # approves. Publishing uses npm trusted publishing (OIDC), and npm adds provenance so anyone can
-# check the package was built from this repo. Only the very first version uses a one-day token
-# (docs/RELEASE.md); after it, no npm token is stored anywhere.
+# check the package was built from this repo. No npm token is stored anywhere: the one-day token
+# used for the very first version (0.1.0) was deleted straight after it (docs/RELEASE.md).
 name: Release
 
 on:
@@ -86,9 +86,6 @@ jobs:
       - run: node dist/scripts/release-guards.js
       # --tag latest: right for stable versions such as 0.1.0. Before any pre-release, change it to
       # another tag (next) so a pre-release never replaces the stable one (docs/RELEASE.md).
-      # npm uses trusted publishing (OIDC) when it is connected. Only the very first version, before
-      # npm lets a package be connected, uses a one-day token Sadiq adds to this environment as
-      # NPM_TOKEN and deletes straight after (docs/RELEASE.md). Later releases have no token.
+      # npm trusted publishing (OIDC): npm accepts this workflow, in this environment, for this
+      # repository. No token.
       - run: npm publish --provenance --access public --ignore-scripts --tag latest
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
