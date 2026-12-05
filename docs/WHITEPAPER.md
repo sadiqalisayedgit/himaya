@@ -2,12 +2,12 @@
 
 *White paper · version 0.1.0 · 6 December 2026 · The Himaya project (Apache-2.0)*
 
-> **Status: version 0.1.0. Released on GitHub on 6 December 2026; npm package to follow.** **The bar was set before testing, and the last test set missed
+> **Status: version 0.1.0. Released on 6 December 2026 on GitHub and npm.** **The bar was set before testing, and the last test set missed
 > it by one item** (2 false Fix now items where at most 1 was allowed; it met the 20% rate). The
 > maintainer chose to release v0.1.0 anyway, with the real numbers (§11.5). On 40 apps it had never seen, 8 of 10 Fix now items were real and 17 of
 > 22 questions were useful. Missed problems were not measured. **A clean scan does not mean your
-> app is safe.** Until the npm package is published, install from the GitHub release (see the
-> README); npm publishing and provenance (§10) apply from then on.
+> app is safe.** Install it with `npx himaya@0.1.0`; npm records its provenance, so
+> `npm audit signatures` lets anyone check it was built by this repository's release workflow.
 
 > AI attack tools now let anyone attack in plain English. Himaya lets anyone defend in plain English.
 
