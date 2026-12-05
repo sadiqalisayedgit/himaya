@@ -30,7 +30,7 @@ This paper describes the problem, the design and each component, and then, in de
 
 ### 1.1 Software nobody reads
 
-AI coding agents (Claude Code, Cursor, Lovable, Bolt and others) let people build and deploy working applications without writing code. Much of that code will never be read by a person, and agents rewrite it continuously. A September 2026 study of 200 deployed "vibe-coded" applications found 1,186 vulnerabilities; 91% of the applications had at least one. Broken access control (28.6%), injection (16.8%) and authentication failures (14.8%) made up about 60% of them, and 55.5% came from security requirements nobody had stated [1]. The agents sometimes recognised the risk and shipped anyway.
+AI coding agents (Claude Code, Cursor, Lovable, Bolt and others) let people build and deploy working applications without writing code. Much of that code will never be read by a person, and agents rewrite it continuously. A 2026 study (preprint) of 200 deployed "vibe-coded" applications found 1,186 vulnerabilities; 91% of the applications had at least one. Broken access control (28.6%), injection (16.8%) and authentication failures (14.8%) made up about 60% of them, and 55.5% came from security requirements nobody had stated [1]. The agents sometimes recognised the risk and shipped anyway.
 
 The mistakes repeat. A table created without row security can be read by anyone holding the site's public key. A payment secret given a browser-visible name ships to every visitor. An admin action is hidden in the interface but not checked on the server. These aren't novel flaws; they are the same handful, made at scale.
 
@@ -38,16 +38,16 @@ The mistakes repeat. A table created without row security can be read by anyone 
 
 In 2026, AI changed the attacker's side too:
 
-- **Plain-language attack frameworks.** Tools such as ARTEX, reported in July 2026 and the subject of an FBI FLASH alert on 13 November 2026, let people with no technical skill run serious attacks by describing them in plain language. Google's Threat Intelligence Group named it alongside several open-source agentic frameworks that find and exploit simple vulnerabilities [2].
-- **Patch to exploit in hours.** Google documented a framework that compared code before and after a security patch, worked out the flaw and drafted an exploit with no human in the loop; its own configuration called it a pilot, so it shows capability and intent rather than proven scale. One industry measure, from a vendor, puts 2026's average time to exploit under 24 hours, against about 53 days in 2024 [2].
-- **Attacks on the developer's own agent.** Instruction files planted in repositories, sometimes hidden with invisible Unicode, steer coding agents, for example into installing a package [13]. AI-invented package names are registered by attackers ("slopsquatting") [3].
+- **Plain-language attack frameworks.** Tools such as ARTEX, released on GitHub in July 2026 and the subject of an FBI FLASH alert on 13 November 2026, turn a goal written in plain language into an attack carried out by AI agents, with little human input after the goal is set; the FBI says this lets attackers with minimal technical expertise run complex attacks. Google's Threat Intelligence Group named it alongside several open-source agentic frameworks that attackers already use [2].
+- **Patch to exploit in hours.** Google documented a framework that compared code before and after a security patch, worked out the flaw and drafted an exploit with no human in the loop; its own configuration called it a pilot, so it shows capability and intent rather than proven scale. A Cloud Security Alliance note on that finding cites a controlled study in which a patch became a working exploit in under an hour [2].
+- **Attacks on the developer's own agent.** Instruction files planted in repositories, sometimes hidden with invisible Unicode, steer coding agents, for example into installing an attacker's package [3, 13]. AI-invented package names are registered by attackers ("slopsquatting") [3].
 - **Attacks on the application's own AI features,** where prompt injection turns an assistant's tools against its users.
 
 A small application rarely meets a novel zero-day. It meets an automated framework that tests thousands of applications for the same common mistakes in an afternoon.
 
 ### 1.3 Why existing tools fall short for this user
 
-Scanners produce long lists that a non-coder can't act on, so all of it gets ignored. AI review tools ask the same kind of model that wrote the bug whether the bug exists. Research in 2026 showed that the usual way of checking an AI-written security fix (one test that fails before and passes after) overstates success badly: over 40% of patches that passed basic tests failed the developers' own tests [4], and after a fix blocked the original exploit, a different exploit of the same flaw still worked in 41% of runs [5]. Fixes often close the reported path and leave a sibling path open [6].
+Scanners produce long lists that a non-coder can't act on, so all of it gets ignored. AI review tools ask the same kind of model that wrote the bug whether the bug exists. Research in 2026 showed that the usual way of checking an AI-written security fix (one test that fails before and passes after) overstates success badly: over 40% of patches that passed basic tests failed the developers' own tests [4], and after a fix blocked the original exploit, a different exploit of the same flaw still worked in 41% of runs [5]. A fix can close the reported path and leave a sibling path open, as a documented 2026 bypass showed [6].
 
 The person who most needs help (the owner of an AI-built application) is the person least able to judge a diff, a policy or a test.
 
@@ -62,7 +62,7 @@ Himaya is built on eight rules that the code and its tests enforce.
 3. **The fixer never marks its own homework.** In deep mode the engine writes and hashes the tests that judge a fix and draws extra attack variants at random each time it checks. In universal mode the tests come from separate prover and adversary agents the fixer never sees, and the engine hashes and runs them.
 4. **Never auto-apply.** Fixes become a branch and a pull request, or a patch file. Himaya never commits to the main branch, merges, deploys or changes a live database.
 5. **Local and private.** No telemetry, no uploads, no AI calls during a scan, no API key. The only network feature (`--online`) is off by default and sends only package names and versions to the npm registry.
-6. **Defensive only.** Himaya finds weaknesses in the user's own code. It writes no exploit payloads, contacts no host other than `localhost`, and never tries to identify or counter-attack anyone.
+6. **Defensive only.** Himaya finds weaknesses in the user's own code. It writes no exploit payloads and never tries to identify or counter-attack anyone. Reproductions and proof tests contact only `localhost` and the app Himaya started; the only other network contact is `--online`, which is off by default and reaches only the npm registry.
 7. **Quiet and right beats loud.** The default report shows at most three "Fix now" items. A false alarm costs more trust than a missed low-severity issue.
 8. **Honest claims.** Himaya never says an application is "secure" or a fix is "proved". It says which attacks a fix passed ("passed 8 of 8 attack tests") and labels anything outside the engine **Unverified**.
 
@@ -92,7 +92,7 @@ The agent quotes it word for word, so a manipulated summary would visibly disagr
 - **Universal mode** works on any repository in any language through the loop in §4. Its results are labelled **Confirmed by running** or **Unconfirmed lead**.
 - **Deep mode** adds rule-based coverage for stacks that have a **pack**: Next.js (App Router), React (Vite) with Supabase (the stack Lovable generates), Supabase, Razorpay, Stripe, plus a `core` pack (secrets, AI features, coding-agent configs, dependencies) that applies everywhere. Its results are labelled **Deep-checked**.
 
-Both can run on the same project, and the universal report gives the deep-mode count alongside its own. Merging duplicate results across the two, with the deeper label winning, is designed but not yet built. The three labels are never mixed or upgraded by an agent.
+Both run on the same project. When a universal result and a deep-mode result describe the same problem, the engine merges them and the deeper label wins: the problem is counted once, and the deep finding's fix still counts. The engine merges only when both name the same file and a matching kind of problem at the same or nearby lines; if it can't tell, it keeps both, because showing a problem twice is better than hiding a different one. The three labels are never mixed or upgraded by an agent.
 
 ### 3.3 Reading an application without running it
 
@@ -330,8 +330,8 @@ Between sets, fixes were made only from the earlier sets' patterns, each with br
 
 - A full deep scan of the shop fixture (46 files, 12 tables, every pack) takes about **5 seconds**; `verify` on its first fix takes about 4 seconds.
 - Guard decides an edit in about 0.16 seconds.
-- The full test suite takes about **3 minutes 40 seconds** on the development machine, accepted for v0.1; under 3 minutes is a v0.2 goal.
-- A scan has a 60-second limit. In each sealed set one large app hit it even after one re-run; database checks now run first, so they are never the ones cut.
+- The full test suite takes about **3 minutes 40 seconds** on the development machine (a 2020 Intel MacBook Air) when it is idle, and over 5 minutes when the machine is busy; accepted for v0.1, with under 3 minutes as a v0.2 goal.
+- A scan has a 60-second limit. In each sealed set one large app hit it even after one re-run. Checks now run in a fixed order: instant repository-fact checks first (a committed key, a pinned version, a config file), which the limit never skips, then the database checks, then the rest. Starting Himaya's own in-memory database no longer counts against the migrations' time, and if loading the migrations is cut short, the report says so and the CI gate does not pass.
 
 ### 11.7 Independent reviews
 
@@ -355,7 +355,7 @@ Himaya closes common weaknesses that automated attack tools look for. It does no
 - **Prompt injection can't be fully prevented by code checks today.** Himaya limits what a hijacked AI can do and what its output can reach, and says so.
 - **`--online` is off by default,** so known-vulnerable versions are found only for advisories with shipped data unless the owner switches it on.
 - **AGENT-05's suggested fix** removes hidden characters only from plain prose lines of markdown and text instruction files, and only between letters, digits, emoji or spaces. Hidden characters anywhere else, planted text and redirected endpoints are steps for the owner, and the file stays reported until they are done.
-- **Large apps** can hit the 60-second scan limit; the report lists the checks that didn't run.
+- **Large apps** can hit the 60-second scan limit; the report lists the checks that didn't run, and the CI gate does not pass.
 
 ---
 
@@ -364,8 +364,8 @@ Himaya closes common weaknesses that automated attack tools look for. It does no
 These rules bind both the product and the way it was measured.
 
 **In the product:**
-- **Defensive only.** Himaya finds weaknesses in the user's own code. It writes no exploit payloads, contacts no host other than `localhost`, and never tries to identify or counter-attack anyone. Tripwires and pattern alerts only observe and alert.
-- **Proofs stay local.** Reproductions may contact only `localhost` and the app Himaya started; any other host is rejected before it runs. Nothing runs with production settings.
+- **Defensive only.** Himaya finds weaknesses in the user's own code. It writes no exploit payloads and never tries to identify or counter-attack anyone. Tripwires and pattern alerts only observe and alert.
+- **Proofs stay local.** Reproductions and proof tests may contact only `localhost` and the app Himaya started; any other host is rejected before it runs. Nothing runs with production settings.
 - **Never auto-apply.** Fixes become a branch or a patch file. Himaya never commits to the main branch, merges, deploys or changes a live database.
 - **Local and private.** No telemetry, no analytics, no account and no network during a scan. The only network feature, `--online`, is off by default and sends only package names and versions to the npm registry. `himaya feedback` sends nothing.
 - **No invented findings.** Every finding comes from the deterministic engine with a file, a line and evidence; agents may rank, explain and fix, never add a finding or upgrade a label.
@@ -388,8 +388,8 @@ Himaya is designed to work alongside other guardrails (code review, platform sec
 
 - **Anthropic's Claude Code security guidance plugin** reviews code as it's written; Himaya runs the database's real rules, connects code with rules and payments, keeps attack suites in the project and checks the developer's agent setup. **Claude Security** offers continuous scanning for enterprises; Himaya is free, local and aimed at solo builders.
 - **Supabase Security Advisor** flags risky database settings; Himaya tests what the rules allow as different users and links them to the code. The **Supabase pgTAP guide** and **SupaShield** test rules against a running database; Himaya needs no database or Docker.
-- **Shirudo** (OpenAI and Cisco) shields Linux servers until they're patched with tested, approved, signed eBPF programs; Himaya's stopgap shields borrow that shape for the application layer.
-- **Lovable's security scan** covers Lovable apps before publishing; **Snyk agent-scan** checks MCP servers and skills; commercial AI security tools (Snyk, Sonar, Aikido, GitHub Copilot Autofix and others) find and fix problems for teams. AI labs' own security agents (OpenAI's Codex Security, Google's CodeMender, Anthropic's Claude Security) also find, validate and fix. Himaya differs in being open source and local, powered by the agent the developer already uses, gated by running code with separate prover, fixer and adversary roles, built around plain-English promises, and written for non-coders.
+- **Shirudo** (OpenAI and Cisco) shields running Linux servers until they're patched, with signed eBPF programs that can be watched before an operator enforces them; Himaya's stopgap shields borrow that shape for the application layer.
+- **Lovable's security checks** cover Lovable apps before publishing; **Snyk agent-scan** checks MCP servers and skills; commercial AI security tools (Snyk, Sonar, Aikido, GitHub Copilot Autofix and others) find and fix problems for teams. AI labs' own security agents (OpenAI's Codex Security, in research preview; Google DeepMind's CodeMender, a research project; Anthropic's Claude Security) also find, validate and propose fixes. Himaya differs in being open source and local, powered by the agent the developer already uses, gated by running code with separate prover, fixer and adversary roles, built around plain-English promises, and written for non-coders.
 
 The engine-owned suites draw on research on patch validation [4, 5, 6]; the database work on studies of hand-written access policies and timing leaks [9, 10]; the AI-feature checks on the Agents Rule of Two and design patterns for securing agents [11, 12]; and the supply-chain checks on slopsquatting research [3].
 
@@ -427,21 +427,23 @@ Measured the same way, Himaya is not finished. Three sealed sets taught it, in o
 
 ## References
 
-Sources and dates are as recorded in the project's research and threat notes (`docs/RESEARCH.md`, `docs/THREATS.md`), which hold the full list and links.
+Each source below was opened on 5 December 2026 and checked for its title, authors, date and the exact claim this paper cites it for. arXiv papers are preprints unless stated otherwise.
 
-1. Deng, Fan, Meng. *Understanding the (In)Security of Vibe-Coded Applications.* arXiv 2606.23130, September 2026.
-2. Google Threat Intelligence Group, report of 16–17 November 2026; FBI FLASH alert on ARTEX, 13 November 2026; Cloud Security Alliance research notes, 2026. Summarised in `docs/THREATS.md` (TT-01, TT-02).
-3. Cloud Security Alliance, *Slopsquatting* research note, April 2026 (summarising a USENIX Security 2025 study); Wang, Jiang, Wang, Gong. *Package Hallucination Attacks on Coding Agents through Prompt Injection in Rule Files.* arXiv 2610.09264, 2026.
-4. Yu, Shi, Sun, Feng, Xu, Xing. *Patch Validation in Automated Vulnerability Repair.* arXiv 2603.06858, March 2026; Le, Shi, Xing. *On the Reliability of LLM-Based Vulnerability Patching Benchmarks.* arXiv 2610.10150, 2026.
-5. Iranmanesh et al. *P2Patch: Exploit-Guided Vulnerability Repair.* arXiv 2610.20245, October 2026.
-6. Garware. *Beyond the Patch: Incomplete-Fix Patch Bypass in LLM Agent Frameworks.* arXiv 2611.20514, November 2026.
-7. Narisetty et al. *Adaptive Evaluation of Out-of-Band Defenses Against Prompt Injection.* arXiv 2606.26479, June 2026 (preliminary).
-8. Andročec. *Vibe Coding and Web Application Security: A Twin-Prompt Study.* arXiv 2608.20963, August 2026 (preliminary).
-9. Espiritu, Cash. *Plaintext Recovery Against Post-Filtering Access Control.* arXiv 2608.11730, August 2026.
-10. Mostofa, Zhang, Stern, Zhai, Datta. *Reparo: Synthesizing and Validating Access Control Policies.* arXiv 2610.41800, 2026; Zhang, Bali, Kerney, Panda, Shenker. *Extracting Database Access-Control Policies From Web Applications.* arXiv 2411.11380.
-11. Meta. *Agents Rule of Two*, 31 October 2025; Willison, *the lethal trifecta*, June 2025.
-12. Beurer-Kellner et al. *Design Patterns for Securing LLM Agents against Prompt Injections.* arXiv 2506.08837, 2025; Google DeepMind. *CaMeL: Defeating Prompt Injections by Design.* arXiv 2503.18813.
-13. Cloud Security Alliance, *Markdown Is the New Executable: Instruction-File Poisoning*, 27 October 2026; Pillar Security, *Rules File Backdoor*, March 2025.
+1. Deng, Fan, Meng. *Understanding the (In)Security of Vibe-Coded Applications.* arXiv 2606.23130, first posted June 2026, revised September 2026 (preprint). https://arxiv.org/abs/2606.23130
+2. FBI. FLASH-20261113-001, *Threat Overview of ARTEX Autonomous Penetration Testing Framework*, 13 November 2026. https://www.ic3.gov/CSA/2026/261113.pdf · Google Threat Intelligence Group. *ARTEX and Friends: Enter Agentic Offensive Frameworks*, 31 October 2026. https://cloud.google.com/blog/topics/threat-intelligence/artex-and-friends-enter-agentic-offensive-frameworks · Google Threat Intelligence Group. *GTIG AI Threat Tracker: Agentic Threat Activity Crosses a Significant Threshold*, 16 November 2026. https://cloud.google.com/blog/topics/threat-intelligence/agentic-threat-activity-crosses-a-significant-threshold · Cloud Security Alliance. *Patch-to-Exploit Without Humans: GTIG's exploit_agent and the Grace Period*, research note, 18 November 2026. https://labs.cloudsecurityalliance.org/research/csa-research-note-gtig-exploit-agent-patch-diffing-20261118/
+3. Cloud Security Alliance. *Slopsquatting: AI Code Hallucinations Fuel Supply Chain Attacks*, research note, 19 April 2026 (summarising *We Have a Package for You! A Comprehensive Analysis of Package Hallucinations by Code Generating LLMs*, USENIX Security 2025). https://labs.cloudsecurityalliance.org/research/csa-research-note-slopsquatting-ai-supply-chain-20260419/ · Wang, Jiang, Wang, Gong. *Package Hallucination Attacks on Coding Agents through Prompt Injection in Rule Files.* arXiv 2610.09264, October 2026. https://arxiv.org/abs/2610.09264
+4. Yu, Shi, Sun, Feng, Xu, Xing. *Patch Validation in Automated Vulnerability Repair.* arXiv 2603.06858, March 2026. https://arxiv.org/abs/2603.06858 · Le, Shi, Xing. *On the Reliability of LLM-Based Vulnerability Patching Benchmarks.* arXiv 2610.10150, October 2026. https://arxiv.org/abs/2610.10150
+5. Iranmanesh et al. *P2Patch: Exploit-Guided Vulnerability Repair.* arXiv 2610.20245, October 2026. https://arxiv.org/abs/2610.20245
+6. Garware. *Beyond the Patch: Reconstructing an Incomplete-Fix Patch Bypass in LLM Agent Frameworks with Control-Gated, Benign Probes.* arXiv 2611.20514, November 2026 (a pilot study). https://arxiv.org/abs/2611.20514
+7. Narisetty, Kore, Kattamanchi, Kumarapu. *Adaptive Evaluation of Out-of-Band Defenses Against Prompt Injection in LLM Agents.* arXiv 2606.26479, June 2026 (preliminary). https://arxiv.org/abs/2606.26479
+8. Andročec. *Vibe Coding and Web Application Security: A Twin-Prompt Study.* arXiv 2608.20963, August 2026 (preliminary). https://arxiv.org/abs/2608.20963
+9. Espiritu, Cash. *Plaintext Recovery Against Post-Filtering Access Control.* arXiv 2608.11730, August 2026. https://arxiv.org/abs/2608.11730
+10. Mostofa, Zhang, Stern, Zhai, Datta. *Reparo: Synthesizing and Validating Access Control Policies.* arXiv 2610.41800, October 2026. https://arxiv.org/abs/2610.41800 · Zhang, Bali, Kerney, Panda, Shenker. *Extracting Database Access-Control Policies From Web Applications.* arXiv 2411.11380, November 2024. https://arxiv.org/abs/2411.11380
+11. Meta. *Agents Rule of Two: A Practical Approach to AI Agent Security*, 31 October 2025. https://ai.meta.com/blog/practical-ai-agent-security/ · Willison. *The lethal trifecta for AI agents: private data, untrusted content, and external communication*, 16 June 2025. https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/
+12. Beurer-Kellner et al. *Design Patterns for Securing LLM Agents against Prompt Injections.* arXiv 2506.08837, June 2025. https://arxiv.org/abs/2506.08837 · Debenedetti et al. (Google DeepMind). *Defeating Prompt Injections by Design* (CaMeL). arXiv 2503.18813, March 2025. https://arxiv.org/abs/2503.18813
+13. Cloud Security Alliance. *Markdown Is the New Executable: Instruction-File Poisoning of AI Coding Agents*, research note, 27 October 2026. https://labs.cloudsecurityalliance.org/research/csa-research-note-agent-instruction-file-poisoning-20261027/ · Pillar Security. *New Vulnerability in GitHub Copilot and Cursor: How Hackers Can Weaponize Code Agents* (the "Rules File Backdoor"), 18 March 2025. https://www.pillar.security/blog/new-vulnerability-in-github-copilot-and-cursor-how-hackers-can-weaponize-code-agents
+
+**Products named in §14** (each claim checked on 5 December 2026 against the maker's own page, or for Shirudo a news report): Claude Code security guidance plugin, https://code.claude.com/docs/en/security-guidance · Claude Security, https://claude.com/blog/claude-security-now-scans-continuously-and-tracks-fixes · Supabase Security Advisor, https://supabase.com/docs/guides/database/database-advisors · Supabase pgTAP guide, https://supabase.com/docs/guides/database/postgres/testing-row-level-security · SupaShield, https://github.com/Rodrigotari1/supashield · Shirudo (OpenAI and Cisco, announced November 2026), https://www.bleepingcomputer.com/news/security/new-shirudo-tool-uses-ai-to-shield-unpatched-linux-systems-from-exploits/ · Lovable security checks, https://docs.lovable.dev/features/security · Snyk agent-scan, https://github.com/snyk/agent-scan · OpenAI Codex Security, https://openai.com/index/codex-security-now-in-research-preview/ · Google DeepMind CodeMender, https://deepmind.google/blog/introducing-codemender-an-ai-agent-for-code-security/
 
 ---
 
