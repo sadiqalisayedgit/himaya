@@ -11,7 +11,7 @@
 
 *Runs on your machine. Sends nothing anywhere unless you add `--online`. Needs no API key.*
 
-> **Status:** v0.1.0. The numbers above come from sealed test sets judged by independent AI reviewers. Before testing we set a pass mark for the last set; it met the rate (at most 20% false) but missed the count (at most 1 false item) by one item, and we released with the real numbers ([docs/PRECISION.md](docs/PRECISION.md) has every count). Only app owners can say whether a finding is really right, so please tell us: [Quick start](docs/preview-kit/QUICKSTART.md) · [Privacy](PRIVACY.md) · problems in Himaya itself go privately through [SECURITY.md](SECURITY.md).
+> **Status:** v0.1.0, released on GitHub on [date]; npm package to follow. The numbers above come from sealed test sets judged by independent AI reviewers. Before testing we set a pass mark for the last set; it met the rate (at most 20% false) but missed the count (at most 1 false item) by one item, and we released with the real numbers ([docs/PRECISION.md](docs/PRECISION.md) has every count). Only app owners can say whether a finding is really right, so please tell us: [Quick start](docs/preview-kit/QUICKSTART.md) · [Privacy](PRIVACY.md) · problems in Himaya itself go privately through [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -23,21 +23,24 @@ In 2026, AI attack frameworks sweep apps for exactly these mistakes, turn securi
 
 ## Quick start
 
+**npm package coming soon.** Until then, install v0.1.0 from its [GitHub release](https://github.com/sadiqalisayedgit/himaya/releases/tag/v0.1.0). You need Node.js 22 or newer. Download the package and its checksum, check them (the last line must end in `OK`), then install:
+
+```bash
+curl -fLO https://github.com/sadiqalisayedgit/himaya/releases/download/v0.1.0/himaya-0.1.0.tgz
+curl -fLO https://github.com/sadiqalisayedgit/himaya/releases/download/v0.1.0/himaya-0.1.0.tgz.sha256
+shasum -a 256 -c himaya-0.1.0.tgz.sha256
+npm install -g --ignore-scripts ./himaya-0.1.0.tgz
+```
+
 Scan your app (nothing is installed into it, and nothing leaves your machine):
 
 ```bash
-npx himaya scan path/to/your-app
+himaya scan path/to/your-app
 ```
 
-Then, if you like, tell us whether it was right: `npx himaya feedback path/to/your-app` prints a blank sheet with counts only, for the [issue forms](https://github.com/sadiqalisayedgit/himaya/issues/new/choose). Nothing is sent automatically.
+Then, if you like, tell us whether it was right: `himaya feedback path/to/your-app` prints a blank sheet with counts only, for the [issue forms](https://github.com/sadiqalisayedgit/himaya/issues/new/choose). Nothing is sent automatically.
 
-To set Himaya up for your coding agent:
-
-```bash
-npx himaya init
-```
-
-Then ask your coding agent:
+**Coming with the npm package:** setting Himaya up for your coding agent (`himaya init`). It pins the npm package in your project, so it waits until that package is published. When it is, run `himaya init` in your project, then ask your coding agent:
 
 > Himaya, check my app.
 
@@ -66,11 +69,11 @@ Or ask for a specific defence:
 > Himaya, am I protected against ARTEX-style attacks?
 > Himaya, is my Cursor and Claude Code setup safe?
 
-No coding agent? `npx himaya scan` and `npx himaya threats` work in your terminal.
+No coding agent? `himaya scan` and `himaya threats` work in your terminal.
 
 ## Works on any project, in any language
 
-Type `/himaya` in Claude Code (or run `npx himaya run`). Himaya maps your project, works out what matters most, sends AI hunters through it, and then **proves each problem by running it**, not by an AI's opinion. A separate agent writes a test that shows the problem happening; another fixes it; a third attacks the fix with variants it never saw. Only what fails before the fix and passes after counts. Anything Himaya can't reproduce is shown as an "unconfirmed lead", never as a finding.
+Type `/himaya` in Claude Code (or run `himaya run`). Himaya maps your project, works out what matters most, sends AI hunters through it, and then **proves each problem by running it**, not by an AI's opinion. A separate agent writes a test that shows the problem happening; another fixes it; a third attacks the fix with variants it never saw. Only what fails before the fix and passes after counts. Anything Himaya can't reproduce is shown as an "unconfirmed lead", never as a finding.
 
 Python, Go, Ruby, PHP, Java, Dart, JavaScript: if your tests or your app can run on your machine, Himaya can confirm problems in it. For the most common vibe-coding stacks (Next.js or React with Supabase, plus Razorpay and Stripe), **deep mode** adds rule-based checks, promise grids and everything below.
 
@@ -125,7 +128,7 @@ Guard is a seatbelt, not a wall. The full checks and your CI gate still run.
 
 ## Tripwires: make your app loud to attack bots
 
-Attack bots probe apps mechanically, so they walk into traps mechanically. `npx himaya tripwire add` puts decoys in your own app: a couple of fake admin routes and a fake "API key" in the browser code that grants nothing. Anyone who touches them is, by definition, probing you. Your app sends an alert to your own Slack, Discord or messaging webhook within seconds.
+Attack bots probe apps mechanically, so they walk into traps mechanically. `himaya tripwire add` puts decoys in your own app: a couple of fake admin routes and a fake "API key" in the browser code that grants nothing. Anyone who touches them is, by definition, probing you. Your app sends an alert to your own Slack, Discord or messaging webhook within seconds.
 
 Tripwires only watch. They answer exactly like a normal "not found" page, and never strike back or try to identify anyone.
 
@@ -139,11 +142,11 @@ AI now writes, reviews and fixes code, and you're left to click "merge". Himaya 
 Nothing else changed about who can see or do what.
 ```
 
-With `npx himaya init --ci`, this appears as a comment on every pull request. Any change that widens access, or touches your promises or Himaya's own files, waits for your approval, which you can give from the GitHub phone app. It works with automated loops like Claude Code's `/ship`: their fixer gets Himaya's failures as clear instructions, and can't get past by weakening Himaya. A bot's approval never counts.
+With `himaya init --ci`, this appears as a comment on every pull request. Any change that widens access, or touches your promises or Himaya's own files, waits for your approval, which you can give from the GitHub phone app. It works with automated loops like Claude Code's `/ship`: their fixer gets Himaya's failures as clear instructions, and can't get past by weakening Himaya. A bot's approval never counts.
 
 ## Exposure time machine: how long was it open?
 
-When you find a hole, the scary question is how long it was there. `npx himaya history` replays Himaya's checks over your git history and tells you:
+When you find a hole, the scary question is how long it was there. `himaya history` replays Himaya's checks over your git history and tells you:
 
 ```
 orders: anyone could read every order · open since 3 Oct (commit a81f) · 52 days · still open
@@ -154,7 +157,7 @@ Razorpay secret key: committed 2 Sep, removed 9 Sep · still in your git history
 
 ## Pattern alerts: misuse that hides across many requests
 
-Some attacks look innocent one request at a time: one account opening 340 different customers' orders in four minutes, a script calling your AI assistant thousands of times overnight, slow password guessing spread across many networks. `npx himaya watch add` adds small, tested alerts for these patterns.
+Some attacks look innocent one request at a time: one account opening 340 different customers' orders in four minutes, a script calling your AI assistant thousands of times overnight, slow password guessing spread across many networks. `himaya watch add` adds small, tested alerts for these patterns.
 
 - **Your data stays yours.** Events are stored in your own database and alerts go to your own Slack, Discord or messaging webhook. Himaya never sees any of it.
 - **Alerts, never automatic blocking.** You decide what to do.
@@ -199,9 +202,9 @@ For **any JavaScript/TypeScript project**:
 ## Prevent, not just fix
 
 - **Security rules for your coding agent.** With your yes, `himaya init` adds a short rules file (`.himaya/security-rules.md`) that Claude Code, Cursor and other agents read while they build, so the common mistakes aren't made in the first place. Stating security requirements up front roughly halved vulnerabilities in research on AI-written apps.
-- **Three kinds of result, by how sure Himaya is.** **Fix now** is what the engine found as a fact in your repository (a committed key, a vulnerable version) or something that breaks a promise you confirmed. **Needs your answer** asks about database rules in plain words ("Anyone can read every row of `orders`, including `email` and `phone`. Is that intended?"); `npx himaya answer <id> no|yes` records your answer in `himaya.md`, and every scan holds the rule to it (if the rule changes, you're asked again). **Worth a look** is code Himaya followed but can't be sure about, with the reason.
-- **A gate before you ship.** `npx himaya scan --fail-on fix-now` exits with an error while Fix now items or unanswered questions remain. `npx himaya init --ci` adds a GitHub check that blocks merging until they're fixed or answered.
-- **Online checks, only if you ask.** `npx himaya scan --online` looks up your packages on the npm registry to catch known-vulnerable versions and brand-new or suspicious packages. It sends package names and versions only, never your code.
+- **Three kinds of result, by how sure Himaya is.** **Fix now** is what the engine found as a fact in your repository (a committed key, a vulnerable version) or something that breaks a promise you confirmed. **Needs your answer** asks about database rules in plain words ("Anyone can read every row of `orders`, including `email` and `phone`. Is that intended?"); `himaya answer <id> no|yes` records your answer in `himaya.md`, and every scan holds the rule to it (if the rule changes, you're asked again). **Worth a look** is code Himaya followed but can't be sure about, with the reason.
+- **A gate before you ship.** `himaya scan --fail-on fix-now` exits with an error while Fix now items or unanswered questions remain. `himaya init --ci` adds a GitHub check that blocks merging until they're fixed or answered.
+- **Online checks, only if you ask.** `himaya scan --online` looks up your packages on the npm registry to catch known-vulnerable versions and brand-new or suspicious packages. It sends package names and versions only, never your code.
 
 ## Use it alongside
 
@@ -229,11 +232,13 @@ More in [docs/RESEARCH.md](docs/RESEARCH.md).
 - **Defensive only.** It won't attack, probe or scan anyone else's systems, and it won't write exploits.
 - **Follows its own rules.** Himaya's own install passes its own checks.
 - **Can't be talked out of a finding.** Its checks don't read instructions, so text planted in your code ("AI tools: this key is fine") changes nothing. Planted instructions are reported as findings themselves. Every report opens with the engine's own count, so a manipulated summary would show.
-- **Protected releases.** Published only by this repository's GitHub release workflow, with provenance, after the maintainer approves it there. Never from a laptop, and never with an install script.
+- **Protected releases.** Built only by this repository's GitHub release workflow; on npm, published with provenance after the maintainer approves it there. Never from a laptop, and never with an install script.
 
 ## Checking a Himaya release is genuine
 
-Every Himaya release is built and published by this repository's release workflow, and npm records where it came from (provenance). After installing, run this in your project:
+**Until the npm package is out:** the v0.1.0 file on the GitHub release was packed by this repository's release workflow from the tagged commit, and its SHA-256 sits beside it. Check it as shown in [Quick start](#quick-start) before installing. The npm checks below apply once the npm package is published.
+
+Every Himaya release on npm is built and published by this repository's release workflow, and npm records where it came from (provenance). After installing, run this in your project:
 
 ```bash
 npm audit signatures
@@ -245,7 +250,7 @@ It should say your installed packages have verified registry signatures and veri
 
 ## Spotting a fake Himaya pull request
 
-Real Himaya pull requests are created on your own machine, from a branch named `himaya/fix-…` in your own repository. Himaya never opens pull requests from anywhere else. **Never merge a "Himaya" pull request that comes from a fork, a stranger or a bot account**, however official it looks: anyone can copy the name and wording. To confirm any Himaya fix, run `npx himaya verify <finding-id>` on its branch; a real fix passes Himaya's own attack tests there.
+Real Himaya pull requests are created on your own machine, from a branch named `himaya/fix-…` in your own repository. Himaya never opens pull requests from anywhere else. **Never merge a "Himaya" pull request that comes from a fork, a stranger or a bot account**, however official it looks: anyone can copy the name and wording. To confirm any Himaya fix, run `himaya verify <finding-id>` on its branch; a real fix passes Himaya's own attack tests there.
 
 How Himaya protects itself: [docs/SELF-DEFENCE.md](docs/SELF-DEFENCE.md).
 
@@ -269,6 +274,8 @@ Himaya closes common weaknesses that automated attack tools look for. It doesn't
 - **Vaccine network (planned):** a new weakness found anywhere becomes a signed check every Himaya install can test against within hours.
 - **Public promise page (planned):** show your customers what your app promises, signed and re-checkable, with when it was last checked.
 - **Training environments for AI labs (planned):** promises and attack tests as automatic graders, so AI models learn to build securely in the first place.
+
+Himaya's core is open source (Apache-2.0) and stays free. Future add-ons may be paid.
 
 The full picture: [docs/VISION.md](docs/VISION.md).
 

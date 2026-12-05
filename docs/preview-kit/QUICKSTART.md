@@ -6,10 +6,23 @@ doesn't change your files, run your app or send anything anywhere ([PRIVACY.md](
 **You need:** Node.js 22 or newer (`node --version`) and your app's code in a folder. Tested on
 macOS and Linux; Windows hasn't been tested yet.
 
-## 1. Scan your app
+## 1. Install and scan your app
+
+**npm package coming soon.** Until then, install v0.1.0 from its
+[GitHub release](https://github.com/sadiqalisayedgit/himaya/releases/tag/v0.1.0): download the
+package and its checksum, check them (the last line must end in `OK`), then install.
 
 ```bash
-npx himaya scan ~/path/to/your-app
+curl -fLO https://github.com/sadiqalisayedgit/himaya/releases/download/v0.1.0/himaya-0.1.0.tgz
+curl -fLO https://github.com/sadiqalisayedgit/himaya/releases/download/v0.1.0/himaya-0.1.0.tgz.sha256
+shasum -a 256 -c himaya-0.1.0.tgz.sha256
+npm install -g --ignore-scripts ./himaya-0.1.0.tgz
+```
+
+Then scan:
+
+```bash
+himaya scan ~/path/to/your-app
 ```
 
 It usually takes under a minute. **If your app uses Supabase** and has no `supabase/migrations`
@@ -34,7 +47,7 @@ guarantee anything or replace a professional audit.
 ## 3. Tell us if it was right (optional)
 
 ```bash
-npx himaya feedback ~/path/to/your-app
+himaya feedback ~/path/to/your-app
 ```
 
 This prints a blank sheet with counts and check names only, no code or file names. Nothing is sent.

@@ -44,6 +44,22 @@ jobs:
       - run: npm run build
       - run: node dist/scripts/release-guards.js
       - run: npm test
+      # The file attached to the GitHub release is packed here, from the tagged commit, never on a
+      # laptop. Its SHA-256 goes beside it so people can check the download before installing.
+      - name: Pack the GitHub release file and its checksum
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          npm pack --ignore-scripts
+          sha256sum "himaya-${TAG#v}.tgz" > "himaya-${TAG#v}.tgz.sha256"
+          cat "himaya-${TAG#v}.tgz.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-package
+          path: |
+            himaya-*.tgz
+            himaya-*.tgz.sha256
+          if-no-files-found: error
 
   publish:
     needs: verify

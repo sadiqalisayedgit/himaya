@@ -2,13 +2,12 @@
 
 *White paper · version 0.1.0 · 3 December 2026 · The Himaya project (Apache-2.0)*
 
-> **Status, 3 December 2026: version 0.1.0.** Version 0.1.0 is built and waiting for the
-> maintainer's approval to publish. **The bar was set before testing, and the last test set missed
+> **Status: version 0.1.0. Released on GitHub on [date]; npm package to follow.** **The bar was set before testing, and the last test set missed
 > it by one item** (2 false Fix now items where at most 1 was allowed; it met the 20% rate). The
 > maintainer chose to release v0.1.0 anyway, with the real numbers (§11.5). On 40 apps it had never seen, 8 of 10 Fix now items were real and 17 of
 > 22 questions were useful. Missed problems were not measured. **A clean scan does not mean your
-> app is safe.** Where this paper says what a release *does*, read it as what releases are built to
-> do: at the time of writing the repository is private and nothing is on npm.
+> app is safe.** Until the npm package is published, install from the GitHub release (see the
+> README); npm publishing and provenance (§10) apply from then on.
 
 > AI attack tools now let anyone attack in plain English. Himaya lets anyone defend in plain English.
 
@@ -398,6 +397,8 @@ The engine-owned suites draw on research on patch validation [4, 5, 6]; the data
 ## 15. The v0.2 roadmap
 
 Planned, not built.
+
+Himaya's core is open source (Apache-2.0) and stays free. Future add-ons may be paid.
 
 **Batch 1, first** (held back until after this paper). Each new check ships with three fixture cases, a proof suite and broken twins:
 - **AI retrieval that ignores who is asking:** an AI feature that pulls stored documents into its answer without limiting them to the signed-in user's own, so one user's question can surface another's data.
