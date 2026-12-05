@@ -1,8 +1,8 @@
 # Himaya: a deterministic security gate for software written by AI
 
-*White paper · version 0.1.0 · 3 December 2026 · The Himaya project (Apache-2.0)*
+*White paper · version 0.1.0 · 5 December 2026 · The Himaya project (Apache-2.0)*
 
-> **Status: version 0.1.0. Released on GitHub on [date]; npm package to follow.** **The bar was set before testing, and the last test set missed
+> **Status: version 0.1.0. Released on GitHub on 5 December 2026; npm package to follow.** **The bar was set before testing, and the last test set missed
 > it by one item** (2 false Fix now items where at most 1 was allowed; it met the 20% rate). The
 > maintainer chose to release v0.1.0 anyway, with the real numbers (§11.5). On 40 apps it had never seen, 8 of 10 Fix now items were real and 17 of
 > 22 questions were useful. Missed problems were not measured. **A clean scan does not mean your
