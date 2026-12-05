@@ -11,7 +11,7 @@
 
 *Runs on your machine. Sends nothing anywhere unless you add `--online`. Needs no API key.*
 
-> **Status:** v0.1.0, released on GitHub on 5 December 2026; npm package to follow. The numbers above come from sealed test sets judged by independent AI reviewers. Before testing we set a pass mark for the last set; it met the rate (at most 20% false) but missed the count (at most 1 false item) by one item, and we released with the real numbers ([docs/PRECISION.md](docs/PRECISION.md) has every count). Only app owners can say whether a finding is really right, so please tell us: [Quick start](docs/preview-kit/QUICKSTART.md) · [Privacy](PRIVACY.md) · problems in Himaya itself go privately through [SECURITY.md](SECURITY.md).
+> **Status:** v0.1.0, released on GitHub on 6 December 2026; npm package to follow. The numbers above come from sealed test sets judged by independent AI reviewers. Before testing we set a pass mark for the last set; it met the rate (at most 20% false) but missed the count (at most 1 false item) by one item, and we released with the real numbers ([docs/PRECISION.md](docs/PRECISION.md) has every count). Only app owners can say whether a finding is really right, so please tell us: [Quick start](docs/preview-kit/QUICKSTART.md) · [Privacy](PRIVACY.md) · problems in Himaya itself go privately through [SECURITY.md](SECURITY.md).
 
 ---
 

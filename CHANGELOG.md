@@ -2,7 +2,7 @@
 
 All notable changes to Himaya are recorded here.
 
-## 0.1.0 (released on GitHub on 5 December 2026)
+## 0.1.0 (released on GitHub on 6 December 2026)
 
 The first release. Before testing, a pass mark was set: on the last test set (40 apps it had never seen), at most 20% of Fix now items false and at most 1 false item in total. Set #3 met the 20% rate (2 of 10 false) but had 2 false items, missing the count by one. Sadiq chose to release anyway, with every number published. On 40 apps it had never seen, 8 of 10 Fix now items were real and 17 of 22 questions were useful; across 80 apps, 16 of 22 and 24 of 33. Missed problems were not measured, and a clean scan does not mean your app is safe (`docs/PRECISION.md`).
 
