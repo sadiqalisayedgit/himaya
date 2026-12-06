@@ -276,6 +276,8 @@ How Himaya protects itself: [docs/SELF-DEFENCE.md](docs/SELF-DEFENCE.md).
 
 Himaya closes common weaknesses that automated attack tools look for. It doesn't watch your live app, guarantee your app is secure, stop any particular attack tool, identify attackers, or replace a professional security review for high-risk systems.
 
+**Windows: scanning works, fixing doesn't yet.** We ran v0.1.0 on Windows (GitHub's `windows-latest`, Node 22) against the bundled example apps. These worked: `scan` (plain, `--json`, `--sarif` and `--fail-on`), `map`, `threats`, `catalog`, `explain`, `promise list`, `promise check`, `promise test`, `surfaces`, `diff`, `feedback`, `shield list`, `tripwire list` and `init --yes`. These don't work on Windows yet: `fix` and `verify` (the runner that writes and tests fixes can't read your main branch there), the exposure report in `history` (it runs but finds nothing, so don't rely on it), Guard's end-of-task check (`guard --stop`) and `ci`. Use macOS or Linux (or WSL on Windows) for those until Windows support lands in v0.2.
+
 ## Where it's going
 
 - **The AI builder league (planned):** every month, the same app request to the popular AI app builders, judged by Himaya with a published method. Which AI builds the safest apps?
